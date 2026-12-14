@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
+import { withWindowsImage } from './windowsUndo.mjs';
 import { chromium } from 'playwright-core';
 
 const message = 'textarea[aria-label="Message"]';
 
 export async function verifyNativeUndo(options) {
+  if (process.platform === "win32") return verifyUndo(options);
   const server = createServer((_request, response) => response.end('<!doctype html><title>Undo clipboard fixture</title>'));
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   let browser, clipboard, saved = false;
@@ -252,9 +254,16 @@ async function verifyUndo({ home, workbench, sidebar, findWebview, runCommand })
     });
     await scenario(view, `${label}: OS clipboard image paste/upload`, async () => {
       await view.evaluate(`window.__nativePasteSeen=false; document.querySelector('${message}').addEventListener('paste', event => { window.__nativePasteSeen=[...event.clipboardData.files].some(file=>file.type==='image/png'); }, {once:true})`);
-      await workbench.keyboard.press('Control+v');
-      await view.wait('window.__nativePasteSeen');
-      await view.wait(`document.querySelector('.composer-attachment') && ![...document.querySelectorAll('.attachment-state')].some(node=>/Uploading|failed/.test(node.textContent))`, 30_000);
+      const paste = async () => {
+        await workbench.keyboard.press('Control+v');
+        await view.wait('window.__nativePasteSeen');
+      };
+      if (process.platform === 'win32') await withWindowsImage(home, paste);
+      else await paste();
+      await view.wait(`document.querySelector('.composer-attachment') && ![...document.querySelectorAll('.attachment-state')].some(node=>/Uploading|failed/.test(node.textContent))`, 30_000).catch(async error => {
+        const details = await view.evaluate(`[...document.querySelectorAll('.composer-attachment,.composer-attachment-error')].map(el => el.title || el.textContent)`);
+        throw new Error(error.message + " " + JSON.stringify(details));
+      });
     });
     // A plain new-chat panel needs a transcript for the quote case. History keeps its panel type.
     if (await view.evaluate(`document.querySelector('.chat-main')?.dataset.threadId !== ${JSON.stringify(fixture.threadId)}`)) {

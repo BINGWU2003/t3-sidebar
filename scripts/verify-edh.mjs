@@ -4,17 +4,18 @@ import { spawn } from "node:child_process";
 import { createWriteStream, watch } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, resolve, relative, isAbsolute, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "node:net";
 import { createRequire } from "node:module";
 import { chromium } from "playwright-core";
-
+import { windowsCode, launchWindowsUndo } from "./windowsUndo.mjs";
 const flag = process.argv.indexOf("--base-dir");
 if (flag < 0 || !process.argv[flag + 1]) throw new Error("Usage: node scripts/verify-edh.mjs --base-dir <isolated-home>");
 const home = await realpath(resolve(process.argv[flag + 1]));
 const live = await realpath(join(homedir(), ".t3")).catch(() => join(homedir(), ".t3"));
-if (home === live || home.startsWith(`${live}/`)) throw new Error("Never run verification against live ~/.t3.");
+const delta = relative(live, home);
+if (!isAbsolute(delta) && delta !== ".." && !delta.startsWith(".." + sep)) throw new Error("Never run verification against live ~/.t3.");
 const setupOnly = process.argv.includes('--setup-only');
 const requestsOnly = process.argv.includes('--requests-only');
 const referencesOnly = process.argv.includes('--references-only');
@@ -29,8 +30,10 @@ if (!setupOnly) {
   assert.ok(runtime.pid && runtime.origin, "Start an isolated T3 server first.");
   process.kill(runtime.pid, 0);
 }
+const windowsUndo = process.platform === "win32" && undoOnly;
+const code = windowsUndo ? windowsCode() : process.env.VSCODE_BIN ?? "/usr/share/code/code";
 const profile = await mkdtemp(join(tmpdir(), "t3-vscode-edh-"));
-const evidence = process.env.T3_VSCODE_UI_EVIDENCE ?? "/tmp/t3-vscode-ui";
+const evidence = process.env.T3_VSCODE_UI_EVIDENCE ?? join(tmpdir(), "t3-vscode-ui");
 await mkdir(evidence, { recursive: true });
 await mkdir(join(profile, "User"));
 await mkdir(join(home, "workspace"), { recursive: true });
@@ -65,14 +68,14 @@ const port = portServer.address().port;
 await new Promise((resolve) => portServer.close(resolve));
 const log = createWriteStream(join(profile, "code.log"));
 const baseEnvironment = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("T3") && !["ELECTRON_RUN_AS_NODE", "VITE_HTTP_URL", "VITE_WS_URL"].includes(key)));
-// Never drive the owner's desktop: windows would pop up, their focus breaks the test, and OS-clipboard checks would
-// overwrite their clipboard. Use T3_VSCODE_TEST_DISPLAY, else start an invisible Xvfb display.
+// Windows uses a hidden desktop and guards each real clipboard paste separately.
+// Linux uses one private X server for Code and its clipboard browser.
 const { startIsolatedDisplay, isolatedDisplayEnvironment } = await import("./isolatedDisplay.mjs");
-const isolated = await startIsolatedDisplay(process.env.T3_VSCODE_TEST_DISPLAY);
-const environment = isolatedDisplayEnvironment(isolated.display, baseEnvironment);
+const isolated = windowsUndo ? { stop() {} } : await startIsolatedDisplay(process.env.T3_VSCODE_TEST_DISPLAY);
+const environment = windowsUndo ? { ...baseEnvironment, T3CODE_HOME: home } : isolatedDisplayEnvironment(isolated.display, baseEnvironment);
 process.on("exit", () => isolated.stop());
-const child = spawn(process.env.VSCODE_BIN ?? "/usr/share/code/code", [
-  "--no-sandbox", "--disable-gpu", "--new-window", "--profile=Default", "--skip-welcome", "--skip-release-notes", "--disable-workspace-trust",
+const codeArgs = [
+  ...(windowsUndo ? ["--lang=en"] : []), "--no-sandbox", "--disable-gpu", "--new-window", "--profile=Default", "--skip-welcome", "--skip-release-notes", "--disable-workspace-trust",
   // An invisible display has no keyring daemon, so VS Code blocks on a modal about storing
   // encrypted data before any webview loads, and this extension keeps its credential in
   // SecretStorage. Basic storage keeps the isolated profile self-contained; the owner's VS Code
@@ -80,7 +83,10 @@ const child = spawn(process.env.VSCODE_BIN ?? "/usr/share/code/code", [
   "--password-store=basic",
   `--user-data-dir=${profile}`, `--extensions-dir=${profile}/extensions`, `--shared-data-dir=${profile}/shared-data`, `--remote-debugging-port=${port}`,
   `--extensionDevelopmentPath=${fileURLToPath(new URL("..", import.meta.url))}`, join(home, "workspace"),
-], { env: environment, stdio: ["ignore", "pipe", "pipe"] });
+];
+const child = windowsUndo ? launchWindowsUndo(code, codeArgs, environment) : spawn(code, codeArgs, { env: environment, stdio: ["ignore", "pipe", "pipe"] });
+const stopOnExit = () => { if (child.pid && child.exitCode === null) child.kill("SIGTERM"); };
+if (windowsUndo) process.once("exit", stopOnExit);
 child.stdout.pipe(log); child.stderr.pipe(log);
 let launchError;
 child.on("error", (error) => { launchError = error; });
@@ -344,7 +350,7 @@ try {
     console.log('PASS: Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y undo and redo one step in a new chat panel and in a session custom-editor tab');
     // Unlocks `pnpm package` for exactly this source (scripts/nativeUndoGate.mjs).
     const { recordNativeUndoPass } = await import('./nativeUndoGate.mjs');
-    await recordNativeUndoPass(fileURLToPath(new URL('..', import.meta.url)), { vscode: process.env.VSCODE_BIN ?? '/usr/share/code/code' });
+    await recordNativeUndoPass(fileURLToPath(new URL('..', import.meta.url)), { vscode: code });
   } else if (editorControlsOnly) {
     const { verifyNativeEditorControls } = await import('./verify-native-editor-controls.mjs');
     await verifyNativeEditorControls({ evidence, workbench, sidebar, findWebview, chooseLiveTestModel, runCommand });
@@ -385,7 +391,8 @@ try {
 } finally {
   for (const session of sessions) session.close();
   await browser?.close();
-  if (child.pid && child.exitCode === null) child.kill("SIGTERM");
+  process.off("exit", stopOnExit);
+  stopOnExit();
   log.end();
   isolated.stop();
 }

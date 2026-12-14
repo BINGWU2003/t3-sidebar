@@ -24,7 +24,7 @@ The published v0.1.16 includes selected-text image descriptions, local model man
 | [Side chats](#side-chats) | Side questions in editor tabs beside the main conversation, with composer references and nested Sessions rows. | v0.3.15 | v0.3.15 |
 | [Subagent conversations](#subagent-conversations) | Nested local and remote child conversations in Sessions and Worktrees with a route back to the parent. | v0.0.1 | v0.3.11 |
 | [Untouched chat cleanup](#untouched-chat-cleanup) | Removes untouched root/worktree chats while retaining drafts and setup attempts for retry. | v0.0.8 | v0.2.0 |
-| [Compact composer](#compact-composer) | Permanent toolbar and checkout choice beside permissions inside the message box; native undo/redo in every chat tab. | v0.0.1 | v0.3.14 |
+| [Compact composer](#compact-composer) | Permanent toolbar and checkout choice beside permissions inside the message box; native undo/redo in every chat tab. | v0.0.1 | Unreleased |
 | [Context window meter](#context-window-meter) | Ring + percent in the composer toolbar showing live provider usage against the model's context window. | v0.2.2 | v0.2.2 |
 | [Slash commands and file suggestions](#slash-commands-and-file-suggestions) | Offers provider commands, skills and files with explicit source checkout paths. | v0.0.6 | v0.3.14 |
 | [Queue and steer](#queue-and-steer) | The send key queues follow-ups; the opposite Ctrl/Cmd shortcut steers supported active runs, or sends and opens the next session when idle. | v0.0.6 | v0.3.17 |
@@ -47,7 +47,7 @@ The published v0.1.16 includes selected-text image descriptions, local model man
 | [Status bar meters](#status-bar-meters) | Shows pooled provider or per-account usage with configurable providers, accounts, windows and automatic refresh. | v0.0.7 | v0.3.7 |
 | [Shared refresh settings](#shared-refresh-settings) | Minute-based default and usage/worktree overrides, including fractional intervals. | v0.2.0 | v0.2.0 |
 | [Native file links](#native-file-links) | Opens chat-linked files and ranges in VS Code's editor. | v0.0.1 | v0.3.15 |
-| [Editor references](#editor-references) | Inserts file ranges with checkout-aware labels and preserved source URIs. | v0.0.4 | v0.2.0 |
+| [Editor references](#editor-references) | Inserts whole files or selected ranges with checkout-aware labels and preserved source URIs. | v0.0.4 | Unreleased |
 | [Assistant citations](#assistant-citations) | Inserts user and assistant message quotes at the prompt cursor with comments and source links. | v0.0.4 | v0.3.15 |
 | [Response forks](#response-forks) | One timestamped response footer per run, with a supported fork at its settled end. | v0.0.5 | v0.3.16 |
 | [Saved turn diffs](#saved-turn-diffs) | Shows agent-only response files, counts, the current checkpoint checkout branch and files merged in from a subagent checkout. | v0.0.6 | v0.3.0 |
@@ -813,6 +813,11 @@ Session resources retain the current History selection for restoration. Opening 
 ## Composer and attachments
 
 ### Compact composer
+
+#### Unreleased — Windows native undo verification
+
+- Run the [native undo check on Windows](development.md#windows-native-undo) in a hidden VS Code desktop with isolated profile directories. Both chat surfaces exercise the real Windows clipboard and the same undo and redo assertions as Linux. Packaging still requires the matching source stamp.
+- Independent regression review against `e284903` approved after fixing cancellation cleanup and excluding portable profiles. Real Windows VS Code passed `--undo-only` on both tab types without a waiver. Type checking, five focused tests, the browser composer undo suite and the UI suite with en-US/UTC passed. The default browser run stopped at locale-sensitive timestamps and the full views suite at a Windows path mismatch. The full unit run reported 925 passed, 20 failed and one skipped, including path and worktree failures.
 
 #### v0.3.14 — unsent question answers are kept
 
@@ -1914,6 +1919,11 @@ Native Date Format and Time Format settings use dropdowns only: seven short-date
 - Map file links in remote sessions into the matching local checkout instead of resolving them on the remote machine.
 
 ### Editor references
+
+#### Unreleased — optional whole-file references
+
+- Set `"args": { "omitCursorLine": true }` on a `t3-vscode.insertReference` keybinding to link the file without a line number when the selection is empty. Selected text keeps its range and unsaved contents. With no argument, the shortcut still includes the cursor line.
+- Independent review found no blockers. Typecheck, the production build and 28 reference-related tests passed. Real VS Code verified single-step undo and redo for selected references in both new and Sessions tabs. The full Windows run had 20 test failures and one skip. The browser suite timed out on timestamp formatting and the native clipboard check blocked packaging.
 
 #### v0.2.0
 
