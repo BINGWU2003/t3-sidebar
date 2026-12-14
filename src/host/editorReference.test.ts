@@ -2,18 +2,33 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type * as vscode from "vscode";
 import { editorReference } from "./editorReference.js";
-import { fileReferenceLabel, formatComposerMessage } from "../shared/composerContext.js";
+import { fileReferenceLabel, formatComposerMessage, insertFileReference } from "../shared/composerContext.js";
 import { BridgeHandler, WebviewRegistry } from "./bridge.js";
 import { SIDEBAR_VIEW_ID } from "./hostState.js";
 import { FakeWebview } from "./testing/fakeWebview.js";
 import { viewsHarness } from "./testing/fakeTransport.js";
 import { Events } from "../shared/bridge.js";
 
+test("omitCursorLine makes an empty selection a file link without a cursor anchor or snapshot", () => {
+  const cursor = { line: 14, character: 7 };
+  const editor = { document: { uri: { scheme: "file", fsPath: "/workspace/src/index.ts", toString: () => "file:///workspace/src/index.ts" } },
+    selection: { start: cursor, end: cursor, isEmpty: true } } as unknown as vscode.TextEditor;
+  const original = editorReference(editor, "/workspace");
+  assert.equal(fileReferenceLabel(original), "src/index.ts:15");
+  assert.deepEqual(editorReference(editor, "/workspace", { omitCursorLine: false }), original);
+  const file = editorReference(editor, "/workspace", { omitCursorLine: true });
+  assert.equal(file.range, undefined);
+  const inserted = insertFileReference("", [], file, { start: 0, end: 0 });
+  assert.equal(inserted.text.trim(), "@src/index.ts");
+  assert.equal(formatComposerMessage(inserted.text, inserted.contexts), "[@src/index.ts](file:///workspace/src/index.ts)");
+});
+
 test("Editor references preserve partial lines and unsaved text with one-based, exclusive ranges", () => {
   const selected = "unsaved α\n```\nchanged";
   const editor = { document: { uri: { scheme: "file", fsPath: "/tmp/workspace/space file.md", toString: () => "file:///tmp/workspace/space%20file.md" }, getText: () => selected },
     selection: { start: { line: 23, character: 5 }, end: { line: 25, character: 7 }, isEmpty: false } } as unknown as vscode.TextEditor;
   const reference = editorReference(editor, "/tmp/workspace");
+  assert.deepEqual(editorReference(editor, "/tmp/workspace", { omitCursorLine: true }), reference);
   assert.deepEqual(reference.range, { start: { line: 24, column: 6 }, end: { line: 26, column: 8 } });
   assert.equal(reference.text, selected); assert.equal(fileReferenceLabel(reference), "space file.md:24-26");
   const message = formatComposerMessage("Discuss this", [reference]);

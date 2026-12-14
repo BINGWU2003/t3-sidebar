@@ -151,9 +151,35 @@ Run `npx tsx scripts/verify-composer-undo.ts` after building for the focused det
 
 For native editor groups and Command Palette routing, run `node scripts/verify-edh.mjs --base-dir <fresh-isolated-home> --editor-controls-only` against an explicitly isolated server with an available provider. This uses disposable VS Code user data, extensions and shared data; it checks new tabs in two editor groups, local History selection, title changes empty-chat cleanup, and close/reopen recovery of typed text and a pasted image without sending provider messages.
 
-`--undo-only` drives the composer with real workbench clicks and keystrokes, in a new chat panel and in a session opened from Sessions (a custom-editor preview tab). It checks typing, dispatched image paste, actual OS image paste with completed uploads, assistant quotes through the selection menu (including the same passage twice), Reply on an assistant response, native editor references, and both side-chat composer insertions. The side-chat case sends one short question per surface using the isolated fixture’s configured test model and needs a server advertising side chats. Reply is offered only by a T3 Code 0.1.10 or later server, so run this against one; the Reply case fails, rather than skips, when the button is missing. Each insertion must undo in one step and redo with both Ctrl+Shift+Z and Ctrl+Y, immediately and after hiding/revealing the tab and switching focus through Sessions; earlier typing must remain undoable. The OS-paste check uses a disposable Chromium window and saves/restores the clipboard. It needs the rich fixture (`prepare-rich-fixture.ts`, then `--seed`) in the same isolated home.
+`--undo-only` drives the composer with real workbench clicks and keystrokes, in a new chat panel and in a session opened from Sessions (a custom-editor preview tab). It checks typing, dispatched image paste, actual OS image paste with completed uploads, assistant quotes through the selection menu (including the same passage twice), Reply on an assistant response, native editor references, and both side-chat composer insertions. The side-chat case sends one short question per surface using the isolated fixture’s configured test model and needs a server advertising side chats. Reply is offered only by a T3 Code 0.1.10 or later server, so run this against one; the Reply case fails, rather than skips, when the button is missing. Each insertion must undo in one step and redo with both Ctrl+Shift+Z and Ctrl+Y, immediately and after hiding/revealing the tab and switching focus through Sessions; earlier typing must remain undoable. The Linux OS-paste check uses a disposable Chromium window and saves/restores the clipboard. It needs the rich fixture (`prepare-rich-fixture.ts`, then `--seed`) in the same isolated home.
 
-`verify-edh.mjs` requires Xvfb on PATH and starts an invisible private X display for VS Code and its clipboard browsers, with Wayland disabled for those children. It stops that display after verification and fails if Xvfb is missing; it never automatically opens a Xephyr window on the desktop. Alternatively, set `T3_VSCODE_TEST_DISPLAY` to an existing private local X display distinct from your desktop display.
+### Windows native undo
+
+Run from the repository root with a regular Windows VS Code installation, Windows PowerShell, Node.js 22.13+ and a T3 CLI with GPT-6 Luna available. Only `--undo-only` uses the Windows launcher. It starts Code on a hidden desktop with disposable user, shared and extension directories. Set `$env:VSCODE_BIN` to the full path of an installed Code.exe if discovery fails. Portable Code can override the isolated directories and is rejected.
+
+The test briefly uses the Windows system clipboard twice. Avoid copying until each paste finishes. The helper backs up native formats in memory, refuses to replace data it cannot save and restores the previous clipboard unless another application has changed it. It needs no administrator privileges, WSL, Xvfb or separate browser.
+
+In PowerShell, prepare the fixture and keep the same shell open for all steps. Run the server command in a second PowerShell window using the printed directory in place of `<home>`.
+
+```powershell
+pnpm install
+pnpm build
+$fixture = Join-Path $env:TEMP ("t3-undo-" + [guid]::NewGuid())
+$fixture
+# Second window: t3 serve --base-dir "<home>" --host 127.0.0.1 --port 47777 --no-browser
+node --import tsx scripts/prepare-rich-fixture.ts --base-dir $fixture
+# Stop only that server with Ctrl+C in the second window.
+node --import tsx scripts/prepare-rich-fixture.ts --base-dir $fixture --seed
+# Restart the same server in the second window.
+node scripts/verify-edh.mjs --base-dir $fixture --undo-only
+# Stop the isolated server when finished.
+```
+
+A passing run writes `target-installer/native-undo-verified.json`. Rebuild and repeat verification after changes to the extension source.
+
+### Linux display isolation
+
+On Linux, `verify-edh.mjs` requires Xvfb on PATH and starts an invisible private X display for VS Code and its clipboard browsers, with Wayland disabled for those children. It stops that display after verification and fails if Xvfb is missing; it never automatically opens a Xephyr window on the desktop. Alternatively, set `T3_VSCODE_TEST_DISPLAY` to an existing private local X display distinct from your desktop display.
 
 ## Session-search verification
 

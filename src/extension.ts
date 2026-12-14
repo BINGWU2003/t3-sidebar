@@ -155,10 +155,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }),
     vscode.commands.registerCommand("t3-vscode.fontSettings", showSettings),
     vscode.commands.registerCommand("t3-vscode.settings", showSettings),
-    vscode.commands.registerCommand("t3-vscode.insertReference", async () => {
+    vscode.commands.registerCommand("t3-vscode.insertReference", async (options?: { omitCursorLine?: boolean }) => {
       const editor = vscode.window.activeTextEditor;
       if (!editor) { await vscode.window.showInformationMessage("Select text in a file to reference it in T3 VSCode."); return; }
-      try { await provider.insertReference(editorReference(editor, vscode.workspace.getWorkspaceFolder(editor.document.uri)?.uri.fsPath)); }
+      try {
+        const root = vscode.workspace.getWorkspaceFolder(editor.document.uri)?.uri.fsPath;
+        await provider.insertReference(editorReference(editor, root, options));
+      }
       catch (cause) { await vscode.window.showErrorMessage(String(cause)); }
     }),
     // Read state follows what the person can see: an unfocused window reads nothing.

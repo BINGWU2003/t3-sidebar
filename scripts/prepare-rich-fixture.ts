@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { lstat, mkdir, readFile, readdir, realpath, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, resolve, relative, isAbsolute, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import * as Schema from "effect/Schema";
 import { OrchestrationV2TurnItemJson } from "@t3tools/contracts";
@@ -15,7 +15,8 @@ const flag = process.argv.indexOf("--base-dir");
 assert.ok(flag >= 0 && process.argv[flag + 1], "Pass --base-dir <isolated-T3-home>.");
 const home = await realpath(resolve(process.argv[flag + 1]!));
 const live = await realpath(join(homedir(), ".t3")).catch(() => join(homedir(), ".t3"));
-assert.ok(home !== live && !home.startsWith(`${live}/`), "Never seed the user's normal T3 home.");
+const delta = relative(live, home);
+assert.ok(isAbsolute(delta) || delta === ".." || delta.startsWith(".." + sep), "Never seed the user's normal T3 home.");
 // A disposable base directory must not link its runtime, assets or workspace
 // back into normal storage; validate existing writable paths before pairing.
 async function rejectLinks(path: string): Promise<void> {
@@ -52,6 +53,7 @@ if (process.argv.includes("--seed")) {
     db.exec("COMMIT"); console.log(`Seeded ${decoded.length} validated items; restart the isolated server before --visuals-only.`);
   } finally { db.close(); }
 } else {
+  await mkdir(join(home, "workspace"), { recursive: true });
   let credential: Parameters<ConstructorParameters<typeof HostState>[0]["credentials"]["save"]>[0] | null = null;
   const host = new HostState({ home, workspaceRoots: () => [join(home, "workspace")], credentials: { get: async () => credential, save: async (value) => { credential = value; }, clear: async () => { credential = null; } } }, new T3Client());
   try {
