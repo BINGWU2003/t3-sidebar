@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
-: "${CODEX_API_KEY:?Set T3_TEST_OPENAI_API_KEY for isolated native checks}"
 : "${T3CODE_HOME:?Missing isolated home}"
 export CODEX_HOME
 CODEX_HOME=$(mktemp -d)
-printf '%s' "$CODEX_API_KEY" | codex login --with-api-key
-unset CODEX_API_KEY
+install -m 755 scripts/undo-provider.mjs "$CODEX_HOME/codex"
+export PATH="$CODEX_HOME:$PATH"
+export T3_VSCODE_TEST_MODEL=undo-fixture
 start() {
   "$RUNNER_TEMP/cli/t3" serve --base-dir "$T3CODE_HOME" --host 127.0.0.1 --port 47777 --no-browser &
   pid=$!
@@ -26,10 +26,11 @@ stop() {
     pid=
   fi
 }
-trap 'stop; codex logout' EXIT
+trap stop EXIT
 start
 pnpm exec tsx scripts/prepare-rich-fixture.ts --base-dir "$T3CODE_HOME"
 stop
 pnpm exec tsx scripts/prepare-rich-fixture.ts --base-dir "$T3CODE_HOME" --seed
 start
 node scripts/verify-edh.mjs --base-dir "$T3CODE_HOME" --undo-only
+test -s "$CODEX_HOME/undo-turns.log"

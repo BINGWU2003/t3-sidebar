@@ -104,7 +104,7 @@ The published v0.1.16 includes selected-text image descriptions, local model man
 
 ### GitHub releases
 
-- **Unreleased — T3 Sidebar** — Changesets prepares Chinese release notes and a version PR. Owner merge after independent review authorizes GitHub-only publication with a real native undo gate, annotated tag, VSIX and SHA-256.
+- **Unreleased — T3 Sidebar** — Changesets prepares Chinese release notes and a version PR. Owner merge after independent review authorizes GitHub-only publication with a real native undo gate, annotated tag, VSIX and SHA-256. The native suite uses a local deterministic provider without credentials. Verified in isolated Windows VS Code with three local requests, including OS clipboard undo and redo.
 
 ### Sessions sidebar
 

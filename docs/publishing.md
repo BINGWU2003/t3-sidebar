@@ -5,7 +5,7 @@
 ## 准备
 
 - Actions 默认只读，开启 Allow GitHub Actions to create and approve pull requests。版本任务使用内置 GITHUB_TOKEN 创建 PR，不自动批准。建议将 release-review 作为版本分支合并前的检查，普通 PR 无此状态。
-- 在仓库 Settings → Secrets and variables → Actions 配置专用的 T3_TEST_OPENAI_API_KEY，供隔离 Codex 登录。需要可使用 GPT-6 Luna 的低成本测试账户，真机测试会发起少量请求。缺少凭据、模型或原生撤销验证时停止发布。无需 npm 或扩展市场令牌。
+- 无需配置模型密钥。隔离 T3 服务通过标准输入输出连接本地测试程序 `scripts/undo-provider.mjs`，仅提供 `undo-fixture`，固定回复 OK，支持中断。测试覆盖真实 VS Code 的编辑和撤销行为，不验证在线模型质量。未收到本地请求或原生撤销失败时停止发布。
 - 先合并[带 Changeset 的功能 PR](../CONTRIBUTING.md)。Prepare release 在 main 上汇总待发布条目，使用 Changesets 计算版本并更新 CHANGELOG.md。首次预计从 0.3.17 到 0.4.0。没有条目时不创建版本 PR。
 
 ## 审核与发布

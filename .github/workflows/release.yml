@@ -62,11 +62,7 @@ jobs:
           echo "f1ba7ef3a640126cfdffd328e2ddbc3d634aa251189889f10b2242a481d413ca  t3.tar.gz" | sha256sum -c
           mkdir cli
           tar -xzf t3.tar.gz -C cli --strip-components=1
-          npm install --prefix "$RUNNER_TEMP/provider" @openai/codex@0.177.4
-          echo "$RUNNER_TEMP/provider/node_modules/.bin" >> "$GITHUB_PATH"
       - run: bash scripts/release-undo.sh
-        env:
-          CODEX_API_KEY: ${{ secrets.T3_TEST_OPENAI_API_KEY }}
       - run: |
           git diff --exit-code
           pnpm package
