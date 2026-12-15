@@ -1,27 +1,11 @@
 import { readDraftSelection } from '../composerDrafts'
-import { ConversationPullRequest } from './ConversationPullRequest'
-import { GuestShareIndicator, GuestPendingMessages } from './GuestShareControls'
+import { GuestPendingMessages } from './GuestShareControls'
 import type { SessionSearchOptions } from '../../shared/sessionSearch'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import {
-  MoreHorizontalIcon,
-  SquareArrowOutUpRightIcon,
-  ChevronDownIcon,
-  GlobeIcon,
-  BotIcon,
-  ArrowLeftIcon,
-  MessagesSquareIcon,
-  CornerDownLeftIcon,
-  SearchIcon,
-  HistoryIcon,
-  PlusIcon,
-  CalendarClockIcon,
-  WandSparklesIcon,
-} from 'lucide-react'
+import { ArrowLeftIcon, BotIcon, CornerDownLeftIcon, MessagesSquareIcon } from 'lucide-react'
 import type { HostStateSnapshot } from '../../shared/bridge'
 import { useActions } from '../actions'
 import { useT } from '../i18n'
-import { IconButton, UiIcon } from '../ui'
 import { Composer } from './Composer'
 import { TranscriptView } from './TranscriptView'
 import { TurnAnnouncer } from './TurnAnnouncer'
@@ -42,7 +26,8 @@ import { SessionFind, type SearchTarget } from './SessionFind'
 import { useSearchPreferences } from '../searchPreferences'
 import { ScheduledTaskList } from './ScheduledTaskList'
 import { SessionHistory } from './SessionHistory'
-import { WorktreeHeader } from './WorktreeHeader'
+import { TaskHeader } from './TaskHeader'
+import { WelcomeSection } from './WelcomeSection'
 
 /** Short enough to stay readable as a draft token, and checked against the draft so one cannot shadow another. */
 function quoteContextId(contexts: ReadonlyArray<ComposerContext>): string {
@@ -55,15 +40,23 @@ function quoteContextId(contexts: ReadonlyArray<ComposerContext>): string {
   // A short id that keeps colliding would drop a quote's payload at send; length beats readability there.
   return `quote_${crypto.randomUUID().replaceAll('-', '')}`
 }
-export function ChatView({ state }: { readonly state: HostStateSnapshot }) {
+export function ChatView({
+  state,
+  onOpenHistory,
+  onOpenWorktrees,
+  onOpenEnvironments,
+  onBackToSessions,
+}: {
+  readonly state: HostStateSnapshot
+  readonly onOpenHistory?: () => void
+  readonly onOpenWorktrees?: () => void
+  readonly onOpenEnvironments?: () => void
+  readonly onBackToSessions?: () => void
+}) {
   const t = useT()
   const sidebar = state.sidebarChat === true
   const readOnly = state.access?.readOnly === true
   const [taking, setTaking] = useState(false)
-  const newChatLabel =
-    sidebar || document.body.dataset.secondaryChat === 'true'
-      ? t('chat.newChat')
-      : t('chat.openNewChatInEditor')
   const [searchPreferences, setSearchPreferences] = useSearchPreferences(state)
   const [findOpen, setFindOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -187,92 +180,16 @@ export function ChatView({ state }: { readonly state: HostStateSnapshot }) {
   const project = state.projects.find(
     (item) => item.id === (thread?.projectId ?? state.draft.projectId),
   )
-  const actions = (
-    <>
-      {thread ? <GuestShareIndicator key={thread.id} thread={thread} /> : null}
-      {thread?.pendingGuestMessageCount ? (
-        <span
-          className="guest-message-badge"
-          title="Guest messages waiting"
-          aria-label={`${thread.pendingGuestMessageCount} guest messages waiting`}
-        >
-          {thread.pendingGuestMessageCount}
-        </span>
-      ) : null}
-      <WorktreeHeader state={state} />
-      {thread ? <ConversationPullRequest key={thread.id} thread={thread} /> : null}
-      {thread ? (
-        <IconButton
-          aria-label={t('chat.scheduledTasks')}
-          title={`${t('chat.scheduledTasks')} (${state.scheduledTasks?.tasks.filter((task) => task.projectId === thread.projectId && task.originThreadId === thread.id).length ?? 0})`}
-          aria-expanded={scheduledOpen}
-          onClick={() => setScheduledOpen(!scheduledOpen)}
-        >
-          <UiIcon icon={CalendarClockIcon} size="md" />
-        </IconButton>
-      ) : null}
-      {thread ? (
-        <IconButton
-          aria-label={t('chat.findInSession')}
-          title={t('chat.findInSessionTitle')}
-          onClick={() => {
-            setHistoryOpen(false)
-            if (findOpen) closeFind()
-            else setFindOpen(true)
-          }}
-        >
-          <UiIcon icon={SearchIcon} size="md" />
-        </IconButton>
-      ) : null}
-      {sidebar ? null : (
-        <IconButton
-          ref={setHistoryAnchor}
-          aria-label={t('chat.history')}
-          title={t('chat.historyTitle')}
-          aria-expanded={historyOpen}
-          aria-controls={historyOpen ? 'session-history' : undefined}
-          onClick={() => {
-            setHistoryOpen(!historyOpen)
-            setThreadMenu(null)
-          }}
-        >
-          <UiIcon icon={HistoryIcon} size="md" />
-        </IconButton>
-      )}
-      <IconButton
-        aria-label={newChatLabel}
-        title={newChatLabel}
-        disabled={creating}
-        onClick={() => {
-          setCreating(true)
-          setHistoryOpen(false)
-          void run('newChatTab').finally(() => setCreating(false))
-        }}
-      >
-        <UiIcon icon={PlusIcon} size="md" />
-      </IconButton>
-      <IconButton
-        aria-label="Open Web UI"
-        title={t('chat.openInBrowser')}
-        onClick={() => {
-          void run('openWebUi')
-        }}
-      >
-        <UiIcon icon={GlobeIcon} size="md" />
-      </IconButton>
-      {thread ? (
-        <IconButton
-          aria-label={t('chat.threadActions')}
-          onClick={(event) => {
-            const box = event.currentTarget.getBoundingClientRect()
-            setThreadMenu(threadMenu ? null : { x: box.right, y: box.bottom + 5, alignRight: true })
-          }}
-        >
-          <UiIcon icon={ChevronDownIcon} size="sm" />
-        </IconButton>
-      ) : null}
-    </>
-  )
+  const showEmptyWelcome =
+    !state.transcript.length &&
+    !state.threadLoading &&
+    !state.sending &&
+    !state.acknowledgedWorking &&
+    !state.queue?.activeRunId &&
+    !thread?.activeRunId &&
+    thread?.status !== 'running' &&
+    !citationTarget
+
   return (
     <div
       className="chat-view"
@@ -303,95 +220,36 @@ export function ChatView({ state }: { readonly state: HostStateSnapshot }) {
             setCitationTarget(null)
         }}
       >
-        <header className="chat-header">
-          {sidebar ? (
-            <IconButton
-              aria-label={t('chat.backToSessions')}
-              title={t('chat.backToSessions')}
-              onClick={() => void run('showSessions')}
-            >
-              <UiIcon icon={ArrowLeftIcon} size="md" />
-            </IconButton>
-          ) : null}
-          <div className="chat-heading">
-            <span className="project-label">
-              {project?.title ??
-                state.draft.workspaceRoot?.split(/[\\/]/).findLast(Boolean) ??
-                t('sessions.group.noProject')}
-            </span>
-            <span className="breadcrumb-divider">/</span>
-            <strong
-              title={thread?.title || t('chat.newConversation')}
-              onDoubleClick={
-                thread
-                  ? (event) => {
-                      event.preventDefault()
-                      window.getSelection()?.removeAllRanges()
-                      void run('threadAction', { threadId: thread.id, action: 'rename' })
-                    }
-                  : undefined
-              }
-            >
-              {thread?.title || t('chat.newConversation')}
-            </strong>
-            {thread?.titleRegenerating ? (
-              <span
-                className="thread-retitling"
-                title="Generating a new title…"
-                aria-label="Generating a new title"
-              >
-                <WandSparklesIcon size={12} />
-              </span>
-            ) : null}
-          </div>
-          {sidebar && thread ? (
-            <IconButton
-              className="open-editor"
-              title={t('chat.openInEditor')}
-              aria-label={t('chat.openInEditor')}
-              onClick={() => void run('openEditor', { threadId: thread.id })}
-            >
-              <UiIcon icon={SquareArrowOutUpRightIcon} size="sm" />
-            </IconButton>
-          ) : null}
-          {sidebar ? (
-            <>
-              {' '}
-              <details
-                className="chat-actions"
-                onKeyDown={(event) => {
-                  if (sidebar && event.key === 'Escape') {
-                    event.currentTarget.open = false
-                    event.currentTarget.querySelector('summary')?.focus()
-                  }
-                }}
-              >
-                <summary
-                  className="icon-button ui-icon-btn ui-icon-btn--ghost ui-icon-btn--md"
-                  aria-label={t('chat.moreActions')}
-                  title={t('chat.moreActions')}
-                >
-                  <UiIcon icon={MoreHorizontalIcon} size="md" />
-                </summary>
-                <div
-                  className="chat-action-items"
-                  onClick={(event) => {
-                    if (
-                      sidebar &&
-                      event.target instanceof Element &&
-                      event.target.closest('button')
-                    )
-                      event.currentTarget.closest('details')!.open = false
-                  }}
-                >
-                  {actions}
-                </div>
-              </details>
-            </>
-          ) : (
-            actions
-          )}
-        </header>
+        <TaskHeader
+          state={state}
+          thread={thread}
+          sidebar={sidebar}
+          findOpen={findOpen}
+          scheduledOpen={scheduledOpen}
+          historyOpen={historyOpen}
+          creating={creating}
+          onToggleFind={() => {
+            setHistoryOpen(false)
+            if (findOpen) closeFind()
+            else setFindOpen(true)
+          }}
+          onToggleScheduled={() => setScheduledOpen(!scheduledOpen)}
+          onToggleHistory={() => {
+            setHistoryOpen(!historyOpen)
+            setThreadMenu(null)
+          }}
+          onHistoryAnchor={setHistoryAnchor}
+          onNewChat={() => {
+            setCreating(true)
+            setHistoryOpen(false)
+            void run('newChatTab').finally(() => setCreating(false))
+          }}
+          onOpenThreadMenu={(event) => {
+            const box = event.currentTarget.getBoundingClientRect()
+            setThreadMenu(threadMenu ? null : { x: box.right, y: box.bottom + 5, alignRight: true })
+          }}
+          {...(onBackToSessions ? { onBackToSessions } : {})}
+        />
         {scheduledOpen && thread ? (
           <div className="chat-scheduled-drawer">
             <ScheduledTaskList
@@ -475,17 +333,29 @@ export function ChatView({ state }: { readonly state: HostStateSnapshot }) {
                 </button>
               </div>
             ) : null}
-            <TranscriptView
-              state={state}
-              onViewport={setViewport}
-              citationTarget={citationTarget}
-              searchTarget={findOpen ? searchTarget : null}
-              searchOptions={findOpen ? searchOptions : null}
-              onNavigate={() => {
-                setCitationTarget(null)
-                setSearchTarget(null)
-              }}
-            />
+            {showEmptyWelcome ? (
+              <WelcomeSection
+                state={state}
+                embeddedInChat
+                {...(onOpenHistory
+                  ? { onOpenHistory }
+                  : { onOpenHistory: () => setHistoryOpen(true) })}
+                {...(onOpenWorktrees ? { onOpenWorktrees } : {})}
+                {...(onOpenEnvironments ? { onOpenEnvironments } : {})}
+              />
+            ) : (
+              <TranscriptView
+                state={state}
+                onViewport={setViewport}
+                citationTarget={citationTarget}
+                searchTarget={findOpen ? searchTarget : null}
+                searchOptions={findOpen ? searchOptions : null}
+                onNavigate={() => {
+                  setCitationTarget(null)
+                  setSearchTarget(null)
+                }}
+              />
+            )}
             {readOnly && thread ? (
               <div className="conversation-reader">
                 <div role="status">

@@ -263,12 +263,14 @@ function Disclosure({
   children,
   row,
   threadId,
+  streaming = false,
 }: {
   label: string
   icon: ReactNode
   children: ReactNode
   row: TranscriptItem
   threadId: string
+  streaming?: boolean
 }) {
   const [loading, setLoading] = useState(false)
   const target = useContext(SearchTargetContext)
@@ -302,7 +304,7 @@ function Disclosure({
       <div className={`work-entry ${row.item.status}`}>
         <WorkLogButton
           icon={icon}
-          label={label}
+          label={streaming ? <span className="reasoning-streaming">{label}</span> : label}
           aria-expanded={open}
           onClick={toggle}
           trailing={
@@ -790,6 +792,7 @@ const TurnContent = memo(function TurnContent({
           icon={<BrainIcon size={14} />}
           row={row}
           threadId={threadId}
+          streaming={item.streaming}
         >
           {markdown(item.text)}
         </Disclosure>

@@ -1,0 +1,301 @@
+/* ==========================================================================
+ * T3 Sidebar × Cline Chat, Flat Timeline & Composer Styling (P3)
+ * Reskins transcript, tool accordions, approvals, and composer chrome to the
+ * approved Cline prototype while keeping native <textarea> undo intact.
+ * ========================================================================== */
+
+/* Responsive timeline & composer columns */
+.timeline-row {
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
+  padding: 0 12px;
+}
+
+body[data-surface='panel'] .timeline-row {
+  padding: 0 24px;
+}
+
+/* ================== FLAT TIMELINE USER MESSAGE CARD (CLINE STYLE) ================== */
+.user-message {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  padding-top: 2px;
+  margin-bottom: 8px;
+}
+
+.user-bubble {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  border-radius: var(--radius-vsc-md, 6px);
+  border: 1px solid var(--vsc-border);
+  background: var(--vsc-surface-1);
+  color: var(--vsc-fg);
+  padding: 9px 11px;
+  overflow-wrap: anywhere;
+  transition: border-color 110ms ease;
+}
+
+.user-bubble:hover {
+  border-color: var(--vsc-border-strong);
+}
+
+.user-message > .message-author,
+.user-message > .response-actions {
+  align-self: flex-start;
+}
+
+/* ================== ASSISTANT FLAT PROSE ================== */
+.assistant-message {
+  padding-inline: 2px;
+  margin-bottom: 8px;
+}
+
+.message-author {
+  font-size: 0.6875rem;
+  color: var(--vsc-desc);
+  margin-bottom: 4px;
+}
+
+/* ================== WORKLOG / TOOL & DIFF ACCORDIONS ================== */
+.work-group,
+.tool-entry,
+.turn-changes-card {
+  border-radius: var(--radius-vsc-md, 6px);
+}
+
+.work-group-card,
+.turn-changes {
+  border: 1px solid var(--vsc-border);
+  border-radius: var(--radius-vsc-md, 6px);
+  background: var(--vsc-surface-1);
+  overflow: hidden;
+}
+
+/* Streaming thinking shimmer */
+.reasoning-streaming {
+  background: linear-gradient(90deg, var(--vsc-desc) 0%, var(--vsc-fg) 50%, var(--vsc-desc) 100%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: t3Shimmer 3.2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reasoning-streaming {
+    background: none;
+    color: var(--vsc-desc);
+    animation: none;
+  }
+}
+
+body.vscode-high-contrast .reasoning-streaming,
+body.vscode-high-contrast-light .reasoning-streaming {
+  background: none;
+  color: var(--vsc-fg);
+  animation: none;
+}
+
+/* ================== COMPACT SUBAGENT ROW (CLINE STYLE) ================== */
+.subagent-entry {
+  border: 1px solid var(--vsc-border);
+  border-radius: var(--radius-vsc-md, 6px);
+  background: var(--vsc-surface-1);
+  margin-bottom: 8px;
+  overflow: hidden;
+}
+
+.subagent-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+}
+
+.subagent-open {
+  border-radius: var(--radius-vsc-xs, 4px);
+}
+
+.subagent-open:hover:not(:disabled) {
+  background: var(--vsc-list-hover);
+}
+
+.subagent-details {
+  border-top: 1px solid var(--vsc-border);
+  background: var(--vsc-code-bg);
+  padding: 8px 10px;
+}
+
+/* ================== DOCKED PENDING APPROVAL BAR (CLINE ACTION BUTTONS) ================== */
+.pending-requests {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.pending-card {
+  border-radius: var(--radius-vsc-md, 6px);
+  border: 1px solid color-mix(in srgb, var(--vsc-warn) 45%, var(--vsc-border));
+  background: color-mix(in srgb, var(--vsc-warn) 7%, var(--vsc-widget-bg));
+  padding: 8px 10px;
+}
+
+.pending-card .request-heading {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--vsc-fg);
+}
+
+.pending-card .pending-detail,
+.pending-card pre {
+  border-radius: var(--radius-vsc-xs, 4px);
+  border: 1px solid var(--vsc-border);
+  background: var(--vsc-code-bg);
+  font-size: 0.71875rem;
+}
+
+.pending-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.pending-actions > button {
+  flex: 1 1 auto;
+  border-radius: var(--radius-vsc-sm, 5px);
+  font-weight: 500;
+}
+
+.pending-actions > button.primary {
+  background: var(--vsc-btn-bg);
+  color: var(--vsc-btn-fg);
+  border-color: transparent;
+}
+
+.pending-actions > button.primary:hover:not(:disabled) {
+  background: var(--vsc-btn-hover);
+}
+
+/* ================== CLINE COMPACT COMPOSER CARD (ZERO-TOUCH NATIVE UNDO) ================== */
+.composer-area {
+  flex-shrink: 0;
+  padding: 4px 12px 8px;
+  background: transparent;
+}
+
+body[data-surface='panel'] .composer-area {
+  padding: 6px 24px 14px;
+}
+
+.composer-column {
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
+}
+
+.composer-box {
+  border-radius: var(--radius-vsc-md, 6px);
+  border: 1px solid var(--vsc-input-border);
+  background: var(--vsc-input-bg);
+  padding: 6px 8px 5px;
+  transition:
+    border-color 110ms ease,
+    box-shadow 110ms ease;
+}
+
+.composer-box:focus-within {
+  border-color: var(--vsc-focus);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--vsc-focus) 32%, transparent);
+}
+
+.composer-box textarea {
+  color: var(--vsc-fg);
+  background: transparent;
+}
+
+.composer-box textarea::placeholder {
+  color: var(--vsc-faint);
+}
+
+.composer-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 4px;
+}
+
+.composer-controls {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+
+.model-trigger {
+  border-radius: var(--radius-vsc-xs, 4px);
+  border: 0;
+  background: transparent;
+  color: var(--vsc-desc);
+  padding: 3px 6px;
+  font-size: 0.71875rem;
+  font-weight: 500;
+  transition:
+    background-color 110ms ease,
+    color 110ms ease;
+}
+
+.model-trigger:hover:not(:disabled) {
+  background: var(--vsc-toolbar-hover);
+  color: var(--vsc-fg);
+}
+
+.send-button {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-vsc-sm, 5px);
+  border: 0;
+  background: var(--vsc-btn-bg);
+  color: var(--vsc-btn-fg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    background-color 110ms ease,
+    opacity 110ms ease;
+}
+
+.send-button:hover:not(:disabled) {
+  background: var(--vsc-btn-hover);
+}
+
+.stop-button {
+  border-radius: var(--radius-vsc-sm, 5px);
+  border: 1px solid var(--vsc-border-strong);
+  background: var(--vsc-btn-sec-bg);
+  color: var(--vsc-btn-sec-fg);
+}
+
+.stop-button:hover:not(:disabled) {
+  background: var(--vsc-btn-sec-hover);
+}
+
+/* Read-only takeover banner */
+.conversation-reader {
+  border-top: 1px solid var(--vsc-border);
+  background: var(--vsc-surface-1);
+  padding: 8px 12px;
+}
+
+.conversation-reader button.primary {
+  border-radius: var(--radius-vsc-sm, 5px);
+  border: 0;
+  background: var(--vsc-btn-bg);
+  color: var(--vsc-btn-fg);
+}

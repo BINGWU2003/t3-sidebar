@@ -5,8 +5,13 @@ import { join } from 'node:path'
 
 const home = mkdtempSync(join(tmpdir(), 't3-sidebar-ui-'))
 try {
-  for (const suite of ['ui.mjs', 'views.ts', 'selection-markdown.ts', 'worktrees.mjs']) {
-    const script = 'scripts/verify-' + suite
+  for (const script of [
+    'scripts/e2e/cline-shell.mjs',
+    'scripts/verify-ui.mjs',
+    'scripts/verify-views.ts',
+    'scripts/verify-selection-markdown.ts',
+    'scripts/verify-worktrees.mjs',
+  ]) {
     console.log('Running', script)
     const result = spawnSync(process.execPath, ['--import', 'tsx', script], {
       stdio: 'inherit',

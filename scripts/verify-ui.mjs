@@ -928,6 +928,7 @@ try {
     document.body.dataset.surface = 'sidebar'
     window.t3Replace({})
   })
+  await page.getByTestId('navbar-tab-history').click()
   await page.getByRole('button', { name: 'Server integration checks', exact: true }).click()
   await page.evaluate(() => {
     document.body.dataset.surface = 'panel'
@@ -1347,7 +1348,7 @@ try {
     }),
   )
   await page.getByRole('button', { name: 'Manage machines and environments' }).click()
-  await page.locator('.ds-popover-popup .environments').waitFor()
+  await page.getByTestId('env-machines-panel').locator('.environments').waitFor()
   assert.equal(await page.locator('.environments .env-row').count(), 4)
   assert.equal(
     await page
@@ -1813,7 +1814,7 @@ try {
       },
     }),
   )
-  await page.getByRole('tab', { name: 'Tasks' }).click()
+  await page.getByTestId('navbar-tab-tasks').click()
   const taskMachines = page.locator('#tasks-manager details.worktree-repository')
   await taskMachines.nth(1).locator('summary strong').waitFor()
   assert.deepEqual(await taskMachines.locator('summary strong').allTextContents(), [
@@ -1832,8 +1833,8 @@ try {
   )
   await taskMachines.nth(0).locator('summary').click()
   assert.equal(await taskMachines.nth(0).getAttribute('open'), null)
-  await page.getByRole('tab', { name: 'Sessions' }).click()
-  await page.getByRole('tab', { name: 'Tasks' }).click()
+  await page.getByTestId('navbar-tab-history').click()
+  await page.getByTestId('navbar-tab-tasks').click()
   assert.equal(
     await taskMachines.nth(0).getAttribute('open'),
     null,
@@ -1841,7 +1842,7 @@ try {
   )
   await taskMachines.nth(0).locator('summary').click()
   await page.screenshot({ path: `${evidence}/tasks-machines.png` })
-  await page.getByRole('tab', { name: 'Worktrees' }).click()
+  await page.getByTestId('navbar-tab-worktrees').click()
   const worktreeMachines = page.locator('#worktrees-manager [data-machine-id]')
   await worktreeMachines.nth(1).locator(':scope > details > summary strong').waitFor()
   assert.deepEqual(
@@ -1917,15 +1918,15 @@ try {
     ['t3-sidebar', 'notes'],
   )
   await page.screenshot({ path: `${evidence}/worktrees-machines-multiroot.png` })
-  await page.getByRole('tab', { name: 'Sessions' }).click()
+  await page.getByTestId('navbar-tab-history').click()
   await page.evaluate(
     ({ projects, threads }) =>
       window.t3Replace({ projects, threads, worktrees: undefined, machineCheckouts: undefined }),
     { projects: savedProjects, threads: savedThreads },
   )
-  if ((await page.locator('.ds-popover-popup .environments').count()) === 0) {
+  if ((await page.locator('[data-testid="env-machines-panel"] .environments').count()) === 0) {
     await page.getByRole('button', { name: 'Manage machines and environments' }).click()
-    await page.locator('.ds-popover-popup .environments').waitFor()
+    await page.locator('[data-testid="env-machines-panel"] .environments').waitFor()
   }
   const localMachine = page
     .locator('.environments .env-row')
@@ -1971,10 +1972,7 @@ try {
   )
   const chromeOnScreen = async () => {
     const viewport = page.viewportSize()
-    for (const target of [
-      page.getByRole('tab', { name: 'Sessions' }),
-      page.locator('.ds-footer-bar'),
-    ]) {
+    for (const target of [page.getByTestId('app-navbar'), page.locator('.ds-footer-bar')]) {
       const box = await target.boundingBox()
       assert.ok(
         box && box.y >= 0 && box.y + box.height <= viewport.height + 0.5 && box.height >= 18,
@@ -1982,22 +1980,22 @@ try {
       )
     }
   }
-  if ((await page.locator('.ds-popover-popup .environments').count()) === 0)
+  if ((await page.locator('[data-testid="env-machines-panel"] .environments').count()) === 0)
     await page.getByRole('button', { name: 'Manage machines and environments' }).click()
   for (const height of [820, 420, 260]) {
     await page.setViewportSize({ width: 360, height })
-    await page.locator('.ds-popover-popup').waitFor()
-    const popupBox = await page.locator('.ds-popover-popup').boundingBox()
+    await page.getByTestId('env-usage-view').waitFor()
+    const viewBox = await page.getByTestId('env-usage-view').boundingBox()
     assert.ok(
-      popupBox && popupBox.y >= 0 && popupBox.y + popupBox.height <= height + 2,
-      `machines popover stays inside viewport at ${height}px: ${JSON.stringify(popupBox)}`,
+      viewBox && viewBox.y >= 0 && viewBox.y + viewBox.height <= height + 2,
+      `env & usage view stays inside viewport at ${height}px: ${JSON.stringify(viewBox)}`,
     )
     await chromeOnScreen()
   }
   await page.setViewportSize({ width: 360, height: 820 })
   await page.screenshot({ path: `${evidence}/sections-pinned.png` })
   await page.getByRole('button', { name: 'View account usage and limits' }).click()
-  await page.locator('.ds-popover-popup .account-usage').waitFor()
+  await page.locator('[data-testid="env-usage-panel"] .account-usage').waitFor()
   // Per-account usage and machine rows stay compact.
   await page.evaluate(() => {
     const checkedAt = Date.now()
@@ -2157,7 +2155,7 @@ try {
     null,
     { timeout: 5000 },
   )
-  await page.getByRole('button', { name: 'Close panel' }).click()
+  await page.getByTestId('env-usage-view').getByTestId('view-header-done').click()
   await page.evaluate(() =>
     window.t3Replace({
       environments: undefined,
@@ -2458,7 +2456,7 @@ try {
     document.body.dataset.surface = 'panel'
     window.t3Replace({})
   })
-  await page.locator('.chat-header').waitFor()
+  await page.getByTestId('task-header').waitFor()
   await rail.press('End')
   await rail.press('Enter')
   await page
@@ -3401,6 +3399,7 @@ Escaped delimiters \(\alpha+\beta\) and \[\int_0^1 x^2\,dx=\frac{1}{3}\].`
     })
   })
   await page.setViewportSize({ width: 360, height: 820 })
+  await page.getByTestId('navbar-tab-history').click()
   await page.locator('.dedicated-sessions').waitFor()
   await page.evaluate(() => {
     document.body.className = 'vscode-light'
@@ -3476,7 +3475,7 @@ Escaped delimiters \(\alpha+\beta\) and \[\int_0^1 x^2\,dx=\frac{1}{3}\].`
   assert.equal(await page.locator('.dedicated-sessions .history-heading').count(), 0)
   assert.equal(
     await page
-      .locator('.sidebar-topbar')
+      .getByTestId('history-subview')
       .getByRole('button', { name: 'New thread', exact: true })
       .count(),
     1,
@@ -3958,6 +3957,7 @@ Escaped delimiters \(\alpha+\beta\) and \[\int_0^1 x^2\,dx=\frac{1}{3}\].`
     document.body.dataset.surface = 'sidebar'
     window.t3Replace({})
   })
+  await main.getByTestId('navbar-tab-history').click()
   await main
     .getByRole('button', { name: 'Expand session of Migrate the T3 chat experience' })
     .click()

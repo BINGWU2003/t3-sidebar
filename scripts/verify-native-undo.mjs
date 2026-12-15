@@ -620,6 +620,17 @@ async function verifyUndo({
   // use real tab clicks instead of forwarding unrelated shortcuts through a webview.
   await writeFile(join(home, 'workspace/undo-reference.ts'), 'const undoReference = 1;\n')
   await openReferenceFile()
+  // Open the History subview first if the sidebar starts on Welcome so the Sessions toolbar actions are visible.
+  if (
+    await sidebar.evaluate(
+      `getComputedStyle(document.querySelector('#sessions-manager')).display === 'none'`,
+    )
+  ) {
+    await click(sidebar, 'button[data-testid="navbar-tab-history"]')
+    await sidebar.wait(
+      `getComputedStyle(document.querySelector('#sessions-manager')).display !== 'none'`,
+    )
+  }
   await click(sidebar, 'button[aria-label="New chat in editor"]')
   const fresh = await findWebview('panel')
   await fresh.wait(`document.querySelector('${message}')`)
@@ -634,6 +645,16 @@ async function verifyUndo({
   await tab.locator('.tab-actions .action-label[aria-label^="Close"]').click()
 
   // An existing session with a long transcript, opened the way the user does: the explicit editor shortcut in Sessions.
+  if (
+    await sidebar.evaluate(
+      `getComputedStyle(document.querySelector('#sessions-manager')).display === 'none'`,
+    )
+  ) {
+    await click(sidebar, 'button[data-testid="navbar-tab-history"]')
+    await sidebar.wait(
+      `getComputedStyle(document.querySelector('#sessions-manager')).display !== 'none'`,
+    )
+  }
   await sidebar.wait(
     `document.querySelector('.thread[data-thread-id="${fixture.threadId}"]')`,
     60_000,

@@ -34,10 +34,18 @@ export function takeEditorReferenceFocus(key: string): number | undefined {
   editorFocus.delete(key)
   return cursor
 }
-// A newly revealed secondary view can receive references before the native input has restored its draft.
+// A newly revealed secondary view — or a sidebar chat hidden behind a subview overlay — must defer
+// external references until the native textarea is visible and focusable so native undo stays intact.
 const pendingReferences = new Map<string, FileReference[]>()
+let sidebarOverlayHidden = false
+export function setSidebarOverlayHidden(hidden: boolean): void {
+  sidebarOverlayHidden = hidden
+}
+export function isSidebarOverlayHidden(): boolean {
+  return sidebarOverlayHidden
+}
 export function deferSidebarReference(key: string, reference: FileReference): boolean {
-  if (draftReady(key) && draftTextEditor(key)) return false
+  if (!sidebarOverlayHidden && draftReady(key) && draftTextEditor(key)) return false
   const queue = pendingReferences.get(key) ?? []
   queue.push(reference)
   pendingReferences.set(key, queue)

@@ -11,7 +11,7 @@ The published v0.1.16 includes selected-text image descriptions, local model man
 | Feature name | Description | Introduced in | Last changed in |
 | --- | --- | --- | --- |
 | [GitHub releases](#github-releases) | Changesets version PRs, owner authorization and VSIX verification with an isolated T3 CLI. | Unreleased | Unreleased |
-| [Sessions sidebar](#sessions-sidebar) | Workspace sessions with in-place chat, back navigation, compact two-line rows, unified UI primitives and a 30px bottom status bar with upward popovers. | v0.0.7 | Unreleased |
+| [Sessions sidebar](#sessions-sidebar) | Cline-style chat-first sidebar shell with Welcome screen, unified top icon navbar, collapsible TaskHeader, flat timeline, full-panel subviews (`ViewHeader` + Done), and a slim 28px status footer. | v0.0.7 | Unreleased |
 | [Localization (en / zh-CN)](#localization-en--zh-cn) | English and Simplified Chinese UI and VS Code manifest localization (`t3-sidebar.language` + quick toggle). | Unreleased | Unreleased |
 | [Scheduled task management](#scheduled-task-management) | Machine-grouped project/session task lists, once and webhook schedules, and independent editor tabs. | v0.1.16 | v0.3.16 |
 | [Workspace scope](#workspace-scope) | Project-wide sessions and tasks across main and linked checkout windows. | v0.0.2 | v0.3.0 |
@@ -65,7 +65,7 @@ The published v0.1.16 includes selected-text image descriptions, local model man
 | [Settings organization](#settings-organization) | Independent appearance, reading, composer, usage, refresh and connection preferences. | v0.0.9 | Unreleased |
 | [Native themes and fonts](#native-themes-and-fonts) | Theme foregrounds and equal chat/search typography. | v0.0.1 | v0.1.13 |
 | [T3 Sidebar branding](#t3-sidebar-branding) | T3 Sidebar by 冰雾 (BINGWU2003), with a shared T3 mark and distinct extension and resource identifiers. | v0.0.7 | Unreleased |
-| [Isolated development and packaging](#isolated-development-and-packaging) | Windows and Linux checks, browser suites, isolated native undo and reviewed VSIX packaging. | v0.0.1 | Unreleased |
+| [Isolated development and packaging](#isolated-development-and-packaging) | Windows and Linux checks, Vitest + React Testing Library webview tests, modular Playwright suites, isolated native undo and reviewed VSIX packaging. | v0.0.1 | Unreleased |
 | [Release versioning](#release-versioning) | Keeps the owner-selected version, publishes only a specifically authorized version/channel, and tags each published version with a GitHub release. | v0.1.10 | v0.3.7 |
 | [Feature tracking and regression review](#feature-tracking-and-regression-review) | Maintains this history and requires an independent review before packaging. | v0.0.8 | v0.0.8 |
 | [Tab History](#tab-history) | Searchable conversation switching within each editor tab. | v0.1.13 | v0.1.22 |
@@ -115,6 +115,8 @@ The published v0.1.16 includes selected-text image descriptions, local model man
 - Start on Sessions, restore the last chat per workspace and server, and return to the same filtered list. The separate secondary chat view is retired. Move the whole view with VS Code layout controls.
 - Keep a new, untouched conversation while another editor still displays it, including a read-only mirror. Clean it up when the last view closes.
 - Completed full UI & interaction redesign (`design-system.css`, `@base-ui/react` upward `PopoverSheet`, unified `1.5` stroke `UiIcon`, `IconButton`, `SearchInput`, `StatusDot`): single-row segmented `Sessions / Worktrees / Tasks` top bar, search bar with embedded tag/sort actions, compact borderless two-line session rows (for both the sidebar and tab History picker) with aligned 7px status dots and hover-revealed direct-child actions, inline collapsible `Active / Snoozed / Settled / Archive` shelves, a 30px single-line footer status bar (Machines & Account Usage upward popovers plus `EN`/`中` toggle), and refreshed Chat, Worklog, Approval, Composer, Worktrees, and Tasks surfaces while preserving native textarea undo.
+- Refactored the sidebar, editor chat tabs, and subviews to a Cline-inspired Chat-first architecture (`theme.css`, `cline-chat.css`, `cline-subviews.css`, expanded `@base-ui/react` + Tailwind v4 `src/webview/ui/` primitives): unified top `Navbar` switching full-panel subviews (`ViewHeader` + Done) for History, Worktrees, Scheduled Tasks, and combined `EnvironmentsUsageView` (Machines & Peers + Account & Usage segmented tabs); `WelcomeSection` with quick Worktree/Environment chips and Recent Sessions preview; collapsible `TaskHeader` with Context Window progress bar and quick actions; flat timeline user cards, shimmer streaming thinking rows, docked approval cards, and Cline compact Composer chrome with zero changes to native `<textarea>` undo.
+- Added Cline-style Webview component testing (`vitest.config.ts`, `src/webview/setupTests.ts`, `src/webview/testing/renderWithState.tsx`, colocated `*.test.tsx` tests) and modular Playwright E2E navigation (`scripts/e2e/helpers.ts`, `scripts/e2e/cline-shell.mjs`) alongside existing Node unit tests and protected native undo gates.
 
 ### Localization (en / zh-CN)
 

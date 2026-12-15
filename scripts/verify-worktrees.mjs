@@ -344,7 +344,8 @@ try {
   })
   const url = `http://127.0.0.1:${server.address().port}`
   await page.goto(url + '/sidebar')
-  await page.getByRole('tab', { name: 'Sessions', exact: true }).waitFor()
+  await page.getByTestId('welcome-section').waitFor()
+  await page.getByTestId('navbar-tab-history').click()
   assert.equal(await page.locator('.dedicated-sessions').count(), 1)
   assert.equal(
     await page.evaluate(
@@ -352,7 +353,7 @@ try {
     ),
     0,
   )
-  await page.getByRole('tab', { name: 'Worktrees', exact: true }).click({ timeout: 3000 })
+  await page.getByTestId('navbar-tab-worktrees').click({ timeout: 3000 })
   await page.waitForFunction(() => window.t3Requests.some((x) => x.method === 'refreshWorktrees'))
   assert.equal(
     await page.evaluate(
@@ -432,7 +433,10 @@ try {
     true,
   )
   await page.screenshot({ path: `${evidence}/comparison.png` })
-  await page.getByRole('button', { name: 'Worktrees', exact: true }).click()
+  await page
+    .locator('#worktrees-manager')
+    .getByRole('button', { name: 'Worktrees', exact: true })
+    .click()
   await page.getByRole('button', { name: 'Worktree settings for Local development' }).click()
   await page.getByLabel('Environment location', { exact: true }).waitFor()
   assert.equal(
@@ -887,7 +891,7 @@ try {
     'Worktree: feature',
   )
   await page.goto(url + '/sidebar')
-  await page.getByRole('tab', { name: 'Worktrees', exact: true }).click()
+  await page.getByTestId('navbar-tab-worktrees').click()
   await page.evaluate(() =>
     window.t3Replace({
       worktrees: {
@@ -968,7 +972,7 @@ try {
   ) // Repository groups retain the existing sidebar bands and correctly scope merged service records.
   await page.setViewportSize({ width: 280, height: 850 })
   await page.goto(url + '/sidebar')
-  await page.getByRole('tab', { name: 'Worktrees', exact: true }).click()
+  await page.getByTestId('navbar-tab-worktrees').click()
   await page.evaluate(() => {
     const state = window.t3State
     const repositoryId = '/tmp/t3-sidebar/.git'
@@ -1229,7 +1233,10 @@ try {
   await page
     .getByRole('combobox', { name: 'Checkout action project', exact: true })
     .selectOption('project-linked')
-  await page.getByRole('button', { name: 'New chat', exact: true }).click()
+  await page
+    .getByRole('dialog', { name: 'Checkout' })
+    .getByRole('button', { name: 'New chat', exact: true })
+    .click()
   assert.equal(
     await page.evaluate(
       () =>
@@ -1300,7 +1307,7 @@ try {
   )
   await page.screenshot({ path: `${evidence}/hidden-groups.png` })
   await page.reload()
-  await page.getByRole('tab', { name: 'Worktrees', exact: true }).click()
+  await page.getByTestId('navbar-tab-worktrees').click()
   assert.equal(
     await page
       .locator('.worktree-repository:not(.scheduled-task-scroll .worktree-repository)')
@@ -1327,7 +1334,7 @@ try {
       environment: { ...window.t3State.environment, environmentId: 'different-server' },
     }),
   )
-  await page.getByRole('tab', { name: 'Worktrees', exact: true }).click()
+  await page.getByTestId('navbar-tab-worktrees').click()
   await page.waitForFunction(
     () =>
       document.querySelectorAll(
@@ -1344,7 +1351,7 @@ try {
   await page.evaluate(() =>
     window.t3Replace({ environment: { ...window.t3State.environment, environmentId: 'fixture' } }),
   )
-  await page.getByRole('tab', { name: 'Worktrees', exact: true }).click()
+  await page.getByTestId('navbar-tab-worktrees').click()
   await page.getByText('All machines are hidden.', { exact: true }).waitFor()
   await page.getByRole('button', { name: 'Visible machines', exact: true }).click()
   await page

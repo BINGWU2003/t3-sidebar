@@ -1,5 +1,6 @@
 /* Native VS Code theme colors drive every surface; upstream T3 typography/layout remains. */
 @import 'tailwindcss' source(none);
+@import './theme.css';
 @source "../";
 @custom-variant dark (&:is(.dark, .dark *));
 @theme inline {

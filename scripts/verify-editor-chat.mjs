@@ -22,8 +22,11 @@ export async function verifyEditorChat({
   runCommand,
   preferenceWritten,
 }) {
-  await sidebar.wait('document.querySelector(".dedicated-sessions")')
-  assert.equal(await sidebar.evaluate('document.querySelector(".account-usage").open'), false)
+  await sidebar.wait('document.querySelector("[data-testid=welcome-section]")')
+  assert.equal(
+    await sidebar.evaluate('document.querySelectorAll("[data-testid=env-usage-view]").length'),
+    0,
+  )
   assert.equal(
     await sidebar.evaluate(
       'document.querySelectorAll(".project-heading,.sidebar-modes,.chat-header,textarea").length',
@@ -43,7 +46,7 @@ export async function verifyEditorChat({
   assert.ok(await workbench.locator('.part.sidebar .codicon-globe').count())
   await runCommand('T3 Sidebar: Account & Usage')
   await sidebar.wait(
-    'document.querySelector(".account-usage").open && document.querySelector(".account-usage time[datetime]")',
+    'document.querySelector("[data-testid=env-usage-panel] .account-usage") && document.querySelector(".account-usage time[datetime]")',
   )
   await sidebar.evaluate(
     `document.querySelector('.account-usage [aria-label="Refresh usage"]').click()`,
@@ -51,20 +54,28 @@ export async function verifyEditorChat({
   await sidebar.wait(
     `!document.querySelector('.account-usage [aria-label="Refresh usage"]').disabled`,
   )
-  assert.equal(
-    await sidebar.evaluate('document.querySelector(".account-usage > summary").textContent'),
-    'ACCOUNT & USAGE',
-  )
   await workbench.screenshot({ path: join(evidence, 'edh-sidebar-usage-refresh.png') })
-  await sidebar.evaluate('document.querySelector(".account-usage > summary").click()')
+  await sidebar.evaluate(
+    `document.querySelector('[data-testid="env-usage-view"] [data-testid="view-header-done"]').click()`,
+  )
 
   const newChat = async () => {
+    if (
+      await sidebar.evaluate(
+        `getComputedStyle(document.querySelector('#sessions-manager')).display === 'none'`,
+      )
+    ) {
+      await sidebar.evaluate(`document.querySelector('[data-testid="navbar-tab-history"]').click()`)
+      await sidebar.wait(
+        `getComputedStyle(document.querySelector('#sessions-manager')).display !== 'none'`,
+      )
+    }
     await sidebar.evaluate(
-      `document.querySelector('.sidebar-search-row [aria-label="New chat in editor"]').click()`,
+      `document.querySelector('[data-testid="history-subview"] [aria-label="New chat in editor"]').click()`,
     )
     const panel = await findWebview('panel')
     await panel.wait(
-      'document.querySelector(".chat-empty") && document.querySelector(".chat-main").dataset.threadId',
+      'document.querySelector("[data-testid=welcome-section]") && document.querySelector(".chat-main").dataset.threadId',
     )
     return panel
   }
@@ -136,7 +147,7 @@ export async function verifyEditorChat({
   assert.ok(await workbench.locator('.statusbar-item .codicon-t3-sidebar-codex').count())
   assert.equal(await workbench.locator('[id="t3-sidebar.configureUsage"]').count(), 0)
   await runCommand('T3 Sidebar: Account & Usage')
-  await sidebar.wait('document.querySelector(".account-usage").open')
+  await sidebar.wait('document.querySelector("[data-testid=env-usage-panel] .account-usage")')
   assert.equal(
     await sidebar.evaluate('document.querySelectorAll(".account-limit").length >= 3'),
     true,

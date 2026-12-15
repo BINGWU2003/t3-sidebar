@@ -59,10 +59,12 @@ const isRunning = (child: SessionTreeNode) =>
 export function ThreadList({
   state,
   onSelect,
+  onOpenThread,
   compact = false,
 }: {
   readonly state: HostStateSnapshot
   readonly onSelect?: (threadId: string) => void
+  readonly onOpenThread?: (threadId: string) => void
   readonly compact?: boolean
 }) {
   const locale = useLocale()
@@ -213,10 +215,14 @@ export function ThreadList({
   const openThread = useCallback(
     (threadId: string, preview: boolean) => {
       lastRow.current = threadId
-      if (onSelect) onSelect(threadId)
-      else void run('openSessionTab', { threadId, preview })
+      if (onSelect) {
+        onSelect(threadId)
+        return
+      }
+      onOpenThread?.(threadId)
+      void run('openSessionTab', { threadId, preview })
     },
-    [run, onSelect],
+    [run, onSelect, onOpenThread],
   )
   const treeRow = (node: SessionTreeNode, section: string, depth = 0): ReactNode => {
     const expansionKey = `${section}:${node.thread.id}`

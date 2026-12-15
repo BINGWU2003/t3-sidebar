@@ -165,7 +165,7 @@ export async function verifyOnboarding(page, evidence) {
       }),
     )
     await replace({ phase: 'ready', notice: undefined, connectionSetup: isolated, providers: [] })
-    await page.getByRole('complementary', { name: 'Sessions', exact: true }).waitFor()
+    await page.getByTestId('welcome-section').waitFor()
     assert.equal(await page.locator('.server-setup').count(), 0)
     assert.equal(
       await page.getByRole('button', { name: 'Open sessions', exact: true }).count(),
@@ -174,7 +174,7 @@ export async function verifyOnboarding(page, evidence) {
     )
     await page.getByRole('region', { name: 'Provider setup', exact: true }).waitFor()
     assert.equal(
-      await page.locator('[data-thread-id="thread-one"]').isVisible(),
+      await page.getByTestId('welcome-recent-thread-one').isVisible(),
       true,
       'Provider setup must leave existing sessions accessible.',
     )
@@ -187,10 +187,7 @@ export async function verifyOnboarding(page, evidence) {
     await page
       .getByRole('region', { name: 'Provider setup', exact: true })
       .waitFor({ state: 'detached' })
-    assert.equal(
-      await page.getByRole('complementary', { name: 'Sessions', exact: true }).isVisible(),
-      true,
-    )
+    assert.equal(await page.getByTestId('welcome-section').isVisible(), true)
     await page.screenshot({ path: `${evidence}/onboarding-connected-sessions.png` })
   } finally {
     await page.evaluate(({ state, surface, style }) => {

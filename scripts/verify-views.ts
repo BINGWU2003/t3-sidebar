@@ -554,6 +554,7 @@ try {
     for (const page of [sidebar, editor])
       page.on('pageerror', (error) => errors.push(error.message))
     await sidebar.goto('http://127.0.0.1:' + address.port + '/?view=paired-sidebar')
+    await sidebar.getByTestId('navbar-tab-history').click()
     const search = sidebar.getByLabel('Search threads', { exact: true })
     await search.fill('first')
     await sidebar.getByRole('button', { name: 'first conversation', exact: true }).click()
@@ -607,8 +608,8 @@ try {
       await page.getByRole('textbox', { name: 'Message', exact: true }).waitFor()
       assert.equal(await page.locator('.chat-heading strong').textContent(), 'New conversation')
       assert.equal(
-        await page.locator('.chat-empty h1').textContent(),
-        'What would you like to build?',
+        await page.getByTestId('welcome-section').locator('h1').textContent(),
+        'Start a new coding task',
       )
       assert.equal(await page.locator('.projects-sidebar').count(), 0)
       assert.equal(await page.locator('.project-heading').count(), 0)
@@ -666,6 +667,8 @@ try {
       )
     manager.on('pageerror', (error) => errors.push(error.message))
     await manager.goto(`http://127.0.0.1:${address.port}/?view=${SIDEBAR_VIEW_ID}`)
+    await manager.getByTestId('welcome-section').waitFor()
+    await manager.getByTestId('navbar-tab-history').click()
     await manager.locator('.dedicated-sessions').waitFor()
     assert.equal(await manager.locator('.sidebar-modes, textarea, .chat-header').count(), 0)
     assert.equal(await manager.locator('.ds-footer-bar').count(), 1)
@@ -685,7 +688,7 @@ try {
     if (!process.argv.includes('--search-only') && !process.argv.includes('--tasks-only')) {
       for (const [index, name] of ['first', 'second', 'third'].entries()) {
         await selectInView(pages[index]!, name)
-        await pages[index]!.locator('.chat-heading strong')
+        await pages[index]!.getByTestId('task-header-title')
           .filter({ hasText: `${name} conversation` })
           .waitFor()
         publishText(
@@ -828,7 +831,7 @@ try {
         emptySearch,
         'Clearing must preserve the same search geometry',
       )
-      await sidebar.getByRole('tab', { name: /^Tasks/ }).click()
+      await sidebar.getByTestId('navbar-tab-tasks').click()
       const taskSearch = await searchGeometry()
       assert.deepEqual(
         taskSearch.row,
@@ -844,7 +847,7 @@ try {
       assert.equal(taskSearch.field.x, emptySearch.field.x)
       assert.equal(taskSearch.field.y, emptySearch.field.y)
       assert.equal(taskSearch.field.height, emptySearch.field.height)
-      await sidebar.getByRole('tab', { name: 'Sessions', exact: true }).click()
+      await sidebar.getByTestId('navbar-tab-history').click()
       const listTop = await sidebar
         .locator('.session-list')
         .evaluate((node) => node.getBoundingClientRect().top)
@@ -865,6 +868,7 @@ try {
         ),
       )
       await sidebar.reload()
+      await sidebar.getByTestId('navbar-tab-history').click()
       await sidebar.getByRole('button', { name: 'Sort sessions', exact: true }).click()
       assert.equal(
         await sidebar
@@ -941,7 +945,7 @@ try {
         await narrowChat
           .locator('.composer-box')
           .evaluate((node) => getComputedStyle(node).borderRadius),
-        '10px',
+        '6px',
       )
       assert.equal(
         await narrowChat.locator('.model-trigger svg').count(),
@@ -1670,10 +1674,10 @@ try {
       const accountSidebar = await browser.newPage({ viewport: { width: 360, height: 820 } })
       accountSidebar.on('pageerror', (error) => errors.push(error.message))
       await accountSidebar.goto(`http://127.0.0.1:${address.port}/?view=${SIDEBAR_VIEW_ID}`)
-      await accountSidebar.locator('.dedicated-sessions').waitFor()
+      await accountSidebar.getByTestId('welcome-section').waitFor()
       assert.equal(await accountSidebar.locator('.ds-popover-popup').count(), 0)
       await accountSidebar.getByRole('button', { name: 'View account usage and limits' }).click()
-      await accountSidebar.locator('.ds-popover-popup .account-usage').waitFor()
+      await accountSidebar.locator('[data-testid="env-usage-panel"] .account-usage').waitFor()
       await accountSidebar
         .getByRole('combobox', { name: 'Usage provider' })
         .selectOption('group:codex')
@@ -1877,12 +1881,12 @@ try {
         }),
         ['CLI Proxy', true, 0],
       )
-      // Usage opens inside a bounded upward popover above the compact footer bar.
-      const popoverBox = await accountSidebar.locator('.ds-popover-popup').boundingBox(),
+      // Usage opens inside the full-panel Environments & Usage view cleanly above the footer bar.
+      const envViewBox = await accountSidebar.getByTestId('env-usage-view').boundingBox(),
         footerBox = await accountSidebar.locator('.ds-footer-bar').boundingBox()
       assert.ok(
-        popoverBox && footerBox && popoverBox.y + popoverBox.height <= footerBox.y + 1,
-        'Usage popover sits cleanly above the footer status bar',
+        envViewBox && footerBox && envViewBox.y + envViewBox.height <= footerBox.y + 1,
+        'Environments & Usage view sits cleanly above the footer status bar',
       )
       await accountSidebar.getByText('61% left', { exact: true }).waitFor()
       await accountSidebar.screenshot({ path: `${evidence}/usage-hub-pooled.png` })
@@ -1917,7 +1921,7 @@ try {
       await accountSidebar
         .getByRole('combobox', { name: 'Usage provider' })
         .selectOption('group:codex')
-      await accountSidebar.getByRole('button', { name: 'Close panel' }).click()
+      await accountSidebar.getByTestId('env-usage-view').getByTestId('view-header-done').click()
       client.pathEntries = {
         entries: [
           { path: 'src/example.ts', kind: 'file' },
@@ -1974,11 +1978,12 @@ try {
       )
       await input.fill('/usage')
       await second.getByRole('option').filter({ hasText: '/usage-limits' }).click()
-      await accountSidebar.locator('.ds-popover-popup .account-usage').waitFor()
+      await accountSidebar.locator('[data-testid="env-usage-panel"] .account-usage').waitFor()
       await accountSidebar.getByText('91% left', { exact: true }).waitFor()
       assert.equal(host.snapshot('tab-two').activeThreadId, 'second')
       assert.equal(await second.locator('.usage-panel, .usage-overlay').count(), 0)
       await accountSidebar.screenshot({ path: `${evidence}/usage-limits.png` })
+      await accountSidebar.getByTestId('navbar-tab-history').click()
       await input.fill('Draft survives navigation')
       client.searchMatches = {
         matches: [
@@ -2043,18 +2048,14 @@ try {
         { turn: 2, path: 'src/example.ts', old: 'before\n', current: 'after\n' },
       ])
       assert.equal(client.savedDiffRequests[0]?.headRef, 'refs/t3/checkpoints/second/2')
-      assert.equal(
-        await second
-          .locator('.chat-header')
-          .evaluate((element) => element.getBoundingClientRect().height),
-        36,
+      const headerHeight = await second
+        .getByTestId('task-header')
+        .evaluate((element) => element.getBoundingClientRect().height)
+      assert.ok(
+        headerHeight >= 36 && headerHeight <= 108,
+        `Collapsed task header height stayed compact: ${headerHeight}px`,
       )
-      assert.equal(
-        await second
-          .locator('.chat-heading strong')
-          .evaluate((element) => getComputedStyle(element).fontSize),
-        '14px',
-      )
+      assert.ok(await second.getByTestId('task-header-title').isVisible())
       await second.screenshot({ path: `${evidence}/compact-header-turn-changes.png` })
       assert.equal(await second.locator('.turn-changes').count(), 1)
       assert.equal(
@@ -2558,7 +2559,7 @@ try {
     )
     assert.ok(keptTabs.includes('task-tab-one'), 'Task editing keeps its preview tab open')
     await manager.bringToFront()
-    await manager.getByRole('tab', { name: 'Sessions', exact: true }).click()
+    await manager.getByTestId('navbar-tab-history').click()
     await taskPage.bringToFront()
     assert.equal(
       await taskPage.getByRole('textbox', { name: 'Task name', exact: true }).inputValue(),

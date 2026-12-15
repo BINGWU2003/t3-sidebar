@@ -5,6 +5,7 @@ import { LocaleContext } from './i18n'
 import { t as translate } from '../shared/i18n'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { XIcon } from 'lucide-react'
+import { TooltipProvider } from './ui'
 import type { ScheduledTaskEditorRequest } from '../shared/scheduledTasks'
 import type { HostStateSnapshot, RpcMethod } from '../shared/bridge'
 import { bridge, Events, Methods } from './bridge-client'
@@ -17,6 +18,7 @@ import {
   addEditorReference,
   deferSidebarReference,
   discardRendererDraft,
+  isSidebarOverlayHidden,
   queueSideChatReference,
   readDraft,
   updateDraft,
@@ -133,6 +135,11 @@ export function App() {
         setError(translate(live?.locale ?? 'en', 'app.referenceDestinationChanged'))
         return
       }
+      if (isSidebarOverlayHidden()) {
+        deferSidebarReference(event.draftKey, event.reference)
+        window.dispatchEvent(new CustomEvent('t3-dismiss-sidebar-overlay'))
+        return
+      }
       if (
         document.body.dataset.secondaryChat === 'true' &&
         deferSidebarReference(event.draftKey, event.reference)
@@ -144,6 +151,9 @@ export function App() {
       )
     })
     const offSideChat = bridge.on(Events.insertSideChatContext, ({ draftKey, record }) => {
+      if (isSidebarOverlayHidden()) {
+        window.dispatchEvent(new CustomEvent('t3-dismiss-sidebar-overlay'))
+      }
       queueSideChatReference(draftKey, record)
     })
     const offDraft = bridge.on(Events.initializeDraft, (transfer) => {
@@ -218,12 +228,12 @@ export function App() {
       />
     )
   if (sidebar && remembered) {
-    // Retain sidebar navigation, scroll, groups and task drafts during same-server recovery.
+    // Retain sidebar shell, navigation, drafts and active conversation during same-server recovery.
     content = (
       <>
         <div
           className="retained-sidebar"
-          style={{ display: state?.phase === 'ready' && !remembered.sidebarChat ? 'flex' : 'none' }}
+          style={{ display: state?.phase === 'ready' ? 'flex' : 'none' }}
         >
           <SidebarView
             key={remembered.environment?.environmentId}
@@ -231,14 +241,9 @@ export function App() {
             taskRequest={taskRequest}
             state={remembered}
             usageRequest={usageRequest}
-            visible={state?.phase === 'ready' && !remembered.sidebarChat}
+            visible={state?.phase === 'ready'}
           />
         </div>
-        {remembered.sidebarChat && (
-          <div className="sidebar-conversation" hidden={state?.phase !== 'ready'}>
-            <ChatView state={remembered} />
-          </div>
-        )}
         {state?.phase !== 'ready' ? content : null}
       </>
     )
@@ -249,24 +254,26 @@ export function App() {
         <TimeFormatContext.Provider value={state?.timeFormat ?? 'automatic'}>
           <Actions value={run}>
             <LinkRequestPeers value={state?.linkRequestPeers}>
-              <div className="app">
-                {error ? (
-                  <div className="error-banner" role="alert">
-                    <span>{error}</span>
-                    <button
-                      aria-label={translate(locale, 'app.dismissError')}
-                      onClick={() => setError(null)}
-                    >
-                      <XIcon size={14} strokeWidth={1.55} />
-                    </button>
-                  </div>
-                ) : null}
-                {content}
-                <MathContextMenu />
-                <ImageContextMenu />
-                <VisualDialog />
-                <EquationPreview />
-              </div>
+              <TooltipProvider>
+                <div className="app">
+                  {error ? (
+                    <div className="error-banner" role="alert">
+                      <span>{error}</span>
+                      <button
+                        aria-label={translate(locale, 'app.dismissError')}
+                        onClick={() => setError(null)}
+                      >
+                        <XIcon size={14} strokeWidth={1.55} />
+                      </button>
+                    </div>
+                  ) : null}
+                  {content}
+                  <MathContextMenu />
+                  <ImageContextMenu />
+                  <VisualDialog />
+                  <EquationPreview />
+                </div>
+              </TooltipProvider>
             </LinkRequestPeers>
           </Actions>
         </TimeFormatContext.Provider>
