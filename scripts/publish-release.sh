@@ -8,7 +8,7 @@ file="t3-sidebar-$version.vsix"
 notes=$(mktemp)
 awk -v header="## $version" '/^## / {show=($0==header);next} show' CHANGELOG.md > "$notes"
 grep -q '^### ' "$notes"
-printf '\n[独立回归评审](%s) · [Linux、Windows、UI 和原生撤销验证通过](%s/%s/actions/runs/%s)\n' "$REVIEW_URL" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> "$notes"
+printf '\n[Linux、Windows、UI 和原生撤销验证通过](%s/%s/actions/runs/%s)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> "$notes"
 if git show-ref --verify --quiet "refs/tags/$tag"; then
   [[ $(git cat-file -t "$tag") == tag && $(git rev-parse "$tag^{commit}") == "$GITHUB_SHA" ]]
 else

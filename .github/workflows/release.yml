@@ -5,7 +5,6 @@ on:
     types: [closed]
 permissions:
   contents: read
-  issues: read
   pull-requests: read
 concurrency: publish-${{ github.event.pull_request.number }}
 jobs:
@@ -15,20 +14,16 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.merged_by.login == github.repository_owner
     runs-on: ubuntu-latest
-    outputs:
-      review: ${{ steps.review.outputs.review }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           persist-credentials: false
-      - id: review
+      - name: Verify owner merge and release candidate
         env:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          bash scripts/release-review.sh
-          echo "review=$(cat "$RUNNER_TEMP/review-url")" >> "$GITHUB_OUTPUT"
+        run: bash scripts/authorize-release.sh
   checks:
     needs: authorize
     uses: ./.github/workflows/check.yml
@@ -92,4 +87,3 @@ jobs:
       - run: bash scripts/publish-release.sh
         env:
           GH_TOKEN: ${{ github.token }}
-          REVIEW_URL: ${{ needs.authorize.outputs.review }}

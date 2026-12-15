@@ -4,20 +4,19 @@
 
 ## 准备
 
-- Actions 默认只读，开启 Allow GitHub Actions to create and approve pull requests。版本任务使用内置 GITHUB_TOKEN 创建 PR，不自动批准。建议将 release-review 作为版本分支合并前的检查，普通 PR 无此状态。
+- Actions 默认只读，开启 Allow GitHub Actions to create and approve pull requests。版本任务使用内置 GITHUB_TOKEN 创建 PR，不自动批准。若分支保护仍要求旧的 release-review 状态，请移除该项。
 - 无需配置模型密钥。隔离 T3 服务通过标准输入输出连接本地测试程序 `scripts/undo-provider.mjs`，仅提供 `undo-fixture`，固定回复 OK，支持中断。测试覆盖真实 VS Code 的编辑和撤销行为，不验证在线模型质量。未收到本地请求或原生撤销失败时停止发布。
-- 先合并[带 Changeset 的功能 PR](../CONTRIBUTING.md)。Prepare release 在 main 上汇总待发布条目，使用 Changesets 计算版本并更新 CHANGELOG.md。首次预计从 0.3.17 到 0.4.0。没有条目时不创建版本 PR。
+- 先合并[带 Changeset 的功能 PR](../CONTRIBUTING.md)。Prepare release 在 main 上汇总待发布条目，使用 Changesets 计算版本并更新 CHANGELOG.md。没有条目时不创建版本 PR。
 
-## 审核与发布
+## 授权与发布
 
 1. 检查机器人创建的 changeset-release/main → main PR。默认 stable，添加 prerelease 标签切换预览版，移除可切回。等待自动更新完成。两种渠道共用递增的三段数字版本，预览版设置 preview 并标记 GitHub prerelease。转正式版需新版本。
-2. 由全新上下文的独立 Agent 对比上个发布提交和候选提交，首版覆盖全部变更。明确检查原生撤销，修复阻断项并复核。仓库所有者按 PR 提示评论 /release-reviewed 命令，替换末尾占位文字为真实评审摘要。流水线校验所有者、提交、版本、渠道和记录，无法代替人工核实评审内容。每次提交变化都要重新评审。
-3. 等待 release-review 通过。仅限所有者本人合并该版本 PR，合并即授权该版本及渠道。不要在合并后修改标签或评审评论。合并时再次校验评审、基线和源码树。普通 PR 不打包。
-4. Publish VSIX 重跑 Linux 和 Windows 检查及 Linux UI 测试。隔离的 T3 服务分两阶段准备测试数据，真实 VS Code 与 Chrome 共用私有 Xvfb。通过原生撤销门禁后执行 pnpm package。发布任务下载同一份产物，创建指向合并提交的附注标签 vX.Y.Z，回读比对草稿附件后公开 VSIX、SHA-256、中文说明和评审验证链接。
+2. 仅限仓库所有者本人合并版本 PR，合并即授权该版本及渠道，无需评论。发布时校验来源仓库、机器人身份、合并者、合并提交、版本、渠道、基线和源码树。普通 PR 不打包。
+3. Publish VSIX 重跑 Linux 和 Windows 检查及 Linux UI 测试。隔离的 T3 服务分两阶段准备测试数据，真实 VS Code 与 Chrome 共用私有 Xvfb。通过原生撤销门禁后执行 pnpm package。发布任务下载同一份产物，创建指向合并提交的附注标签 vX.Y.Z，回读比对草稿附件后公开 VSIX、SHA-256、中文说明和自动验证链接。
 
 ## 故障恢复
 
-版本准备失败时在 main 手动运行 Prepare release。发布失败优先选择 Actions → Re-run failed jobs，复用同一运行的已验证产物。已有标签必须是同提交的附注标签，已有附件必须逐字节一致，冲突时停止，禁止覆盖。评审缺失或基线过期时不要强行重跑，恢复待发布 Changeset 并重新走版本 PR。
+版本准备失败时在 main 手动运行 Prepare release。发布失败优先选择 Actions → Re-run failed jobs，复用同一运行的已验证产物。已有标签必须是同提交的附注标签，已有附件必须逐字节一致，冲突时停止，禁止覆盖。旧流程因缺少评审失败或基线过期时，提交新的 Changeset，走新的版本 PR。
 
 ## 上游历史归档
 
