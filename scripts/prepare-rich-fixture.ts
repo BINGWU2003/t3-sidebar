@@ -140,10 +140,11 @@ if (process.argv.includes('--seed')) {
   )
   try {
     await host.start()
+    const { phase, notice } = host.snapshot()
     assert.equal(
-      host.snapshot().phase,
+      phase,
       'ready',
-      'Start an isolated server with a configured provider first.',
+      notice || 'Start an isolated server with a configured provider first.',
     )
     await configureLiveTestModel(host)
     const threadId = await host.newThread()
