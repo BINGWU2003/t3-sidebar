@@ -4,10 +4,12 @@ set -euo pipefail
 export CODEX_HOME
 CODEX_HOME=$(mktemp -d)
 install -m 755 scripts/undo-provider.mjs "$CODEX_HOME/codex"
-export PATH="$CODEX_HOME:$PATH"
+# Both the fixture and VS Code invoke t3 pair by name. Use the same CLI as serve.
+export PATH="$CODEX_HOME:$RUNNER_TEMP/cli:$PATH"
+[[ $(command -v t3) == "$RUNNER_TEMP/cli/t3" ]] || { echo "Isolated T3 CLI unavailable" >&2; exit 1; }
 export T3_VSCODE_TEST_MODEL=undo-fixture
 start() {
-  "$RUNNER_TEMP/cli/t3" serve --base-dir "$T3CODE_HOME" --host 127.0.0.1 --port 47777 --no-browser &
+  t3 serve --base-dir "$T3CODE_HOME" --host 127.0.0.1 --port 47777 --no-browser &
   pid=$!
   for _ in {1..60}; do
     kill -0 "$pid"

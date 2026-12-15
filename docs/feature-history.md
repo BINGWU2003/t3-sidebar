@@ -10,7 +10,7 @@ The published v0.1.16 includes selected-text image descriptions, local model man
 
 | Feature name | Description | Introduced in | Last changed in |
 | --- | --- | --- | --- |
-| [GitHub releases](#github-releases) | Changesets version PRs, owner authorization and verified VSIX assets. | Unreleased | Unreleased |
+| [GitHub releases](#github-releases) | Changesets version PRs, owner authorization and VSIX verification with an isolated T3 CLI. | Unreleased | Unreleased |
 | [Sessions sidebar](#sessions-sidebar) | Workspace sessions with in-place chat, back navigation, compact two-line rows, unified UI primitives and a 30px bottom status bar with upward popovers. | v0.0.7 | Unreleased |
 | [Localization (en / zh-CN)](#localization-en--zh-cn) | English and Simplified Chinese UI and VS Code manifest localization (`t3-sidebar.language` + quick toggle). | Unreleased | Unreleased |
 | [Scheduled task management](#scheduled-task-management) | Machine-grouped project/session task lists, once and webhook schedules, and independent editor tabs. | v0.1.16 | v0.3.16 |
@@ -103,6 +103,8 @@ The published v0.1.16 includes selected-text image descriptions, local model man
 - Preserve existing tabs, drafts, attachment ownership and current-conversation links while removing untouched new chats when closed.
 
 ### GitHub releases
+
+- **Unreleased** — Linux release checks use the same downloaded T3 CLI for server startup and pairing. Reproduced the missing executable on Linux and verified pairing and seeding of 66 fixture items after the fix.
 
 - **Unreleased — T3 Sidebar** — Changesets prepares Chinese release notes and a version PR. The owner’s merge of the version PR authorizes GitHub-only publication with a real native undo gate, annotated tag, VSIX and SHA-256. No review comment is required. The native suite uses a local deterministic provider without credentials. Verified in isolated Windows VS Code with three local requests, including OS clipboard undo and redo.
 
