@@ -465,12 +465,12 @@ export function Composer({
   if (suggestion.triggerKey !== triggerKey) setSuggestion({ triggerKey, index: 0 })
   const setSuggestionIndex = (index: number) => setSuggestion({ triggerKey, index })
   const highlighted = Math.min(suggestion.index, Math.max(0, items.length - 1))
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (suggestionsOpen)
       document
         .getElementById(`composer-suggestion-${highlighted}`)
         ?.scrollIntoView({ block: 'nearest' })
-  }, [highlighted, suggestionsOpen])
+  }, [highlighted, suggestionsOpen, suggestions.data])
   // Committing a new value drops the textarea's selection. Restoring it before the browser paints,
   // rather than a frame later, keeps a keystroke in that frame from landing back at the old caret.
   const pendingCaret = useRef<{ position: number; end?: number; focus: boolean } | null>(null)
@@ -1669,6 +1669,18 @@ export function Composer({
                           items.length
                       : 0,
                   )
+                  return
+                }
+                // Don't submit a partial query while the first result is still loading.
+                if (
+                  suggestions.pending &&
+                  event.key === 'Enter' &&
+                  !event.shiftKey &&
+                  !event.ctrlKey &&
+                  !event.metaKey &&
+                  !event.altKey
+                ) {
+                  event.preventDefault()
                   return
                 }
                 // Enter picks a suggestion whether it would send or start a new line; the opposite shortcut still sends.
