@@ -1294,7 +1294,8 @@ try {
   await page.waitForFunction(() => !document.querySelector('.chat-header'))
   await page.evaluate(() => window.postMessage({ event: 'showNavigation' }, '*'))
   await page.getByRole('textbox', { name: 'Search threads' }).waitFor()
-  assert.equal(await page.locator('.account-usage').evaluate((element) => element.open), false)
+  assert.equal(await page.locator('.ds-popover-popup').count(), 0)
+  assert.equal(await page.locator('.ds-footer-bar').count(), 1)
   assert.equal(await page.getByRole('button', { name: 'Chat', exact: true }).count(), 0)
   await page.evaluate(() =>
     window.t3Replace({
@@ -1341,7 +1342,8 @@ try {
       },
     }),
   )
-  await page.locator('.environments summary').click()
+  await page.getByRole('button', { name: 'Manage machines and environments' }).click()
+  await page.locator('.ds-popover-popup .environments').waitFor()
   assert.equal(await page.locator('.environments .env-row').count(), 4)
   assert.equal(
     await page
@@ -1588,15 +1590,16 @@ try {
     'rgb(0, 130, 54)',
   )
   assert.equal(
-    await page.locator('.environments summary .env-project-missing').count(),
+    await page.locator('.ds-footer-bar .env-project-missing').count(),
     0,
-    'Missing repositories never change the collapsed-title icon',
+    'Missing repositories never change the footer status dot',
   )
   assert.equal(
     await page
-      .locator('.environments summary .env-dot')
-      .evaluate((dot) => getComputedStyle(dot).backgroundColor),
-    'rgb(0, 200, 83)',
+      .locator('.ds-footer-bar .ds-status-dot')
+      .first()
+      .evaluate((dot) => dot.classList.contains('ds-status-dot--done')),
+    true,
   )
   // Connection problems take priority over repository availability.
   await page.evaluate(() =>
@@ -1916,6 +1919,10 @@ try {
       window.t3Replace({ projects, threads, worktrees: undefined, machineCheckouts: undefined }),
     { projects: savedProjects, threads: savedThreads },
   )
+  if ((await page.locator('.ds-popover-popup .environments').count()) === 0) {
+    await page.getByRole('button', { name: 'Manage machines and environments' }).click()
+    await page.locator('.ds-popover-popup .environments').waitFor()
+  }
   const localMachine = page
     .locator('.environments .env-row')
     .filter({ hasText: 'Local workstation' })
@@ -1958,78 +1965,36 @@ try {
       },
     }),
   )
-  if (!(await page.locator('.account-usage').evaluate((element) => element.open)))
-    await page.locator('.account-usage > summary').click()
-  const titlesOnScreen = async () => {
+  const chromeOnScreen = async () => {
     const viewport = page.viewportSize()
     for (const target of [
-      page.locator('.account-usage > summary'),
-      page.locator('.environments > summary'),
       page.getByRole('tab', { name: 'Sessions' }),
+      page.locator('.ds-footer-bar'),
     ]) {
       const box = await target.boundingBox()
       assert.ok(
         box && box.y >= 0 && box.y + box.height <= viewport.height + 0.5 && box.height >= 18,
-        `section title off screen at ${viewport.height}px: ${JSON.stringify(box)} ${await page.evaluate(() => JSON.stringify([...document.querySelectorAll('.sidebar-front, .sidebar-front > *')].map((element) => [element.className, Math.round(element.getBoundingClientRect().height), getComputedStyle(element).minHeight, getComputedStyle(element).display])))}`,
+        `sidebar chrome off screen at ${viewport.height}px: ${JSON.stringify(box)}`,
       )
     }
   }
+  if ((await page.locator('.ds-popover-popup .environments').count()) === 0)
+    await page.getByRole('button', { name: 'Manage machines and environments' }).click()
   for (const height of [820, 420, 260]) {
     await page.setViewportSize({ width: 360, height })
-    await page.locator('.environments .env-row').nth(5).hover()
-    await page.mouse.wheel(0, 4000)
-    await page.locator('.sidebar-front').evaluate((element) => element.scrollTo(0, 99999))
-    await page.evaluate(() => document.scrollingElement.scrollTo(0, 99999))
-    await page.mouse.move(180, height - 5)
-    await page.mouse.wheel(0, 4000)
-    await titlesOnScreen()
+    await page.locator('.ds-popover-popup').waitFor()
+    const popupBox = await page.locator('.ds-popover-popup').boundingBox()
+    assert.ok(
+      popupBox && popupBox.y >= 0 && popupBox.y + popupBox.height <= height + 2,
+      `machines popover stays inside viewport at ${height}px: ${JSON.stringify(popupBox)}`,
+    )
+    await chromeOnScreen()
   }
   await page.setViewportSize({ width: 360, height: 820 })
-  const separator = page.getByRole('separator', { name: 'Resize machines list' })
-  const listHeight = () =>
-    page.locator('.environments').evaluate((element) => element.getBoundingClientRect().height)
-  const before = await listHeight()
-  // A click without movement keeps the automatic (capped) height; arrow keys start from the visible height.
-  await separator.click()
-  assert.equal(await page.locator('.environments').getAttribute('data-sized'), null)
-  assert.ok(
-    Math.abs((await listHeight()) - before) <= 1,
-    'clicking the separator does not resize the list',
-  )
-  await separator.press('ArrowDown')
-  assert.ok(
-    Math.abs((await listHeight()) - (before - 20)) <= 2,
-    `ArrowDown shrinks bottom-docked list from the visible height: ${before} -> ${await listHeight()}`,
-  )
-  await separator.focus()
-  await separator.press('Home')
-  assert.equal(await page.locator('.environments').getAttribute('data-sized'), 'true')
-  assert.ok(
-    (await listHeight()) < before && (await listHeight()) <= 22 + 60 + 2,
-    'Home shrinks the machines list to its minimum',
-  )
-  for (let index = 0; index < 5; index++) await separator.press('ArrowUp')
-  assert.ok(
-    Math.abs((await listHeight()) - (22 + 160)) <= 2,
-    `ArrowUp grows bottom-docked list in 20 px steps: ${await listHeight()}`,
-  )
-  const box = await separator.boundingBox()
-  await page.mouse.move(box.x + box.width / 2, box.y + 3)
-  await page.mouse.down()
-  await page.mouse.move(box.x + box.width / 2, box.y - 97, { steps: 4 })
-  await page.mouse.up()
-  assert.ok(
-    Math.abs((await listHeight()) - (22 + 260)) <= 3,
-    `dragging upward resizes the bottom-docked list: ${await listHeight()}`,
-  )
-  await titlesOnScreen()
   await page.screenshot({ path: `${evidence}/sections-pinned.png` })
-  await separator.press('End')
-  await titlesOnScreen()
-  await separator.dblclick()
-  assert.equal(await page.locator('.environments').getAttribute('data-sized'), null)
+  await page.getByRole('button', { name: 'View account usage and limits' }).click()
+  await page.locator('.ds-popover-popup .account-usage').waitFor()
   // Per-account usage and machine rows stay compact.
-  await separator.dblclick()
   await page.evaluate(() => {
     const checkedAt = Date.now()
     const at = (hours) => new Date(checkedAt + hours * 3_600_000).toISOString()
@@ -2188,7 +2153,7 @@ try {
     null,
     { timeout: 5000 },
   )
-  await page.locator('.account-usage > summary').click()
+  await page.getByRole('button', { name: 'Close panel' }).click()
   await page.evaluate(() =>
     window.t3Replace({
       environments: undefined,
@@ -3449,22 +3414,22 @@ Escaped delimiters \(\alpha+\beta\) and \[\int_0^1 x^2\,dx=\frac{1}{3}\].`
       document.documentElement.style.setProperty(`--vscode-${key}`, value)
   })
   for (const fontSize of [12, 16, 20]) {
-    const bands = await page.evaluate((size) => {
+    const shelfSizes = await page.evaluate((size) => {
       document.documentElement.style.fontSize = `${size}px`
-      return [
-        ...document.querySelectorAll(
-          '.sidebar-tabs, .dedicated-sessions .history-shelf > summary, .dedicated-sessions .history-settings',
-        ),
-      ].map((element) => ({
-        height: element.getBoundingClientRect().height + (element.tagName === 'SUMMARY' ? 1 : 0),
-      }))
+      const shelves = [...document.querySelectorAll('.dedicated-sessions .ds-shelf > summary')].map(
+        (element) => element.getBoundingClientRect().height,
+      )
+      return {
+        shelves,
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      }
     }, fontSize)
-    // The sidebar has no footer band any more: Settings and Reconnect are title-bar actions.
-    assert.equal(bands.length, 3)
+    assert.equal(shelfSizes.shelves.length, 2)
     assert.ok(
-      bands.every((band) => Math.abs(band.height - bands[0].height) < 1),
-      `Sidebar shelf bands match tab height at ${fontSize}px`,
+      Math.abs(shelfSizes.shelves[0] - shelfSizes.shelves[1]) < 1,
+      `Inline shelves share one compact height at ${fontSize}px`,
     )
+    assert.ok(shelfSizes.overflow <= 1, `No horizontal overflow at ${fontSize}px`)
   }
   await page.evaluate(() => {
     document.documentElement.style.fontSize = '16px'
@@ -3602,30 +3567,23 @@ Escaped delimiters \(\alpha+\beta\) and \[\int_0^1 x^2\,dx=\frac{1}{3}\].`
     'Settled body scrolls to its final row',
   )
   const bounds = await page.evaluate(() => {
-    // Scope to the Sessions shelves; the Worktrees tab also uses .history-shelf for hidden (zero-size) rows.
-    const container = document.querySelector('.history-shelves').getBoundingClientRect()
-    return [...document.querySelectorAll('.history-shelves > .history-shelf > summary')].map(
-      (element) => {
-        const rect = element.getBoundingClientRect()
-        return {
-          top: rect.top,
-          bottom: rect.bottom,
-          containerTop: container.top,
-          containerBottom: container.bottom,
-          viewport: innerHeight,
-        }
-      },
-    )
+    const container = document
+      .querySelector('.dedicated-sessions .thread-sections')
+      .getBoundingClientRect()
+    return {
+      containerTop: container.top,
+      containerBottom: container.bottom,
+      viewport: innerHeight,
+      shelves: [...document.querySelectorAll('.dedicated-sessions .ds-shelf > summary')].map(
+        (element) => {
+          const rect = element.getBoundingClientRect()
+          return { top: rect.top, bottom: rect.bottom }
+        },
+      ),
+    }
   })
-  assert.ok(
-    bounds.every(
-      (rect) =>
-        rect.top >= rect.containerTop &&
-        rect.bottom <= rect.containerBottom + 1 &&
-        rect.top >= 0 &&
-        rect.bottom <= rect.viewport,
-    ),
-  )
+  assert.ok(bounds.containerBottom <= bounds.viewport + 1)
+  assert.equal(bounds.shelves.length, 2)
   await page.screenshot({ path: `${evidence}/settled-scrolled-light.png` })
   await page.evaluate(() => {
     document.body.className = 'vscode-dark'

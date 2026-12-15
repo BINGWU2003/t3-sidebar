@@ -11,6 +11,7 @@ import {
 import type { HostStateSnapshot } from '../../shared/bridge'
 import type { ConnectionProblem } from '../../shared/connectionSetup'
 import { useActions } from '../actions'
+import { useT } from '../i18n'
 import { T3SidebarIcon } from './T3SidebarIcon'
 
 const install = 'https://github.com/pingdotgg/t3code/blob/main/docs/user/install.md'
@@ -130,6 +131,7 @@ const copy: Record<
 
 export function ServerSetup({ state }: { readonly state: HostStateSnapshot }) {
   const run = useActions()
+  const t = useT()
   const setup = state.connectionSetup
   const kind =
     setup?.problem?.kind ?? (state.phase === 'no-server' ? 'missing-runtime' : 'connection')
@@ -145,7 +147,7 @@ export function ServerSetup({ state }: { readonly state: HostStateSnapshot }) {
       <header className="setup-brand">
         <T3SidebarIcon width={30} height={30} />
         <strong>T3 Sidebar</strong>
-        <span className="setup-connection-state">Not connected</span>
+        <span className="setup-connection-state">{t('setup.notConnected')}</span>
       </header>
       <div className="setup-heading">
         <h1>{message.title}</h1>
@@ -157,7 +159,7 @@ export function ServerSetup({ state }: { readonly state: HostStateSnapshot }) {
           <strong>{message.notice}</strong>
           <p>{message.detail}</p>
           <div className="setup-home">
-            <span>T3 directory</span>
+            <span>{t('setup.directory')}</span>
             <code>{state.home}</code>
             <button
               className="text-button"
@@ -165,7 +167,7 @@ export function ServerSetup({ state }: { readonly state: HostStateSnapshot }) {
                 void run('openSettings')
               }}
             >
-              Change
+              {t('setup.change')}
             </button>
           </div>
         </div>

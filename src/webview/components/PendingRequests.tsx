@@ -28,6 +28,7 @@ import type {
 } from '../../shared/bridge'
 import { parseSideChatCommand } from '../../shared/sideChats'
 import { useActions } from '../actions'
+import { useT } from '../i18n'
 import { useBridgeQuery } from '../useBridgeQuery'
 import { ComposerPendingApprovalPanel } from './t3/ComposerPendingApprovalPanel'
 import { answerKeySubmits, type SendShortcut } from '../../shared/sendShortcut'
@@ -105,16 +106,17 @@ function RequestHeading({
   summary: string
   onToggle: () => void
 }) {
+  const t = useT()
   return (
     <button
       type="button"
       className="request-heading"
       aria-expanded={open}
-      title={open ? 'Collapse' : 'Expand'}
+      title={open ? t('approval.collapse') : t('approval.expand')}
       onClick={onToggle}
     >
       {open ? <ChevronDownIcon size={14} /> : <ChevronRightIcon size={14} />}
-      <span>Agent needs your input</span>
+      <span>{t('approval.agentNeedsInput')}</span>
       {open ? null : <span className="request-summary">{summary}</span>}
     </button>
   )

@@ -1,11 +1,14 @@
 import { bridge, Events } from '../bridge-client'
-import { useEffectEvent, useEffect, useRef, useState } from 'react'
+import { useEffectEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { PlusIcon, SquareArrowOutUpRightIcon } from 'lucide-react'
+import { remainingPercent } from 't3-sdk/shared/usageLimits'
 import type { HostStateSnapshot } from '../../shared/bridge'
 import type { ScheduledTaskEditorRequest } from '../../shared/scheduledTasks'
+import { accountWindows, groupOf, pooledAccount, usageGroups } from '../../shared/usage'
 import { useActions } from '../actions'
+import { useClock } from '../useClock'
 import { useLocale, useT } from '../i18n'
-import { IconButton, UiIcon } from '../ui'
+import { IconButton, PopoverSheet, StatusDot, UiIcon, type StatusDotTone } from '../ui'
 import { ThreadList } from './ThreadList'
 import { WorktreeList } from './WorktreeList'
 import { AccountUsage } from './AccountUsage'
@@ -14,21 +17,202 @@ import { ProviderSetupNotice } from './ServerSetup'
 import { MachineTaskList } from './ScheduledTaskList'
 import { ScheduledTaskEditor, taskDraft, type TaskDraft } from './ScheduledTaskEditor'
 
+function SidebarFooterBar({
+  state,
+  usageRequest,
+  visible,
+}: {
+  readonly state: HostStateSnapshot
+  readonly usageRequest: { accountKey?: string } | null
+  readonly visible: boolean
+}) {
+  const run = useActions()
+  const locale = useLocale()
+  const t = useT()
+  const now = useClock()
+  const [usageOpen, setUsageOpen] = useState(false)
+  const [selectedUsageKey, setSelectedUsageKey] = useState<string | undefined>(undefined)
+  const [machinesOpen, setMachinesOpen] = useState(false)
+  const [wasVisible, setWasVisible] = useState(visible)
+  if (wasVisible !== visible) {
+    setWasVisible(visible)
+    if (!visible) {
+      setUsageOpen(false)
+      setMachinesOpen(false)
+    }
+  }
+  const [lastUsageRequest, setLastUsageRequest] = useState(usageRequest)
+  if (lastUsageRequest !== usageRequest) {
+    setLastUsageRequest(usageRequest)
+    if (usageRequest) {
+      if (usageRequest.accountKey) {
+        const groups = usageGroups(state)
+        setSelectedUsageKey(
+          groupOf(groups, usageRequest.accountKey)?.key ?? usageRequest.accountKey,
+        )
+      }
+      setUsageOpen(true)
+      setMachinesOpen(false)
+    }
+  }
+
+  const primaryUsage = useMemo(() => {
+    const groups = usageGroups(state)
+    const activeInstance =
+      state.threads.find((thread) => thread.id === state.activeThreadId)?.modelSelection
+        .instanceId ?? state.draft.modelSelection?.instanceId
+    const group =
+      groups.find((entry) =>
+        entry.accounts.some((account) => account.instanceIds.includes(activeInstance ?? '')),
+      ) ?? groups[0]
+    if (!group) return null
+    const pooled = pooledAccount(group, now)
+    if (!pooled) return null
+    const firstWindow = accountWindows(pooled).find((row) => row.window)?.window
+    if (!firstWindow) return null
+    return {
+      percent: remainingPercent(firstWindow),
+      label: group.label,
+    }
+  }, [state, now])
+
+  const envTone: StatusDotTone =
+    state.environments?.indicator === 'error'
+      ? 'error'
+      : state.environments?.indicator === 'warn'
+        ? 'waiting'
+        : 'done'
+
+  const envLabel =
+    state.environments?.local?.label ??
+    state.environment?.label ??
+    t('sessions.footer.localDefault')
+  const remoteCount = state.environments?.rows.length ?? 0
+  const envCaption = remoteCount > 0 ? `${envLabel} (+${remoteCount})` : envLabel
+
+  return (
+    <footer className="ds-footer-bar" aria-label={t('sessions.footer.aria')}>
+      <div className="ds-footer-group">
+        {state.environments ? (
+          <PopoverSheet
+            open={visible && machinesOpen}
+            onOpenChange={(next) => {
+              setMachinesOpen(next)
+              if (next) setUsageOpen(false)
+            }}
+            title={t('sessions.footer.machines')}
+            closeLabel={t('sessions.footer.closePanel')}
+            side="top"
+            align="start"
+            trigger={
+              <button
+                type="button"
+                className="ds-footer-pill"
+                aria-label={t('sessions.footer.openMachines')}
+                title={t('sessions.footer.openMachines')}
+              >
+                <StatusDot tone={envTone} />
+                <span className="ds-footer-pill-label">{envCaption}</span>
+              </button>
+            }
+          >
+            <EnvironmentsSection state={state} embedded />
+          </PopoverSheet>
+        ) : (
+          <span className="ds-footer-pill" style={{ cursor: 'default' }}>
+            <StatusDot tone="done" />
+            <span className="ds-footer-pill-label">{envCaption}</span>
+          </span>
+        )}
+      </div>
+
+      <div className="ds-footer-group">
+        <PopoverSheet
+          open={visible && usageOpen}
+          onOpenChange={(next) => {
+            setUsageOpen(next)
+            if (next) setMachinesOpen(false)
+          }}
+          title={t('sessions.footer.usage')}
+          closeLabel={t('sessions.footer.closePanel')}
+          side="top"
+          align="end"
+          trigger={
+            <button
+              type="button"
+              className="ds-footer-pill"
+              aria-label={t('sessions.footer.openUsage')}
+              title={
+                primaryUsage
+                  ? `${primaryUsage.label} · ${t('usage.left', { percent: primaryUsage.percent })}`
+                  : t('sessions.footer.openUsage')
+              }
+            >
+              {primaryUsage ? (
+                <>
+                  <span className="ds-quota-track" aria-hidden="true">
+                    <span
+                      className={`ds-quota-fill${
+                        primaryUsage.percent <= 15
+                          ? ' is-low'
+                          : primaryUsage.percent <= 35
+                            ? ' is-warn'
+                            : ''
+                      }`}
+                      style={{ width: `${Math.max(4, primaryUsage.percent)}%` }}
+                    />
+                  </span>
+                  <span>{primaryUsage.percent}%</span>
+                </>
+              ) : (
+                <span>{t('sessions.footer.usage')}</span>
+              )}
+            </button>
+          }
+        >
+          <AccountUsage
+            state={state}
+            request={usageRequest}
+            embedded
+            selectedKey={selectedUsageKey}
+            onSelectKey={setSelectedUsageKey}
+          />
+        </PopoverSheet>
+
+        <button
+          type="button"
+          className="ds-lang-pill"
+          aria-label={t('lang.switchTo', {
+            target: locale === 'zh-CN' ? t('lang.en') : t('lang.zhCN'),
+          })}
+          title={t('lang.switchTo', {
+            target: locale === 'zh-CN' ? t('lang.en') : t('lang.zhCN'),
+          })}
+          onClick={() => void run('setLanguage', { value: locale === 'zh-CN' ? 'en' : 'zh-CN' })}
+        >
+          {locale === 'zh-CN' ? '中' : 'EN'}
+        </button>
+      </div>
+    </footer>
+  )
+}
+
 export function SidebarView({
   state,
   usageRequest,
   taskRequest,
   navigationRequest,
+  visible = true,
 }: {
   readonly state: HostStateSnapshot
   readonly usageRequest: { accountKey?: string } | null
   readonly taskRequest: ScheduledTaskEditorRequest | null
   readonly navigationRequest: number
+  readonly visible?: boolean
 }) {
   const [tab, setTab] = useState<'sessions' | 'worktrees' | 'tasks'>('sessions')
   const [editing, setEditing] = useState<string | null>(null)
   const run = useActions()
-  const locale = useLocale()
   const t = useT()
   useEffect(
     () =>
@@ -150,21 +334,6 @@ export function SidebarView({
             </button>
           </div>
           <div className="sidebar-topbar-actions">
-            <button
-              type="button"
-              className="sidebar-lang-btn"
-              aria-label={t('lang.switchTo', {
-                target: locale === 'zh-CN' ? t('lang.en') : t('lang.zhCN'),
-              })}
-              title={t('lang.switchTo', {
-                target: locale === 'zh-CN' ? t('lang.en') : t('lang.zhCN'),
-              })}
-              onClick={() =>
-                void run('setLanguage', { value: locale === 'zh-CN' ? 'en' : 'zh-CN' })
-              }
-            >
-              {locale === 'zh-CN' ? '中' : 'EN'}
-            </button>
             {tab === 'sessions' && state.sidebarChat !== undefined ? (
               <IconButton
                 variant="ghost"
@@ -214,17 +383,14 @@ export function SidebarView({
         >
           <MachineTaskList state={state} />
         </div>
-        <div className="sidebar-footer-dock">
-          <AccountUsage state={state} request={usageRequest} />
-          <EnvironmentsSection state={state} />
-        </div>
+        <SidebarFooterBar state={state} usageRequest={usageRequest} visible={visible && !draft} />
       </div>
       {draft && editing ? (
         <ScheduledTaskEditor
           key={editing}
           state={state}
           draft={draft}
-          returnLabel={tab === 'sessions' ? 'Sessions' : 'Tasks'}
+          returnLabel={tab === 'sessions' ? t('sidebar.tab.sessions') : t('sidebar.tab.tasks')}
           onChange={(value) => setDrafts((previous) => ({ ...previous, [editing]: value }))}
           onReturn={back}
           onReload={() => {

@@ -30,6 +30,7 @@ import { resolveSnoozePresets } from 't3-sdk/client-runtime/state/thread-settled
 import type { ThreadSummary } from '../../shared/bridge'
 import { useActions } from '../actions'
 import { bridge } from '../bridge-client'
+import { useT } from '../i18n'
 import { useTimeFormat } from '../timeFormat'
 import { sideChatBlockMessage } from '../../shared/sideChats'
 
@@ -95,7 +96,8 @@ export function ThreadActionsMenu({
     maxWidth?: number
   } | null>(null)
   const run = useActions(),
-    timeOptions = useTimeFormat()
+    timeOptions = useTimeFormat(),
+    t = useT()
   useLayoutEffect(() => {
     const isInSubmenu = () => submenu.current?.contains(document.activeElement)
     const previous = document.activeElement
@@ -204,7 +206,7 @@ export function ThreadActionsMenu({
       run: () => choose('snooze', preset.snoozedUntil),
     })),
     { kind: 'separator', key: 'custom-separator' },
-    { kind: 'action', key: 'custom', label: 'Custom…', run: () => choose('snooze') },
+    { kind: 'action', key: 'custom', label: t('menu.custom'), run: () => choose('snooze') },
   ]
   const copyItems: MenuItem[] = [
     ...((thread.worktreePath ?? workspaceRoot)
@@ -212,7 +214,7 @@ export function ThreadActionsMenu({
           {
             kind: 'action' as const,
             key: 'path',
-            label: 'Path',
+            label: t('menu.copyPath'),
             run: () => copy((thread.worktreePath ?? workspaceRoot)!),
           },
         ]
@@ -222,18 +224,18 @@ export function ThreadActionsMenu({
           {
             kind: 'action' as const,
             key: 'branch',
-            label: 'Branch',
+            label: t('menu.copyBranch'),
             run: () => copy(thread.branch!),
           },
         ]
       : []),
-    { kind: 'action', key: 'id', label: 'Thread ID', run: () => copy(thread.id) },
+    { kind: 'action', key: 'id', label: t('menu.copyId'), run: () => copy(thread.id) },
     // T3 0.1.7: a link that opens the conversation from outside T3 Code. The host resolves the
     // environment, which a local conversation's summary does not carry.
     {
       kind: 'action',
       key: 'link',
-      label: 'Link',
+      label: t('menu.copyLink'),
       run: () => {
         onClose()
         void bridge.request<unknown>('threadLink', { threadId: thread.id }).then(
@@ -249,7 +251,7 @@ export function ThreadActionsMenu({
     {
       kind: 'action',
       key: 'pin',
-      label: `${thread.pinned ? 'Unpin' : 'Pin'} thread`,
+      label: thread.pinned ? t('menu.unpin') : t('menu.pin'),
       icon: <PinIcon size={ICON} />,
       run: () => choose(thread.pinned ? 'unpin' : 'pin'),
     },
@@ -258,7 +260,7 @@ export function ThreadActionsMenu({
           {
             kind: 'action' as const,
             key: 'settle',
-            label: `${thread.settled ? 'Un-settle' : 'Settle'} thread`,
+            label: thread.settled ? t('menu.unsettle') : t('menu.settle'),
             icon: thread.settled ? <RotateCcwIcon size={ICON} /> : <CheckIcon size={ICON} />,
             disabled: !thread.settled && Boolean(thread.activeRunId),
             run: () => choose(thread.settled ? 'unsettle' : 'settle'),
@@ -272,7 +274,7 @@ export function ThreadActionsMenu({
             {
               kind: 'action' as const,
               key: 'wake',
-              label: 'Wake thread',
+              label: t('menu.wake'),
               icon: <AlarmClockIcon size={ICON} />,
               run: () => choose('unsnooze'),
             },
@@ -281,7 +283,7 @@ export function ThreadActionsMenu({
             {
               kind: 'submenu' as const,
               key: 'snooze',
-              label: 'Snooze',
+              label: t('menu.snooze'),
               icon: <AlarmClockIcon size={ICON} />,
               disabled: !thread.canSnooze,
               title: thread.canSnooze ? undefined : 'This thread is waiting for you',
@@ -291,13 +293,13 @@ export function ThreadActionsMenu({
     {
       kind: 'submenu',
       key: 'tags',
-      label: 'Tags',
+      label: t('menu.tags'),
       icon: <PencilIcon size={ICON} />,
       items: [
         {
           kind: 'action',
           key: 'add-tag',
-          label: 'Add tag…',
+          label: t('menu.addTag'),
           run: () => {
             setOpen(null)
             setTagEditing(true)
@@ -307,7 +309,7 @@ export function ThreadActionsMenu({
           {
             kind: 'action',
             key: `remove:${tag}`,
-            label: `Remove ${tag}`,
+            label: t('menu.removeTag', { tag }),
             run: () => choose('tag-remove', tag),
           },
           {
@@ -324,7 +326,7 @@ export function ThreadActionsMenu({
     {
       kind: 'action',
       key: 'rename',
-      label: 'Rename thread',
+      label: t('menu.rename'),
       icon: <PencilIcon size={ICON} />,
       run: () => choose('rename'),
     },
@@ -333,7 +335,7 @@ export function ThreadActionsMenu({
           {
             kind: 'action' as const,
             key: 'title',
-            label: thread.titleRegenerating ? 'Stop regenerating title' : 'Regenerate title',
+            label: thread.titleRegenerating ? 'Stop regenerating title' : t('menu.regenerateTitle'),
             icon: <WandSparklesIcon size={ICON} />,
             run: () =>
               choose(thread.titleRegenerating ? 'stop-title-regeneration' : 'regenerate-title'),
@@ -345,7 +347,7 @@ export function ThreadActionsMenu({
           {
             kind: 'action' as const,
             key: 'duplicate',
-            label: 'Duplicate thread',
+            label: t('menu.duplicate'),
             icon: <CopyPlusIcon size={ICON} />,
             disabled: Boolean(thread.activeRunId),
             title: thread.activeRunId ? 'Wait for the current response to finish' : undefined,
@@ -373,7 +375,7 @@ export function ThreadActionsMenu({
           {
             kind: 'action' as const,
             key: 'unread',
-            label: 'Mark unread',
+            label: t('menu.markUnread'),
             icon: <MailIcon size={ICON} />,
             run: () => choose('mark-unread'),
           },
@@ -427,7 +429,7 @@ export function ThreadActionsMenu({
     {
       kind: 'submenu',
       key: 'copy',
-      label: 'Copy',
+      label: t('menu.copy'),
       icon: <CopyIcon size={ICON} />,
       items: copyItems,
     },
@@ -435,7 +437,7 @@ export function ThreadActionsMenu({
     {
       kind: 'action',
       key: 'archive',
-      label: `${thread.archived ? 'Restore' : 'Archive'} thread`,
+      label: thread.archived ? t('menu.restore') : t('menu.archive'),
       icon: <ArchiveIcon size={ICON} />,
       disabled: !thread.archived && Boolean(thread.activeRunId),
       run: () => choose(thread.archived ? 'unarchive' : 'archive'),
@@ -443,7 +445,7 @@ export function ThreadActionsMenu({
     {
       kind: 'action',
       key: 'delete',
-      label: 'Delete thread',
+      label: t('menu.delete'),
       icon: <Trash2Icon size={ICON} />,
       danger: true,
       run: () => choose('delete'),

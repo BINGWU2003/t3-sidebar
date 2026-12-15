@@ -10,7 +10,7 @@ The published v0.1.16 includes selected-text image descriptions, local model man
 
 | Feature name | Description | Introduced in | Last changed in |
 | --- | --- | --- | --- |
-| [Sessions sidebar](#sessions-sidebar) | Workspace sessions with in-place chat, back navigation, unified icon/button primitives and bottom-docked status panels. | v0.0.7 | Unreleased |
+| [Sessions sidebar](#sessions-sidebar) | Workspace sessions with in-place chat, back navigation, compact two-line rows, unified UI primitives and a 30px bottom status bar with upward popovers. | v0.0.7 | Unreleased |
 | [Localization (en / zh-CN)](#localization-en--zh-cn) | English and Simplified Chinese UI and VS Code manifest localization (`t3-sidebar.language` + quick toggle). | Unreleased | Unreleased |
 | [Scheduled task management](#scheduled-task-management) | Machine-grouped project/session task lists, once and webhook schedules, and independent editor tabs. | v0.1.16 | v0.3.16 |
 | [Workspace scope](#workspace-scope) | Project-wide sessions and tasks across main and linked checkout windows. | v0.0.2 | v0.3.0 |
@@ -107,15 +107,15 @@ The published v0.1.16 includes selected-text image descriptions, local model man
 
 - Start on Sessions, restore the last chat per workspace and server, and return to the same filtered list. The separate secondary chat view is retired. Move the whole view with VS Code layout controls.
 - Keep a new, untouched conversation while another editor still displays it, including a read-only mirror. Clean it up when the last view closes.
-- Unified Lucide icons (`1.55` stroke width, `UiIcon` / `IconButton` / `SearchInput` primitives), moved primary New Chat and Open-in-Editor actions into a single segmented top bar, embedded borderless tag/sort actions inside the search field, docked Account & Usage and Machines at the sidebar footer, and refreshed chat headers, approval cards and composer surfaces while preserving native textarea undo.
+- Completed full UI & interaction redesign (`design-system.css`, `@base-ui/react` upward `PopoverSheet`, unified `1.5` stroke `UiIcon`, `IconButton`, `SearchInput`, `StatusDot`): single-row segmented `Sessions / Worktrees / Tasks` top bar, search bar with embedded tag/sort actions, compact borderless two-line session rows (for both the sidebar and tab History picker) with aligned 7px status dots and hover-revealed direct-child actions, inline collapsible `Active / Snoozed / Settled / Archive` shelves, a 30px single-line footer status bar (Machines & Account Usage upward popovers plus `EN`/`中` toggle), and refreshed Chat, Worklog, Approval, Composer, Worktrees, and Tasks surfaces while preserving native textarea undo.
 
 ### Localization (en / zh-CN)
 
 #### Unreleased — T3 Sidebar
 
 - Added English (`en`) and Simplified Chinese (`zh-CN`) localization via shared `src/shared/i18n.ts`, `LocaleContext`, and VS Code native `package.nls.json` / `package.nls.zh-cn.json`.
-- Added `t3-sidebar.language` (`auto` | `en` | `zh-CN`, defaulting to VS Code's display language) and a quick `EN` / `中` toggle in the sidebar top bar that updates all open surfaces immediately without resetting drafts or undo history.
-- Independent regression review against `86de922` caught 4 blocking issues (settings override precedence after `setLanguage`, bottom-docked Machines resize direction, narrow topbar tab wrapping, and footer dock height capping) plus non-blocking selector/contrast/NLS details; all were fixed and signed off with 0 blockers remaining. Verified with `pnpm format:check`, `pnpm lint`, `pnpm boundaries`, `pnpm docs:check`, `pnpm typecheck`, unit tests, full Playwright `pnpm test:ui`, `scripts/verify-composer-undo.ts`, and real Windows VS Code isolated native undo gate (`scripts/verify-edh.mjs --undo-only`).
+- Added `t3-sidebar.language` (`auto` | `en` | `zh-CN`, defaulting to VS Code's display language) and a quick `EN` / `中` toggle in the sidebar footer status bar that updates all open surfaces immediately without resetting drafts or undo history.
+- Final independent regression review against `86de922` (fresh-context review of M1–M4) caught 4 blocking issues (portaled `PopoverSheet` lingering when the sidebar front is hidden via `display: none`, stale provider selection on closed-popover `usageRequest`, `.compact-history` row stacking, and remote subagent expand chevron hiding after archive load) plus non-blocking Escape-handling and narrow-footer polish; all blockers and key polish items were fixed and signed off with **GO** (0 blockers remaining). Verified with `pnpm format:check`, `pnpm lint`, `pnpm boundaries`, `pnpm docs:check`, `pnpm typecheck`, full unit tests, `scripts/verify-composer-undo.ts`, full Playwright `pnpm test:ui` (`verify-ui.mjs`, `verify-views.ts`, `verify-selection-markdown.ts`, `verify-worktrees.mjs`), and real Windows VS Code isolated native undo gate (`scripts/verify-edh.mjs --undo-only`).
 
 #### Unreleased — secondary sidebar chat
 

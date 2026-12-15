@@ -85,10 +85,16 @@ const statusTextOf = (row: EnvironmentRow): ReactNode =>
     disabled: <span className="env-status">Disabled</span>,
   })[row.status]
 
-export function EnvironmentsSection({ state }: { readonly state: HostStateSnapshot }) {
+export function EnvironmentsSection({
+  state,
+  embedded = false,
+}: {
+  readonly state: HostStateSnapshot
+  readonly embedded?: boolean
+}) {
   const run = useActions()
   const t = useT()
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(embedded)
   const [adding, setAdding] = useState<MachineRow | true | null>(null)
   const [height, setHeight] = useEnvironmentsHeight()
   const section = useRef<HTMLDetailsElement>(null),
@@ -214,7 +220,7 @@ export function EnvironmentsSection({ state }: { readonly state: HostStateSnapsh
   const local = environments.local
   return (
     <>
-      {open ? (
+      {open && !embedded ? (
         <div
           className="section-resize section-resize-top"
           role="separator"
@@ -272,8 +278,11 @@ export function EnvironmentsSection({ state }: { readonly state: HostStateSnapsh
       <details
         ref={section}
         className="environments"
-        data-sized={listHeight !== null || undefined}
-        style={listHeight !== null ? { '--env-list-height': `${listHeight}px` } : undefined}
+        open={embedded || undefined}
+        data-sized={(!embedded && listHeight !== null) || undefined}
+        style={
+          !embedded && listHeight !== null ? { '--env-list-height': `${listHeight}px` } : undefined
+        }
         onToggle={(event) => setOpen(event.currentTarget.open)}
       >
         <summary aria-description={MACHINES_HELP}>

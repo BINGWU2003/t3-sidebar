@@ -104,11 +104,23 @@ function MachineRemoveMenu({
       )
         dismiss()
     }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      if (!(event.target instanceof Node) || !popup.current?.contains(event.target)) return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      if (!busyRef.current) {
+        onClose()
+        anchor.focus()
+      }
+    }
     document.addEventListener('pointerdown', outside)
+    document.addEventListener('keydown', onKeyDown, true)
     window.addEventListener('resize', dismiss)
     window.addEventListener('blur', dismiss)
     return () => {
       document.removeEventListener('pointerdown', outside)
+      document.removeEventListener('keydown', onKeyDown, true)
       window.removeEventListener('resize', dismiss)
       window.removeEventListener('blur', dismiss)
     }

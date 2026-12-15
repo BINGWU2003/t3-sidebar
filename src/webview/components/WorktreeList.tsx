@@ -19,6 +19,7 @@ import {
 import type { HostStateSnapshot, ThreadSummary } from '../../shared/bridge'
 import type { WorktreeChoice } from '../../shared/worktrees'
 import { useActions } from '../actions'
+import { useT } from '../i18n'
 import { bridge } from '../bridge-client'
 import {
   sessionShelves,
@@ -671,6 +672,7 @@ export function WorktreeList({
   readonly active?: boolean
 }) {
   const run = useActions()
+  const t = useT()
   const [search, setSearch] = useState('')
   const [selectedProject, setProject] = useState('')
   const [comparison, setComparison] = useState<{ projectId: string; groupId: string } | null>(null)
@@ -790,7 +792,7 @@ export function WorktreeList({
           <SearchIcon size={14} />
           <input
             aria-label="Search worktrees and sessions"
-            placeholder="Search worktrees…"
+            placeholder={t('worktrees.searchPlaceholder')}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />

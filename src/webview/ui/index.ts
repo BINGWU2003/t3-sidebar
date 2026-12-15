@@ -6,3 +6,5 @@ export {
   type IconButtonVariant,
 } from './IconButton'
 export { SearchInput, type SearchInputProps } from './SearchInput'
+export { StatusDot, type StatusDotTone } from './StatusDot'
+export { PopoverSheet, type PopoverSheetProps } from './Popover'

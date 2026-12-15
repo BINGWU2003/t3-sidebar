@@ -1,4 +1,4 @@
-import { SquareArrowOutUpRightIcon } from 'lucide-react'
+import { SquareArrowOutUpRightIcon, MoreHorizontalIcon } from 'lucide-react'
 import { pullRequestLabel } from '../../shared/pullRequests'
 import './pullRequests.css'
 import { GripVerticalIcon } from 'lucide-react'
@@ -8,24 +8,12 @@ import { UserIcon } from 'lucide-react'
 import { useDateTimeFormat } from '../timeFormat'
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
-  ArchiveIcon,
-  CheckIcon,
-  MessageSquareIcon,
-  MessagesSquareIcon,
   PinIcon,
-  MessageCircleQuestionIcon,
-  CircleDashedIcon,
-  HourglassIcon,
   LoaderCircleIcon,
   ChevronRightIcon,
-  CircleXIcon,
   CircleStopIcon,
-  BotIcon,
   ArrowDownUpIcon,
-  ServerIcon,
   WandSparklesIcon,
-  AlarmClockIcon,
-  CircleCheckIcon,
   TagIcon,
 } from 'lucide-react'
 import { snoozeWakeLabel } from 't3-sdk/client-runtime/state/thread-settled'
@@ -33,15 +21,13 @@ import type { HostStateSnapshot, ThreadSearchMatch, ThreadSummary } from '../../
 import { searchThreads } from '../../shared/composerSuggestions'
 import { useActions } from '../actions'
 import { useLocale, useT } from '../i18n'
-import { IconButton, SearchInput, UiIcon } from '../ui'
+import { IconButton, SearchInput, StatusDot, UiIcon, type StatusDotTone } from '../ui'
 import { useBridgeQuery } from '../useBridgeQuery'
 import { ThreadActionsMenu } from './ThreadActionsMenu'
 import { ScheduledTaskRows } from './ScheduledTaskList'
 import { SessionTagMenu } from './SessionTagMenu'
 import { SessionSortMenu, sessionSortLabel } from './SessionSortMenu'
 import { useSessionSort } from '../sessionSortPreference'
-import { ProviderIcon } from './ProviderIcon'
-import { providerBrand } from '../../shared/usage'
 import { withRemoteSubagents } from '../../shared/remoteSubagents'
 import {
   sessionShelves,
@@ -198,16 +184,6 @@ export function ThreadList({
   const matchesById = useMemo(
     () => new Map<string, ThreadSearchMatch>(hits.data?.map((hit) => [hit.threadId, hit])),
     [hits.data],
-  )
-  const brandsById = useMemo(
-    () =>
-      new Map<string, ReturnType<typeof providerBrand>>(
-        state.providers.map((provider) => [
-          provider.instanceId,
-          providerBrand(provider.driver, provider.displayName),
-        ]),
-      ),
-    [state.providers],
   )
   const tasksByThread = useMemo(() => {
     const groups = new Map<
@@ -371,7 +347,7 @@ export function ThreadList({
               <GripVerticalIcon size={12} />
             </button>
           ) : null}
-          {!compact || node.children.length || !state.archiveLoaded ? (
+          {!compact || node.children.length > 0 || !state.archiveLoaded ? (
             <button
               className="session-tree-toggle icon-button"
               aria-label={`${open ? 'Collapse' : 'Expand'} ${compact && !sideChats.length ? 'subagents' : 'session'} of ${node.thread.title || 'Untitled'}`}
@@ -388,13 +364,10 @@ export function ThreadList({
             >
               <ChevronRightIcon size={12} className={open ? 'rotate-90' : ''} />
             </button>
-          ) : (
-            <span className="session-tree-spacer" />
-          )}
+          ) : null}
           <ThreadRow
             thread={node.thread}
             match={matchesById.get(node.thread.id)}
-            brand={brandsById.get(node.thread.modelSelection.instanceId) ?? FALLBACK_BRAND}
             selected={node.thread.id === state.activeThreadId}
             compact={compact}
             now={now}
@@ -402,19 +375,24 @@ export function ThreadList({
             openThread={openThread}
             setMenu={setMenu}
           />
+          {!compact ? <RowAge thread={node.thread} now={now} /> : null}
           {!compact && state.sidebarChat !== undefined ? (
-            <button
-              className="icon-button row-editor"
-              aria-label={'Open in editor: ' + node.thread.title}
-              title="Open in editor"
+            <IconButton
+              size="sm"
+              variant="ghost"
+              className="row-editor ds-row-action"
+              aria-label={`${t('sessions.openInEditor')}: ${node.thread.title}`}
+              title={t('sessions.openInEditor')}
               onClick={() => void run('openEditor', { threadId: node.thread.id })}
             >
-              <SquareArrowOutUpRightIcon size={13} />
-            </button>
+              <UiIcon icon={SquareArrowOutUpRightIcon} size="xs" />
+            </IconButton>
           ) : null}
           {!compact && node.thread.stopSubagent ? (
-            <button
-              className="icon-button subagent-stop"
+            <IconButton
+              size="sm"
+              variant="ghost"
+              className="subagent-stop ds-row-action"
               aria-label={`Stop subagent ${node.thread.title}`}
               title="Stop subagent"
               disabled={stopping !== null}
@@ -422,8 +400,23 @@ export function ThreadList({
                 void stopAgent(node.thread)
               }}
             >
-              <CircleStopIcon size={13} />
-            </button>
+              <UiIcon icon={CircleStopIcon} size="xs" />
+            </IconButton>
+          ) : null}
+          {!compact && !node.thread.readOnlyHint ? (
+            <IconButton
+              size="sm"
+              variant="ghost"
+              className="ds-row-more ds-row-action"
+              aria-label={`${t('sessions.moreActions')}: ${node.thread.title}`}
+              title={t('sessions.moreActions')}
+              onClick={(event) => {
+                const box = event.currentTarget.getBoundingClientRect()
+                setMenu({ threadId: node.thread.id, x: box.right, y: box.bottom + 4 })
+              }}
+            >
+              <UiIcon icon={MoreHorizontalIcon} size="xs" />
+            </IconButton>
           ) : null}
         </div>
         {open ? (
@@ -519,7 +512,7 @@ export function ThreadList({
       </div>
       {hits.pending ? (
         <p className="search-status" role="status">
-          Searching messages…
+          {t('sessions.status.searching')}
         </p>
       ) : hits.error ? (
         <p className="search-status turn-error" role="status">
@@ -527,110 +520,125 @@ export function ThreadList({
         </p>
       ) : null}
       <div className="thread-sections">
-        <nav className="session-list" aria-label="Active conversations">
-          {active.map((node) => treeRow(node, 'active'))}
-          {draggingPin ? (
-            <div
-              className="pin-drop-end"
-              onDragOver={(event) => event.preventDefault()}
-              onDrop={(event) => {
-                event.preventDefault()
-                void reorderPin(draggingPin, null)
-              }}
-            >
-              Move pinned thread to end
-            </div>
-          ) : null}
-          {query &&
-          !active.length &&
-          !settled.length &&
-          !archived.length &&
-          !hits.pending &&
-          !hits.error ? (
-            <p className="empty-list">No matching threads.</p>
-          ) : null}
-          {!query && !active.length ? (
-            <p className="empty-list">No active conversations in this workspace.</p>
-          ) : null}
-        </nav>
-        <div className="history-shelves">
-          {snoozed.length ? (
-            <details
-              className="history-shelf"
-              key={`snoozed:${!!query}`}
-              open={query ? true : undefined}
-            >
-              <summary>
-                <AlarmClockIcon size={13} />
-                <span>Snoozed</span>
-                <span className="shelf-count">{snoozed.length}</span>
-              </summary>
-              <div>{snoozed.map((node) => treeRow(node, 'snoozed'))}</div>
-            </details>
-          ) : null}
+        <section className="ds-shelf">
+          <div className="ds-shelf-head">
+            <span>{t('sessions.group.active')}</span>
+            <span className="ds-shelf-count shelf-count">{active.length}</span>
+          </div>
+          <nav className="session-list" aria-label={t('sessions.group.activeAria')}>
+            {active.map((node) => treeRow(node, 'active'))}
+            {draggingPin ? (
+              <div
+                className="pin-drop-end"
+                onDragOver={(event) => event.preventDefault()}
+                onDrop={(event) => {
+                  event.preventDefault()
+                  void reorderPin(draggingPin, null)
+                }}
+              >
+                Move pinned thread to end
+              </div>
+            ) : null}
+            {query &&
+            !active.length &&
+            !settled.length &&
+            !archived.length &&
+            !hits.pending &&
+            !hits.error ? (
+              <p className="empty-list">{t('sessions.emptySearch')}</p>
+            ) : null}
+            {!query && !active.length ? (
+              <p className="empty-list">{t('sessions.status.noActive')}</p>
+            ) : null}
+          </nav>
+        </section>
+
+        {snoozed.length ? (
           <details
-            className="history-shelf"
-            key={`settled:${!!query}`}
-            open={query ? settled.length > 0 : undefined}
+            className="ds-shelf history-shelf"
+            key={`snoozed:${!!query}`}
+            open={query ? true : undefined}
           >
-            <summary>
-              <CheckIcon size={13} />
-              <span>{t('sessions.group.settled')}</span>
-              <span className="shelf-count">{settled.length}</span>
-            </summary>
-            <div>
-              {settled.map((node) => treeRow(node, 'settled'))}
-              {!settled.length ? <p className="empty-list">No settled threads.</p> : null}
-            </div>
-          </details>
-          <details
-            className="history-shelf"
-            open={archiveOpen}
-            onToggle={(event) => {
-              const open = event.currentTarget.open
-              setArchiveOpen(open)
-              if (open && !state.archiveLoaded) void run('loadArchive')
-            }}
-          >
-            <summary>
-              <ArchiveIcon size={13} />
-              <span>{t('sessions.group.archive')}</span>
-              <span className="shelf-count">
-                {state.archiveLoading ? (
-                  <LoaderCircleIcon
-                    size={12}
-                    className="animate-spin"
-                    aria-label="Loading archive"
-                  />
-                ) : state.archiveLoaded ? (
-                  archived.length
-                ) : null}
+            <summary className="ds-shelf-head">
+              <span className="ds-shelf-head-left">
+                <ChevronRightIcon size={11} className="ds-shelf-chevron" />
+                <span>{t('sessions.group.snoozed')}</span>
               </span>
+              <span className="ds-shelf-count shelf-count">{snoozed.length}</span>
             </summary>
-            <div>
-              {state.archiveError ? (
-                <p className="empty-list" role="status">
-                  Could not load archive.{' '}
-                  <button
-                    className="text-button"
-                    onClick={() => {
-                      void run('loadArchive')
-                    }}
-                  >
-                    Retry
-                  </button>
-                </p>
-              ) : null}
-              {archived.map((node) => treeRow(node, 'archive'))}
-              {state.archiveLoaded &&
-              !state.archiveLoading &&
-              !state.archiveError &&
-              !archived.length ? (
-                <p className="empty-list">No archived threads.</p>
-              ) : null}
-            </div>
+            <div className="ds-shelf-list">{snoozed.map((node) => treeRow(node, 'snoozed'))}</div>
           </details>
-        </div>
+        ) : null}
+
+        <details
+          className="ds-shelf history-shelf"
+          key={`settled:${!!query}`}
+          open={query ? settled.length > 0 : undefined}
+        >
+          <summary className="ds-shelf-head">
+            <span className="ds-shelf-head-left">
+              <ChevronRightIcon size={11} className="ds-shelf-chevron" />
+              <span>{t('sessions.group.settled')}</span>
+            </span>
+            <span className="ds-shelf-count shelf-count">{settled.length}</span>
+          </summary>
+          <div className="ds-shelf-list">
+            {settled.map((node) => treeRow(node, 'settled'))}
+            {!settled.length ? (
+              <p className="empty-list">{t('sessions.status.noSettled')}</p>
+            ) : null}
+          </div>
+        </details>
+
+        <details
+          className="ds-shelf history-shelf"
+          open={archiveOpen}
+          onToggle={(event) => {
+            const open = event.currentTarget.open
+            setArchiveOpen(open)
+            if (open && !state.archiveLoaded) void run('loadArchive')
+          }}
+        >
+          <summary className="ds-shelf-head">
+            <span className="ds-shelf-head-left">
+              <ChevronRightIcon size={11} className="ds-shelf-chevron" />
+              <span>{t('sessions.group.archive')}</span>
+            </span>
+            <span className="ds-shelf-count shelf-count">
+              {state.archiveLoading ? (
+                <LoaderCircleIcon
+                  size={11}
+                  className="animate-spin"
+                  aria-label={t('sessions.loadingArchive')}
+                />
+              ) : state.archiveLoaded ? (
+                archived.length
+              ) : null}
+            </span>
+          </summary>
+          <div className="ds-shelf-list">
+            {state.archiveError ? (
+              <p className="empty-list" role="status">
+                Could not load archive.{' '}
+                <button
+                  className="text-button"
+                  onClick={() => {
+                    void run('loadArchive')
+                  }}
+                >
+                  Retry
+                </button>
+              </p>
+            ) : null}
+            {archived.map((node) => treeRow(node, 'archive'))}
+            {state.archiveLoaded &&
+            !state.archiveLoading &&
+            !state.archiveError &&
+            !archived.length ? (
+              <p className="empty-list">{t('sessions.status.noArchived')}</p>
+            ) : null}
+          </div>
+        </details>
       </div>
       {compact ? (
         <div className="history-picker-hint">
@@ -667,12 +675,34 @@ export function ThreadList({
   )
 }
 
-const FALLBACK_BRAND = providerBrand('')
 const EMPTY_TASKS: NonNullable<HostStateSnapshot['scheduledTasks']>['tasks'] = []
+
+const RowAge = memo(function RowAge({
+  thread,
+  now,
+}: {
+  readonly thread: ThreadSummary
+  readonly now: number
+}) {
+  const { dateTime } = useDateTimeFormat()
+  const activity = sessionActivityLabel(thread.lastActiveAt, now, dateTime)
+  if (!activity) return null
+  const exactActivity = dateTime(new Date(thread.lastActiveAt!))
+  return (
+    <time
+      className="thread-age ds-row-age"
+      dateTime={thread.lastActiveAt!}
+      title={`Last active: ${exactActivity}`}
+      aria-label={`Last active: ${exactActivity}`}
+    >
+      {activity}
+    </time>
+  )
+})
+
 const ThreadRow = memo(function ThreadRow({
   thread,
   match,
-  brand,
   selected,
   compact,
   now,
@@ -682,7 +712,6 @@ const ThreadRow = memo(function ThreadRow({
 }: {
   thread: ThreadSummary
   match: ThreadSearchMatch | undefined
-  brand: ReturnType<typeof providerBrand>
   selected: boolean
   compact: boolean
   now: number
@@ -690,20 +719,18 @@ const ThreadRow = memo(function ThreadRow({
   openThread: (threadId: string, preview: boolean) => void
   setMenu: (menu: { threadId: string; x: number; y: number }) => void
 }) {
+  const t = useT()
   const { dateTime } = useDateTimeFormat()
-  const activity = sessionActivityLabel(thread.lastActiveAt, now, dateTime)
-  const exactActivity = activity ? dateTime(new Date(thread.lastActiveAt!)) : ''
   const isWorking = working(thread)
   const isWaiting = !isWorking && waiting(thread)
   const elapsedStart = thread.backgroundWork?.startedAt ?? thread.workingStartedAt
-  // What needs the person, most urgent first; a coloured dot marks it beside the title.
   const sideChatAttention = thread.sideChatAttention
     ? `Side chat needs ${thread.sideChatAttention}`
     : undefined
   const ownAttention = thread.pendingRuntimeRequest
     ? thread.pendingRuntimeRequest.kind === 'user_input'
-      ? 'Input needed'
-      : 'Approval needed'
+      ? t('sessions.status.needsInput')
+      : t('sessions.status.needsApproval')
     : undefined
   const attention =
     ownAttention || sideChatAttention
@@ -717,12 +744,100 @@ const ThreadRow = memo(function ThreadRow({
             : thread.unseen === 'done'
               ? 'done'
               : null
-  const attentionLabel = {
-    input: 'Input needed',
-    failed: 'Unread: failed',
-    woke: 'Unread: woke from snooze',
-    done: 'Unread: finished',
+
+  const dotTone: StatusDotTone =
+    ownAttention || sideChatAttention || isWaiting
+      ? 'waiting'
+      : isWorking
+        ? 'running'
+        : thread.subagentOutcome === 'failed' || attention === 'failed'
+          ? 'error'
+          : attention === 'done'
+            ? 'done'
+            : 'idle'
+
+  const elapsed = elapsedLabel(isWorking ? thread.workingStartedAt : elapsedStart, now)
+  const pr = pullRequestLabel(thread)
+
+  // Single highest-priority secondary line: calm, dense, zero visual clutter.
+  let subtitle: ReactNode = null
+  if (thread.pendingRuntimeRequest) {
+    subtitle = <span className="ds-sub-waiting thread-input">{ownAttention}</span>
+  } else if (sideChatAttention) {
+    subtitle = <span className="ds-sub-waiting thread-input">{sideChatAttention}</span>
+  } else if (isWorking) {
+    subtitle = (
+      <span className="ds-sub-running thread-working">
+        {t('sessions.status.working')}
+        {elapsed ? (
+          <>
+            {' · '}
+            <time title={thread.workingStartedAt ?? undefined}>{elapsed}</time>
+          </>
+        ) : null}
+      </span>
+    )
+  } else if (isWaiting) {
+    subtitle = (
+      <span className="ds-sub-waiting thread-waiting" title={waitingSummary(thread)}>
+        {t('sessions.status.waiting')}
+        {elapsed ? (
+          <>
+            {' · '}
+            <time title={elapsedStart ?? undefined}>{elapsed}</time>
+          </>
+        ) : null}
+      </span>
+    )
+  } else if (thread.subagentOutcome === 'failed' || attention === 'failed') {
+    subtitle = (
+      <span className="ds-sub-error thread-outcome failed">{t('sessions.status.failed')}</span>
+    )
+  } else if (thread.subagentOutcome === 'stopped') {
+    subtitle = <span className="thread-outcome stopped">{t('sessions.status.stopped')}</span>
+  } else if (attention === 'done') {
+    subtitle = <span className="ds-sub-done thread-outcome done">{t('sessions.status.done')}</span>
+  } else if (attention === 'woke') {
+    subtitle = (
+      <span className="ds-sub-waiting thread-outcome woke">{t('sessions.status.woke')}</span>
+    )
+  } else if (thread.snoozedUntil) {
+    subtitle = (
+      <span
+        className="thread-snoozed"
+        title={`Snoozed until ${dateTime(new Date(thread.snoozedUntil))}`}
+      >
+        wakes in <WakeLabel key={thread.snoozedUntil} until={thread.snoozedUntil} now={now} />
+      </span>
+    )
+  } else if (match) {
+    subtitle = (
+      <span className="thread-match">
+        {match.source === 'user' ? t('sessions.status.you') : t('sessions.status.assistant')}:{' '}
+        {match.snippet}
+      </span>
+    )
+  } else if (thread.readOnlyHint) {
+    subtitle = <span>{thread.readOnlyHint}</span>
+  } else {
+    const parts: ReactNode[] = []
+    if (thread.branch) parts.push(<span key="branch">{thread.branch}</span>)
+    if (pr)
+      parts.push(
+        <span key="pr" className="ds-sub-pr thread-pr">
+          {pr}
+        </span>,
+      )
+    if (thread.environmentLabel) parts.push(<span key="env">{thread.environmentLabel}</span>)
+    if (thread.tags?.length)
+      parts.push(
+        <span key="tags" className="ds-sub-tag">
+          {thread.tags.map((tag) => `#${tag}`).join(' ')}
+        </span>,
+      )
+    if (parts.length) subtitle = parts
   }
+
   return (
     <button
       key={thread.id}
@@ -753,12 +868,12 @@ const ThreadRow = memo(function ThreadRow({
           setMenu({ threadId: thread.id, x: box.left + 16, y: box.bottom })
         }
       }}
-      aria-label={thread.title || 'Untitled'}
+      aria-label={thread.title || t('app.untitledSession')}
       aria-description={
         ownAttention ??
         sideChatAttention ??
         (isWorking
-          ? 'Working'
+          ? t('sessions.status.working')
           : isWaiting
             ? waitingSummary(thread)
             : thread.subagentOutcome === 'failed'
@@ -766,171 +881,51 @@ const ThreadRow = memo(function ThreadRow({
               : thread.subagentOutcome === 'stopped'
                 ? 'Subagent stopped'
                 : attention
-                  ? attentionLabel[attention]
+                  ? {
+                      input: 'Input needed',
+                      failed: 'Unread: failed',
+                      woke: 'Unread: woke from snooze',
+                      done: 'Unread: finished',
+                    }[attention]
                   : undefined)
       }
       aria-current={selected ? 'page' : undefined}
     >
-      <span className="thread-title-line">
-        {thread.guestShare ? (
-          <span title="Shared with guest" aria-label="Shared with guest">
-            <UserIcon size={12} />
-          </span>
-        ) : null}
-        {thread.pendingGuestMessageCount ? (
+      <StatusDot tone={dotTone} {...(attention ? { className: `thread-dot ${attention}` } : {})} />
+      <span className="ds-row-body">
+        <span className="ds-row-title-line">
           <span
-            className="guest-message-badge"
-            title="Guest messages waiting"
-            aria-label={`${thread.pendingGuestMessageCount} guest messages waiting`}
+            className="thread-title ds-row-title"
+            title={thread.title || t('app.untitledSession')}
           >
-            {thread.pendingGuestMessageCount}
+            {thread.title || t('app.untitledSession')}
           </span>
-        ) : null}
-        {attention ? <span className={`thread-dot ${attention}`} aria-hidden="true" /> : null}
-        <span className="thread-title" title={thread.title || 'Untitled'}>
-          {thread.title || 'Untitled'}
-        </span>
-        {thread.titleRegenerating ? (
-          <span
-            className="thread-retitling"
-            title="Generating a new title…"
-            aria-label="Generating a new title"
-          >
-            <WandSparklesIcon size={12} />
-          </span>
-        ) : null}
-      </span>
-      {thread.tags?.length ? (
-        <span className="thread-tags">
-          {thread.tags.map((tag) => (
-            <small className="thread-tag" key={tag}>
-              {tag}
-            </small>
-          ))}
-        </span>
-      ) : null}
-      {thread.readOnlyHint ? (
-        <small className="subtle">Machine not paired · read-only · {thread.status}</small>
-      ) : null}
-      <span className="thread-meta">
-        {thread.pendingRuntimeRequest ? (
-          <span
-            className="thread-input"
-            title={
-              thread.pendingRuntimeRequest.kind === 'user_input'
-                ? 'Input needed'
-                : 'Approval needed'
-            }
-            aria-label={ownAttention}
-          >
-            <MessageCircleQuestionIcon size={13} />
-            <span>{thread.pendingRuntimeRequest.kind === 'user_input' ? 'Input' : 'Approval'}</span>
-          </span>
-        ) : sideChatAttention ? (
-          <span className="thread-input" title={sideChatAttention}>
-            <MessagesSquareIcon size={13} />
-            <span>{sideChatAttention}</span>
-          </span>
-        ) : isWorking ? (
-          <span className="thread-working" aria-label="Working">
-            <CircleDashedIcon size={13} />
-            <span>Working</span>
-            <time title={thread.workingStartedAt ?? undefined}>
-              {elapsedLabel(thread.workingStartedAt, now)}
-            </time>
-          </span>
-        ) : isWaiting ? (
-          <span
-            className="thread-waiting"
-            title={waitingSummary(thread)}
-            aria-label={waitingSummary(thread)}
-          >
-            <HourglassIcon size={13} />
-            <span>Waiting</span>
-            <time title={elapsedStart ?? undefined}>{elapsedLabel(elapsedStart, now)}</time>
-          </span>
-        ) : thread.subagentOutcome === 'failed' ? (
-          <span
-            className="thread-outcome failed"
-            title="Subagent failed"
-            aria-label="Subagent failed"
-          >
-            <CircleXIcon size={13} />
-            <span>Failed</span>
-          </span>
-        ) : thread.subagentOutcome === 'stopped' ? (
-          <span
-            className="thread-outcome stopped"
-            title="Subagent stopped"
-            aria-label="Subagent stopped"
-          >
-            <CircleStopIcon size={13} />
-            <span>Stopped</span>
-          </span>
-        ) : attention === 'failed' ? (
-          <span className="thread-outcome failed" title="Failed since you last looked">
-            <CircleXIcon size={13} />
-            <span>Failed</span>
-          </span>
-        ) : attention === 'woke' ? (
-          <span className="thread-outcome woke" title="Woke from snooze">
-            <AlarmClockIcon size={13} />
-            <span>Woke</span>
-          </span>
-        ) : attention === 'done' ? (
-          <span className="thread-outcome done" title="Finished since you last looked">
-            <CircleCheckIcon size={13} />
-            <span>Done</span>
-          </span>
-        ) : thread.snoozedUntil ? (
-          <span
-            className="thread-snoozed"
-            title={`Snoozed until ${dateTime(new Date(thread.snoozedUntil))}`}
-          >
-            <AlarmClockIcon size={13} />
-            <span>
-              wakes in <WakeLabel key={thread.snoozedUntil} until={thread.snoozedUntil} now={now} />
+          {thread.pinned ? <PinIcon size={11} className="ds-row-pin" aria-hidden="true" /> : null}
+          {thread.guestShare ? (
+            <span title="Shared with guest" aria-label="Shared with guest">
+              <UserIcon size={11} className="ds-row-pin" />
             </span>
-          </span>
-        ) : null}
-        {pullRequestLabel(thread) ? (
-          <span className="thread-pr" title={pullRequestLabel(thread) ?? undefined}>
-            {pullRequestLabel(thread)}
-          </span>
-        ) : null}
-        {thread.environmentLabel ? (
-          <span className="thread-machine" title={`Runs on ${thread.environmentLabel}`}>
-            <ServerIcon size={12} />
-            <span>{thread.environmentLabel}</span>
-          </span>
-        ) : null}
-        {match ? (
-          <small className="thread-match">
-            {match.source === 'user' ? 'You' : 'Assistant'}: {match.snippet}
-          </small>
-        ) : (
-          <small className="thread-branch">{thread.branch}</small>
-        )}
-        {activity ? (
-          <time
-            className="thread-age"
-            dateTime={thread.lastActiveAt!}
-            title={`Last active: ${exactActivity}`}
-            aria-label={`Last active: ${exactActivity}`}
-          >
-            {activity}
-          </time>
-        ) : null}
-        {thread.pinned ? (
-          <PinIcon size={12} />
-        ) : thread.relationshipToParent === 'subagent' ? (
-          <BotIcon size={12} />
-        ) : thread.relationshipToParent === 'side-chat' ? (
-          <MessagesSquareIcon size={12} />
-        ) : (
-          <MessageSquareIcon size={12} />
-        )}
-        <ProviderIcon brand={brand} />
+          ) : null}
+          {thread.pendingGuestMessageCount ? (
+            <span
+              className="guest-message-badge"
+              title="Guest messages waiting"
+              aria-label={`${thread.pendingGuestMessageCount} guest messages waiting`}
+            >
+              {thread.pendingGuestMessageCount}
+            </span>
+          ) : null}
+          {thread.titleRegenerating ? (
+            <span
+              className="thread-retitling"
+              title="Generating a new title…"
+              aria-label="Generating a new title"
+            >
+              <WandSparklesIcon size={11} />
+            </span>
+          ) : null}
+        </span>
+        {subtitle ? <span className="ds-row-sub">{subtitle}</span> : null}
       </span>
     </button>
   )

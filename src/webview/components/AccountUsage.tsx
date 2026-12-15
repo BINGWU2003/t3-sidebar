@@ -30,20 +30,31 @@ import { useT } from '../i18n'
 export function AccountUsage({
   state,
   request,
+  embedded = false,
+  selectedKey,
+  onSelectKey,
 }: {
   readonly state: HostStateSnapshot
   readonly request: { accountKey?: string } | null
+  readonly embedded?: boolean
+  readonly selectedKey?: string | undefined
+  readonly onSelectKey?: (key: string) => void
 }) {
   const timeOptions = useTimeFormat()
   const { dateTime } = useDateTimeFormat()
   const t = useT()
   const details = useRef<HTMLDetailsElement>(null)
   const groups = useMemo(() => usageGroups(state), [state])
-  const [key, setKey] = useState<string | undefined>(() =>
+  const [localKey, setLocalKey] = useState<string | undefined>(() =>
     request?.accountKey
       ? (groupOf(groups, request.accountKey)?.key ?? request.accountKey)
-      : undefined,
+      : selectedKey,
   )
+  const key = selectedKey ?? localKey
+  const setKey = (next: string) => {
+    setLocalKey(next)
+    onSelectKey?.(next)
+  }
   const [display, setDisplay] = useState<AccountsDisplay>(state.usagePanelAccounts ?? 'pooled')
   const [previousDisplay, setPreviousDisplay] = useState(state.usagePanelAccounts)
   if (previousDisplay !== state.usagePanelAccounts) {
@@ -241,7 +252,7 @@ export function AccountUsage({
     </small>
   )
   return (
-    <details className="account-usage" ref={details}>
+    <details className="account-usage" ref={details} open={embedded || undefined}>
       <summary>
         <ChevronDownIcon size={12} />
         <strong>{t('usage.title')}</strong>

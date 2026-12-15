@@ -14,6 +14,7 @@ import { taskScheduleLabel, type ScheduledTaskView } from '../../shared/schedule
 import { projectMachineGroups, worktreeVisibilityScope } from '../../shared/worktreeGroups'
 import { useCollapsedTaskMachines } from '../taskMachines'
 import { useActions } from '../actions'
+import { useT } from '../i18n'
 
 export function ScheduledTaskRows({
   state,
@@ -137,6 +138,7 @@ export function ScheduledTaskList({
   readonly onClose?: () => void
 }) {
   const run = useActions()
+  const t = useT()
   const [query, setQuery] = useState('')
   const tasks =
     state.scheduledTasks?.tasks.filter(
@@ -176,7 +178,7 @@ export function ScheduledTaskList({
             <SearchIcon size={14} />
             <input
               aria-label="Search tasks"
-              placeholder="Search tasks…"
+              placeholder={t('tasks.searchPlaceholder')}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
@@ -223,6 +225,7 @@ export function ScheduledTaskList({
 /** Tasks are currently served by the local task store; remote controls must never target it. */
 export function MachineTaskList({ state }: { readonly state: HostStateSnapshot }) {
   const run = useActions()
+  const t = useT()
   const [query, setQuery] = useState('')
   const [collapsed, setCollapsed] = useCollapsedTaskMachines()
   const scope = worktreeVisibilityScope(state)
@@ -234,7 +237,7 @@ export function MachineTaskList({ state }: { readonly state: HostStateSnapshot }
           <SearchIcon size={14} />
           <input
             aria-label="Search tasks"
-            placeholder="Search tasks…"
+            placeholder={t('tasks.searchPlaceholder')}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />

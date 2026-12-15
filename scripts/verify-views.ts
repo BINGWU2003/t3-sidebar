@@ -668,7 +668,8 @@ try {
     await manager.goto(`http://127.0.0.1:${address.port}/?view=${SIDEBAR_VIEW_ID}`)
     await manager.locator('.dedicated-sessions').waitFor()
     assert.equal(await manager.locator('.sidebar-modes, textarea, .chat-header').count(), 0)
-    assert.equal(await manager.locator('.account-usage > summary').textContent(), 'ACCOUNT & USAGE')
+    assert.equal(await manager.locator('.ds-footer-bar').count(), 1)
+    assert.equal(await manager.locator('.ds-popover-popup').count(), 0)
     await manager.getByRole('button', { name: 'first conversation', exact: true }).click()
     await manager.waitForFunction(() =>
       window.t3Completed.some((entry) => entry.method === 'openSessionTab'),
@@ -872,14 +873,7 @@ try {
         'true',
       )
       await sidebar.getByRole('menuitemradio', { name: 'Date · newest first', exact: true }).click()
-      assert.equal(
-        await sidebar.locator('.account-usage').evaluate((element) => {
-          if (!(element instanceof HTMLDetailsElement))
-            throw new Error('Expected a details element')
-          return element.open
-        }),
-        false,
-      )
+      assert.equal(await sidebar.locator('.ds-popover-popup').count(), 0)
       const originalShell = client.shell
       client.shell = {
         ...client.shell,
@@ -908,24 +902,12 @@ try {
       await sidebar.locator('[data-thread-id="second"] .thread-input').waitFor()
       await sidebar.locator('[data-thread-id="third"] .thread-working time').waitFor()
       assert.equal(
-        await sidebar
-          .locator('.thread-working svg')
-          .evaluate((node) => getComputedStyle(node).animationName),
-        'none',
+        await sidebar.locator('[data-thread-id="second"] .ds-status-dot--waiting').count(),
+        1,
       )
       assert.equal(
-        await sidebar
-          .locator('.thread .provider-icon')
-          .first()
-          .evaluate((node) => node.getBoundingClientRect().width),
-        12,
-      )
-      assert.equal(
-        await sidebar
-          .locator('.thread-input svg')
-          .first()
-          .evaluate((node) => node.getBoundingClientRect().width),
-        13,
+        await sidebar.locator('[data-thread-id="third"] .ds-status-dot--running').count(),
+        1,
       )
       assert.equal(
         await sidebar.evaluate(() => document.documentElement.scrollWidth > window.innerWidth),
@@ -1689,15 +1671,9 @@ try {
       accountSidebar.on('pageerror', (error) => errors.push(error.message))
       await accountSidebar.goto(`http://127.0.0.1:${address.port}/?view=${SIDEBAR_VIEW_ID}`)
       await accountSidebar.locator('.dedicated-sessions').waitFor()
-      assert.equal(
-        await accountSidebar.locator('.account-usage').evaluate((element) => {
-          if (!(element instanceof HTMLDetailsElement))
-            throw new Error('Expected a details element')
-          return element.open
-        }),
-        false,
-      )
-      await accountSidebar.locator('.account-usage > summary').click()
+      assert.equal(await accountSidebar.locator('.ds-popover-popup').count(), 0)
+      await accountSidebar.getByRole('button', { name: 'View account usage and limits' }).click()
+      await accountSidebar.locator('.ds-popover-popup .account-usage').waitFor()
       await accountSidebar
         .getByRole('combobox', { name: 'Usage provider' })
         .selectOption('group:codex')
@@ -1901,20 +1877,12 @@ try {
         }),
         ['CLI Proxy', true, 0],
       )
-      // The folded chevron and title sit where a native view pane draws its twistie and title.
-      const summaryBox = await accountSidebar.locator('.account-usage > summary').boundingBox(),
-        titleBox = await accountSidebar.locator('.account-usage > summary > strong').boundingBox()
+      // Usage opens inside a bounded upward popover above the compact footer bar.
+      const popoverBox = await accountSidebar.locator('.ds-popover-popup').boundingBox(),
+        footerBox = await accountSidebar.locator('.ds-footer-bar').boundingBox()
       assert.ok(
-        summaryBox && titleBox && titleBox.x - summaryBox.x === 20,
-        `Account & Usage title inset ${titleBox && summaryBox ? titleBox.x - summaryBox.x : '?'}px`,
-      )
-      const environmentsBox = await accountSidebar.locator('.environments > summary').boundingBox(),
-        environmentsTitle = await accountSidebar
-          .locator('.environments > summary > strong')
-          .boundingBox()
-      assert.ok(
-        environmentsBox && environmentsTitle && environmentsTitle.x - environmentsBox.x === 20,
-        `Environments title inset ${environmentsTitle && environmentsBox ? environmentsTitle.x - environmentsBox.x : '?'}px`,
+        popoverBox && footerBox && popoverBox.y + popoverBox.height <= footerBox.y + 1,
+        'Usage popover sits cleanly above the footer status bar',
       )
       await accountSidebar.getByText('61% left', { exact: true }).waitFor()
       await accountSidebar.screenshot({ path: `${evidence}/usage-hub-pooled.png` })
@@ -1949,7 +1917,7 @@ try {
       await accountSidebar
         .getByRole('combobox', { name: 'Usage provider' })
         .selectOption('group:codex')
-      await accountSidebar.locator('.account-usage > summary').click()
+      await accountSidebar.getByRole('button', { name: 'Close panel' }).click()
       client.pathEntries = {
         entries: [
           { path: 'src/example.ts', kind: 'file' },
@@ -2006,9 +1974,7 @@ try {
       )
       await input.fill('/usage')
       await second.getByRole('option').filter({ hasText: '/usage-limits' }).click()
-      await accountSidebar.waitForFunction(
-        () => document.querySelector<HTMLDetailsElement>('.account-usage')!.open,
-      )
+      await accountSidebar.locator('.ds-popover-popup .account-usage').waitFor()
       await accountSidebar.getByText('91% left', { exact: true }).waitFor()
       assert.equal(host.snapshot('tab-two').activeThreadId, 'second')
       assert.equal(await second.locator('.usage-panel, .usage-overlay').count(), 0)

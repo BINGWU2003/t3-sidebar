@@ -4,7 +4,7 @@ import { App } from './App'
 import { installNativeUndo } from './nativeUndo'
 import './styles/tokens.css'
 import './styles/sidebar-chat.css'
-import './styles/redesign.css'
+import './styles/design-system.css'
 
 // Keep portable dark utility classes aligned; colors come from native VS Code variables.
 const syncTheme = () => {

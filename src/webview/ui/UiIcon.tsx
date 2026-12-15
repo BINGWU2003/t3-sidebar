@@ -10,7 +10,7 @@ const ICON_SIZES: Record<UiIconSize, number> = {
   lg: 17,
 }
 
-export const UI_ICON_STROKE_WIDTH = 1.55
+export const UI_ICON_STROKE_WIDTH = 1.5
 
 /** Renders any Lucide icon with consistent stroke weight and optical sizing across T3 Sidebar. */
 export function UiIcon({

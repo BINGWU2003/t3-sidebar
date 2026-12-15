@@ -231,6 +231,7 @@ export function App() {
             taskRequest={taskRequest}
             state={remembered}
             usageRequest={usageRequest}
+            visible={state?.phase === 'ready' && !remembered.sidebarChat}
           />
         </div>
         {remembered.sidebarChat && (
