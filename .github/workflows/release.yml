@@ -1,0 +1,95 @@
+name: Publish VSIX
+on:
+  pull_request:
+    branches: [main]
+    types: [closed]
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+concurrency: publish-${{ github.event.pull_request.number }}
+jobs:
+  authorize:
+    if: >-
+      github.event.pull_request.merged && github.head_ref == 'changeset-release/main' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.merged_by.login == github.repository_owner
+    runs-on: ubuntu-latest
+    outputs:
+      review: ${{ steps.review.outputs.review }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          bash scripts/release-review.sh
+          echo "review=$(cat "$RUNNER_TEMP/review-url")" >> "$GITHUB_OUTPUT"
+  checks:
+    needs: authorize
+    uses: ./.github/workflows/check.yml
+  package:
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CHROMIUM_PATH: /usr/bin/google-chrome
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: echo "T3CODE_HOME=$(mktemp -d)" >> "$GITHUB_ENV"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm exec tsx scripts/verify-composer-undo.ts
+      - name: Install real VS Code and isolated T3 CLI
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth
+          curl -fsSL --retry 3 https://update.code.visualstudio.com/latest/linux-deb-x64/stable -o "$RUNNER_TEMP/code.deb"
+          sudo apt-get install -y "$RUNNER_TEMP/code.deb"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://github.com/pingdotgg/t3code/releases/download/v0.1.16/t3-0.1.16-linux-x64.tar.gz -o t3.tar.gz
+          echo "f1ba7ef3a640126cfdffd328e2ddbc3d634aa251189889f10b2242a481d413ca  t3.tar.gz" | sha256sum -c
+          mkdir cli
+          tar -xzf t3.tar.gz -C cli --strip-components=1
+      - run: bash scripts/release-undo.sh
+      - run: |
+          git diff --exit-code
+          pnpm package
+          cd target-installer
+          file="t3-sidebar-$(node -p "require('../package.json').version").vsix"
+          unzip -p "$file" extension/package.json | jq -e --slurpfile manifest ../package.json '(.version==$manifest[0].version) and (.preview==$manifest[0].preview) and .publisher=="BINGWU2003" and .name=="t3-sidebar"'
+          sha256sum "$file" > "$file.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-vsix
+          path: target-installer/*.vsix*
+          if-no-files-found: error
+          overwrite: true
+  publish:
+    needs: [authorize, package]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-vsix
+          path: target-installer
+      - run: bash scripts/publish-release.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEW_URL: ${{ needs.authorize.outputs.review }}
