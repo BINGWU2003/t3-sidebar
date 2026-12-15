@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { CheckIcon } from 'lucide-react'
 import { clampMenuPosition } from '../../shared/assistantQuoteMenu'
 import type { ThreadSummary } from '../../shared/bridge'
+import { useT } from '../i18n'
 
 export function SessionTagMenu({
   anchor,
@@ -22,6 +23,7 @@ export function SessionTagMenu({
   onClose: () => void
 }) {
   const popup = useRef<HTMLDivElement>(null)
+  const t = useT()
   const [position, setPosition] = useState({ x: 0, y: 0 })
   useLayoutEffect(() => {
     const node = popup.current!
@@ -111,7 +113,7 @@ export function SessionTagMenu({
         <p className="tag-menu-hint">No tags yet. Add tags from a session's actions menu → Tags.</p>
       )}
       <button role="menuitem" onClick={() => onChange(new Set())}>
-        Clear
+        {t('sessions.tags.clear')}
       </button>
       {environments.length ? <div role="separator" className="tag-menu-separator" /> : null}
       {environments.map((thread) => (

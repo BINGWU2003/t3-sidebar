@@ -1,6 +1,8 @@
 import { LinkRequestPeers } from './peerLinks'
 import { TaskEditorPanel } from './components/TaskEditorPanel'
 import { DateFormatContext, TimeFormatContext } from './timeFormat'
+import { LocaleContext } from './i18n'
+import { t as translate } from '../shared/i18n'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { XIcon } from 'lucide-react'
 import type { ScheduledTaskEditorRequest } from '../shared/scheduledTasks'
@@ -128,7 +130,7 @@ export function App() {
           live.access.readOnly ||
           live.activeThreadId !== event.draftKey)
       ) {
-        setError('The reference destination changed. Insert the reference again.')
+        setError(translate(live?.locale ?? 'en', 'app.referenceDestinationChanged'))
         return
       }
       if (
@@ -176,10 +178,16 @@ export function App() {
       window.removeEventListener('pointerdown', focus)
     }
   }, [run, receive])
+  const locale = state?.locale ?? 'en'
   const sidebar = document.body.dataset.surface === 'sidebar'
   let content
   if (!state)
-    content = <StatusView title="Opening T3 Sidebar…" detail="Connecting to the extension host." />
+    content = (
+      <StatusView
+        title={translate(locale, 'app.openingTitle')}
+        detail={translate(locale, 'app.openingDetail')}
+      />
+    )
   else if (state.phase === 'ready')
     content =
       document.body.dataset.surface === 'sidebar' ? (
@@ -199,7 +207,10 @@ export function App() {
   else
     content = (
       <StatusView
-        title={state.phase === 'pairing' ? 'Pairing with T3 Code…' : 'Connecting to T3 Code…'}
+        title={translate(
+          locale,
+          state.phase === 'pairing' ? 'app.pairingTitle' : 'app.connectingTitle',
+        )}
         detail={state.notice ?? state.environment?.label ?? state.home}
         {...(state.localManagedPolicy
           ? { managedOrganization: state.localManagedPolicy.organization }
@@ -232,28 +243,33 @@ export function App() {
     )
   }
   return (
-    <DateFormatContext.Provider value={state?.dateFormat ?? 'yyyy-MM-dd'}>
-      <TimeFormatContext.Provider value={state?.timeFormat ?? 'automatic'}>
-        <Actions value={run}>
-          <LinkRequestPeers value={state?.linkRequestPeers}>
-            <div className="app">
-              {error ? (
-                <div className="error-banner" role="alert">
-                  <span>{error}</span>
-                  <button aria-label="Dismiss error" onClick={() => setError(null)}>
-                    <XIcon size={14} />
-                  </button>
-                </div>
-              ) : null}
-              {content}
-              <MathContextMenu />
-              <ImageContextMenu />
-              <VisualDialog />
-              <EquationPreview />
-            </div>
-          </LinkRequestPeers>
-        </Actions>
-      </TimeFormatContext.Provider>
-    </DateFormatContext.Provider>
+    <LocaleContext.Provider value={locale}>
+      <DateFormatContext.Provider value={state?.dateFormat ?? 'yyyy-MM-dd'}>
+        <TimeFormatContext.Provider value={state?.timeFormat ?? 'automatic'}>
+          <Actions value={run}>
+            <LinkRequestPeers value={state?.linkRequestPeers}>
+              <div className="app">
+                {error ? (
+                  <div className="error-banner" role="alert">
+                    <span>{error}</span>
+                    <button
+                      aria-label={translate(locale, 'app.dismissError')}
+                      onClick={() => setError(null)}
+                    >
+                      <XIcon size={14} strokeWidth={1.55} />
+                    </button>
+                  </div>
+                ) : null}
+                {content}
+                <MathContextMenu />
+                <ImageContextMenu />
+                <VisualDialog />
+                <EquationPreview />
+              </div>
+            </LinkRequestPeers>
+          </Actions>
+        </TimeFormatContext.Provider>
+      </DateFormatContext.Provider>
+    </LocaleContext.Provider>
   )
 }

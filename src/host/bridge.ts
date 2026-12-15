@@ -1313,6 +1313,12 @@ export class BridgeHandler {
             await this.hostState.setUsagePanelAccounts(params.value)
             break
           }
+          case 'setLanguage': {
+            if (params.value !== 'auto' && params.value !== 'en' && params.value !== 'zh-CN')
+              throw new Error('Invalid language.')
+            await this.hostState.setLanguage(params.value)
+            break
+          }
           case 'configureUsage':
             if (this.viewActions.configureUsage) await this.viewActions.configureUsage()
             else await (await import('vscode')).commands.executeCommand('t3-sidebar.configureUsage')

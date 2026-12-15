@@ -3503,11 +3503,11 @@ Escaped delimiters \(\alpha+\beta\) and \[\int_0^1 x^2\,dx=\frac{1}{3}\].`
   await tagMenu.getByRole('menuitem', { name: 'Clear' }).click()
   await page.keyboard.press('Escape')
   assert.equal(await tagButton.evaluate((button) => document.activeElement === button), true)
-  // The sessions band is gone; its + sits beside the search field and names what the active tab creates.
+  // The sessions band is gone; its primary + sits in the top bar while tag/sort stay inline inside the search field.
   assert.equal(await page.locator('.dedicated-sessions .history-heading').count(), 0)
   assert.equal(
     await page
-      .locator('.sidebar-search-row')
+      .locator('.sidebar-topbar')
       .getByRole('button', { name: 'New thread', exact: true })
       .count(),
     1,

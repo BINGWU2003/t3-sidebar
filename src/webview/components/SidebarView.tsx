@@ -1,7 +1,11 @@
 import { bridge, Events } from '../bridge-client'
 import { useEffectEvent, useEffect, useRef, useState } from 'react'
+import { PlusIcon, SquareArrowOutUpRightIcon } from 'lucide-react'
 import type { HostStateSnapshot } from '../../shared/bridge'
 import type { ScheduledTaskEditorRequest } from '../../shared/scheduledTasks'
+import { useActions } from '../actions'
+import { useLocale, useT } from '../i18n'
+import { IconButton, UiIcon } from '../ui'
 import { ThreadList } from './ThreadList'
 import { WorktreeList } from './WorktreeList'
 import { AccountUsage } from './AccountUsage'
@@ -23,6 +27,9 @@ export function SidebarView({
 }) {
   const [tab, setTab] = useState<'sessions' | 'worktrees' | 'tasks'>('sessions')
   const [editing, setEditing] = useState<string | null>(null)
+  const run = useActions()
+  const locale = useLocale()
+  const t = useT()
   useEffect(
     () =>
       bridge.on(Events.showTaskManager, () => {
@@ -85,63 +92,96 @@ export function SidebarView({
   return (
     <div className="sidebar-view">
       <div className="sidebar-front" style={{ display: draft ? 'none' : 'flex' }}>
-        <AccountUsage state={state} request={usageRequest} />
-        <EnvironmentsSection state={state} />
         <ProviderSetupNotice state={state} />
-        <div
-          className="sidebar-tabs"
-          ref={tabs}
-          role="tablist"
-          aria-label="Session, worktree and task managers"
-          onKeyDown={(event) => {
-            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-            event.preventDefault()
-            const order = ['sessions', 'worktrees', 'tasks'] as const
-            const index = order.indexOf(tab)
-            const next =
-              event.key === 'Home'
-                ? 'sessions'
-                : event.key === 'End'
-                  ? 'tasks'
-                  : order[(index + (event.key === 'ArrowRight' ? 1 : 2)) % order.length]!
-            setTab(next)
-            tabs.current?.querySelector<HTMLButtonElement>(`[data-tab="${next}"]`)?.focus()
-          }}
-        >
-          <button
-            role="tab"
-            id="sessions-tab"
-            data-tab="sessions"
-            aria-controls="sessions-manager"
-            aria-selected={tab === 'sessions'}
-            tabIndex={tab === 'sessions' ? 0 : -1}
-            title="Sessions in this workspace's projects"
-            onClick={() => setTab('sessions')}
+        <div className="sidebar-topbar">
+          <div
+            className="sidebar-tabs"
+            ref={tabs}
+            role="tablist"
+            aria-label={t('sidebar.tabsAria')}
+            onKeyDown={(event) => {
+              if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+              event.preventDefault()
+              const order = ['sessions', 'worktrees', 'tasks'] as const
+              const index = order.indexOf(tab)
+              const next =
+                event.key === 'Home'
+                  ? 'sessions'
+                  : event.key === 'End'
+                    ? 'tasks'
+                    : order[(index + (event.key === 'ArrowRight' ? 1 : 2)) % order.length]!
+              setTab(next)
+              tabs.current?.querySelector<HTMLButtonElement>(`[data-tab="${next}"]`)?.focus()
+            }}
           >
-            Sessions
-          </button>
-          <button
-            role="tab"
-            id="worktrees-tab"
-            data-tab="worktrees"
-            aria-controls="worktrees-manager"
-            aria-selected={tab === 'worktrees'}
-            tabIndex={tab === 'worktrees' ? 0 : -1}
-            onClick={() => setTab('worktrees')}
-          >
-            Worktrees
-          </button>
-          <button
-            role="tab"
-            id="tasks-tab"
-            data-tab="tasks"
-            aria-controls="tasks-manager"
-            aria-selected={tab === 'tasks'}
-            tabIndex={tab === 'tasks' ? 0 : -1}
-            onClick={() => setTab('tasks')}
-          >
-            Tasks <small>{state.scheduledTasks?.tasks.length ?? 0}</small>
-          </button>
+            <button
+              role="tab"
+              id="sessions-tab"
+              data-tab="sessions"
+              aria-controls="sessions-manager"
+              aria-selected={tab === 'sessions'}
+              tabIndex={tab === 'sessions' ? 0 : -1}
+              title={t('sidebar.tab.sessionsTitle')}
+              onClick={() => setTab('sessions')}
+            >
+              {t('sidebar.tab.sessions')}
+            </button>
+            <button
+              role="tab"
+              id="worktrees-tab"
+              data-tab="worktrees"
+              aria-controls="worktrees-manager"
+              aria-selected={tab === 'worktrees'}
+              tabIndex={tab === 'worktrees' ? 0 : -1}
+              onClick={() => setTab('worktrees')}
+            >
+              {t('sidebar.tab.worktrees')}
+            </button>
+            <button
+              role="tab"
+              id="tasks-tab"
+              data-tab="tasks"
+              aria-controls="tasks-manager"
+              aria-selected={tab === 'tasks'}
+              tabIndex={tab === 'tasks' ? 0 : -1}
+              onClick={() => setTab('tasks')}
+            >
+              {t('sidebar.tab.tasks')} <small>{state.scheduledTasks?.tasks.length ?? 0}</small>
+            </button>
+          </div>
+          <div className="sidebar-topbar-actions">
+            <button
+              type="button"
+              className="sidebar-lang-btn"
+              aria-label={t('lang.label')}
+              title={`${t('lang.label')}: ${locale === 'zh-CN' ? t('lang.zhCN') : t('lang.en')}`}
+              onClick={() =>
+                void run('setLanguage', { value: locale === 'zh-CN' ? 'en' : 'zh-CN' })
+              }
+            >
+              {locale === 'zh-CN' ? '中' : 'EN'}
+            </button>
+            {tab === 'sessions' && state.sidebarChat !== undefined ? (
+              <IconButton
+                variant="ghost"
+                aria-label={t('sessions.newChatInEditor')}
+                title={t('sessions.newChatInEditor')}
+                onClick={() => void run('newEditor')}
+              >
+                <UiIcon icon={SquareArrowOutUpRightIcon} size="sm" />
+              </IconButton>
+            ) : null}
+            {tab === 'sessions' ? (
+              <IconButton
+                variant="primary"
+                aria-label={t('sessions.newThread')}
+                title={t('sessions.newChat')}
+                onClick={() => void run('newChatTab')}
+              >
+                <UiIcon icon={PlusIcon} size="md" />
+              </IconButton>
+            ) : null}
+          </div>
         </div>
         <div
           id="sessions-manager"
@@ -169,6 +209,10 @@ export function SidebarView({
           style={{ display: tab === 'tasks' ? 'flex' : 'none' }}
         >
           <MachineTaskList state={state} />
+        </div>
+        <div className="sidebar-footer-dock">
+          <AccountUsage state={state} request={usageRequest} />
+          <EnvironmentsSection state={state} />
         </div>
       </div>
       {draft && editing ? (

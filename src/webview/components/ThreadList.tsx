@@ -11,11 +11,8 @@ import {
   ArchiveIcon,
   CheckIcon,
   MessageSquareIcon,
-  PlusIcon,
-  SearchIcon,
   MessagesSquareIcon,
   PinIcon,
-  XIcon,
   MessageCircleQuestionIcon,
   CircleDashedIcon,
   HourglassIcon,
@@ -35,6 +32,8 @@ import { snoozeWakeLabel } from 't3-sdk/client-runtime/state/thread-settled'
 import type { HostStateSnapshot, ThreadSearchMatch, ThreadSummary } from '../../shared/bridge'
 import { searchThreads } from '../../shared/composerSuggestions'
 import { useActions } from '../actions'
+import { useT } from '../i18n'
+import { IconButton, SearchInput, UiIcon } from '../ui'
 import { useBridgeQuery } from '../useBridgeQuery'
 import { ThreadActionsMenu } from './ThreadActionsMenu'
 import { ScheduledTaskRows } from './ScheduledTaskList'
@@ -81,6 +80,7 @@ export function ThreadList({
   readonly onSelect?: (threadId: string) => void
   readonly compact?: boolean
 }) {
+  const t = useT()
   const [sort, setSort] = useSessionSort()
   const [sortOpen, setSortOpen] = useState(false)
   const [sortAnchor, setSortAnchor] = useState<HTMLButtonElement | null>(null)
@@ -104,8 +104,8 @@ export function ThreadList({
     ).values(),
   ]
   const tagLabel = tagFilter.size
-    ? `Filter by tag: ${[...tagFilter].toSorted().join(', ')}`
-    : 'Filter by tag'
+    ? t('sessions.filterByTagValue', { tags: [...tagFilter].toSorted().join(', ') })
+    : t('sessions.filterByTag')
   const [draggingPin, setDraggingPin] = useState<string | null>(null)
   const [pinBusy, setPinBusy] = useState(false)
   const [stopping, setStopping] = useState<string | null>(null)
@@ -465,82 +465,57 @@ export function ThreadList({
         </div>
       ) : null}
       <div className="sidebar-search-row">
-        <label className="thread-search thread-search-with-clear">
-          <SearchIcon size={14} />
-          <input
-            placeholder="Search conversations…"
-            aria-label="Search threads"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-          <button
-            className="icon-button thread-search-clear"
-            aria-label="Clear search"
-            disabled={!search}
-            style={{ visibility: search ? 'visible' : 'hidden' }}
-            onClick={() => setSearch('')}
-          >
-            <XIcon size={13} />
-          </button>
-        </label>
-        {compact ? null : (
-          <button
-            ref={setTagAnchor}
-            className="icon-button sidebar-search-add"
-            aria-label={tagLabel}
-            title={tagLabel}
-            aria-pressed={tagFilter.size > 0}
-            aria-haspopup="menu"
-            aria-expanded={tagOpen}
-            onClick={() => {
-              setTagOpen(!tagOpen)
-              setSortOpen(false)
-              setMenu(null)
-            }}
-          >
-            <TagIcon size={15} />
-          </button>
-        )}
-        {compact ? null : (
-          <button
-            ref={setSortAnchor}
-            className="icon-button sidebar-search-add"
-            aria-label="Sort sessions"
-            aria-haspopup="menu"
-            aria-expanded={sortOpen}
-            title={`Sort sessions: ${SESSION_SORTS.find((option) => option.value === sort)!.label} (date uses last activity)`}
-            onClick={() => {
-              setSortOpen(!sortOpen)
-              setTagOpen(false)
-              setMenu(null)
-            }}
-          >
-            <ArrowDownUpIcon size={15} />
-          </button>
-        )}
-        {/* Each tab renders its own +, so the name follows the visible list instead of a shared button mutating behind it. */}
-        {!compact && state.sidebarChat !== undefined ? (
-          <button
-            className="icon-button"
-            aria-label="New chat in editor"
-            title="New chat in editor"
-            onClick={() => void run('newEditor')}
-          >
-            <SquareArrowOutUpRightIcon size={14} />
-          </button>
-        ) : null}
-        {compact ? null : (
-          <button
-            className="icon-button sidebar-search-add"
-            aria-label="New thread"
-            title="New chat"
-            onClick={() => {
-              void run('newChatTab')
-            }}
-          >
-            <PlusIcon size={15} />
-          </button>
-        )}
+        <SearchInput
+          value={search}
+          onChange={setSearch}
+          placeholder={t('sessions.searchPlaceholder')}
+          ariaLabel={t('sessions.searchAria')}
+          clearLabel={t('sessions.clearSearch')}
+          endAdornment={
+            compact ? null : (
+              <>
+                <IconButton
+                  ref={setTagAnchor}
+                  size="sm"
+                  variant="ghost"
+                  active={tagFilter.size > 0 || tagOpen}
+                  badgeDot={tagFilter.size > 0}
+                  aria-label={tagLabel}
+                  title={tagLabel}
+                  aria-pressed={tagFilter.size > 0}
+                  aria-haspopup="menu"
+                  aria-expanded={tagOpen}
+                  onClick={() => {
+                    setTagOpen(!tagOpen)
+                    setSortOpen(false)
+                    setMenu(null)
+                  }}
+                >
+                  <UiIcon icon={TagIcon} size="sm" />
+                </IconButton>
+                <IconButton
+                  ref={setSortAnchor}
+                  size="sm"
+                  variant="ghost"
+                  active={sortOpen}
+                  aria-label={t('sessions.sortSessions')}
+                  aria-haspopup="menu"
+                  aria-expanded={sortOpen}
+                  title={t('sessions.sortSessionsTitle', {
+                    label: SESSION_SORTS.find((option) => option.value === sort)!.label,
+                  })}
+                  onClick={() => {
+                    setSortOpen(!sortOpen)
+                    setTagOpen(false)
+                    setMenu(null)
+                  }}
+                >
+                  <UiIcon icon={ArrowDownUpIcon} size="sm" />
+                </IconButton>
+              </>
+            )
+          }
+        />
       </div>
       {hits.pending ? (
         <p className="search-status" role="status">
@@ -600,7 +575,7 @@ export function ThreadList({
           >
             <summary>
               <CheckIcon size={13} />
-              <span>Settled</span>
+              <span>{t('sessions.group.settled')}</span>
               <span className="shelf-count">{settled.length}</span>
             </summary>
             <div>
@@ -619,7 +594,7 @@ export function ThreadList({
           >
             <summary>
               <ArchiveIcon size={13} />
-              <span>Archive</span>
+              <span>{t('sessions.group.archive')}</span>
               <span className="shelf-count">
                 {state.archiveLoading ? (
                   <LoaderCircleIcon

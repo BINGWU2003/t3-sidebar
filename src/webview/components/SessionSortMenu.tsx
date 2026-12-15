@@ -3,6 +3,14 @@ import { createPortal } from 'react-dom'
 import { CheckIcon } from 'lucide-react'
 import { SESSION_SORTS, type SessionSort } from '../../shared/sessionSort'
 import { clampMenuPosition } from '../../shared/assistantQuoteMenu'
+import { useLocale, useT } from '../i18n'
+
+const SORT_LABELS_ZH: Record<SessionSort, string> = {
+  'date-desc': '时间 · 最新优先',
+  'date-asc': '时间 · 最早优先',
+  'title-asc': '标题 · A → Z',
+  'title-desc': '标题 · Z → A',
+}
 
 export function SessionSortMenu({
   anchor,
@@ -16,6 +24,8 @@ export function SessionSortMenu({
   onClose: () => void
 }) {
   const popup = useRef<HTMLDivElement>(null)
+  const locale = useLocale()
+  const t = useT()
   const [position, setPosition] = useState({ x: 0, y: 0 })
   useLayoutEffect(() => {
     const node = popup.current!
@@ -51,7 +61,7 @@ export function SessionSortMenu({
       ref={popup}
       className="selection-context-menu session-sort-menu"
       role="menu"
-      aria-label="Sort sessions"
+      aria-label={t('sessions.sortSessions')}
       style={{ left: position.x, top: position.y }}
       onKeyDown={(event) => {
         if (event.key === 'Escape' || event.key === 'Tab') {
@@ -94,7 +104,7 @@ export function SessionSortMenu({
             size={13}
             style={{ visibility: value === option.value ? 'visible' : 'hidden' }}
           />
-          {option.label}
+          {locale === 'zh-CN' ? SORT_LABELS_ZH[option.value] : option.label}
         </button>
       ))}
     </div>,

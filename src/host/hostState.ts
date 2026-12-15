@@ -1,4 +1,5 @@
 import { isObject } from '../shared/bridge.js'
+import { resolveLocale, type Locale, type LocalePreference } from '../shared/i18n.js'
 import { subscriptionDemand } from './sessions/subscriptions.js'
 import { connectEnvironment } from './environments/connect.js'
 import { AsyncLocalStorage } from 'node:async_hooks'
@@ -383,6 +384,8 @@ export interface HostStateOptions {
   readonly workspaceRoots?: () => ReadonlyArray<string>
   readonly timeFormat?: () => TimeFormat
   readonly dateFormat?: () => DateFormat
+  readonly locale?: () => Locale
+  readonly saveLanguage?: (value: LocalePreference) => PromiseLike<void>
   readonly appearance?: () => AppearanceSettings
   readonly messageNavigation?: () => MessageNavigationPlacement
   readonly sendShortcut?: () => unknown
@@ -5998,6 +6001,12 @@ export class HostState {
     await this.options.saveUsagePanelAccounts?.(value)
     this.emit()
   }
+  private languageOverride: LocalePreference | undefined
+  async setLanguage(value: LocalePreference): Promise<void> {
+    this.languageOverride = value
+    await this.options.saveLanguage?.(value)
+    this.emit()
+  }
   async setSearchPreferences(patch: Partial<SearchPreferences>): Promise<void> {
     this.searchPreferences = resolveSearchPreferences({ ...this.searchPreferences, ...patch })
     this.emit()
@@ -7168,6 +7177,9 @@ export class HostState {
       ),
       dateFormat: resolveDateFormat(this.options.dateFormat?.()),
       timeFormat: resolveTimeFormat(this.options.timeFormat?.()),
+      locale: this.languageOverride
+        ? resolveLocale(this.languageOverride, this.options.locale?.())
+        : resolveLocale(this.options.locale?.()),
       appearance: resolveAppearance(this.options.appearance?.() ?? DEFAULT_APPEARANCE),
       ...(this.notice ? { notice: this.notice } : {}),
       ...((activeThreadId ? this.configForThread(activeThreadId) : this.draftConfig(view))

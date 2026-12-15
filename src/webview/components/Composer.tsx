@@ -24,6 +24,7 @@ import {
 } from 'lucide-react'
 import type { ComposerSuggestion, HostStateSnapshot } from '../../shared/bridge'
 import { useActions } from '../actions'
+import { useT } from '../i18n'
 import { PendingRequests } from './PendingRequests'
 import {
   applySideChatReferences,
@@ -288,6 +289,7 @@ export function Composer({
     }
   }, [])
   const run = useActions()
+  const t = useT()
   const thread = state.threads.find((item) => item.id === state.activeThreadId)
   const selection = thread?.modelSelection ?? state.draft.modelSelection
   const provider = state.providers.find((item) => item.instanceId === selection?.instanceId)
@@ -1546,7 +1548,7 @@ export function Composer({
             ref={textarea}
             data-opening={opening || undefined}
             value={text}
-            placeholder={running ? 'Send a follow-up…' : 'Ask anything, or describe a task…'}
+            placeholder={running ? t('composer.placeholderFollowUp') : t('composer.placeholder')}
             aria-label="Message"
             title={shortcutHint}
             aria-description={`${openModifier}+click a file reference to open its source, an image reference to preview it or a quote reference to edit its comment; Alt+Enter opens the reference at the cursor. A plain click only moves the caret, so a reference can be edited by hand.`}
@@ -1861,7 +1863,7 @@ export function Composer({
               ) : null}
               <button
                 className="send-button"
-                aria-label="Send message"
+                aria-label={t('composer.send')}
                 title={policyBlock ?? shortcutHint}
                 disabled={
                   disabled ||

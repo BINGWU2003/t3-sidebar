@@ -959,7 +959,7 @@ try {
         await narrowChat
           .locator('.composer-box')
           .evaluate((node) => getComputedStyle(node).borderRadius),
-        '3px',
+        '10px',
       )
       assert.equal(
         await narrowChat.locator('.model-trigger svg').count(),

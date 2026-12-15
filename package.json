@@ -3,7 +3,7 @@
   "displayName": "T3 Sidebar",
   "version": "0.3.17",
   "private": true,
-  "description": "Chat with T3 Code agents in the VS Code sidebar or editor. Browse workspace sessions, review changes and manage approvals.",
+  "description": "%extension.description%",
   "categories": [
     "Other"
   ],
@@ -132,89 +132,89 @@
     "commands": [
       {
         "command": "t3-sidebar.openInTab",
-        "title": "Open New Chat in Editor Tab",
+        "title": "%command.openInTab%",
         "category": "T3 Sidebar",
         "icon": "$(add)"
       },
       {
         "command": "t3-sidebar.newThread",
-        "title": "New Thread",
+        "title": "%command.newThread%",
         "category": "T3 Sidebar",
         "icon": "$(add)"
       },
       {
         "command": "t3-sidebar.showUsage",
-        "title": "Account & Usage",
+        "title": "%command.showUsage%",
         "category": "T3 Sidebar",
         "icon": "$(graph)"
       },
       {
         "command": "t3-sidebar.showThreads",
-        "title": "Sessions",
+        "title": "%command.showThreads%",
         "category": "T3 Sidebar",
         "icon": "$(history)"
       },
       {
         "command": "t3-sidebar.threadActions",
-        "title": "Thread Actions",
+        "title": "%command.threadActions%",
         "category": "T3 Sidebar"
       },
       {
         "command": "t3-sidebar.pair",
-        "title": "Pair with T3 Server",
+        "title": "%command.pair%",
         "category": "T3 Sidebar",
         "icon": "$(plug)"
       },
       {
         "command": "t3-sidebar.fontSettings",
-        "title": "Font Settings",
+        "title": "%command.fontSettings%",
         "category": "T3 Sidebar",
         "icon": "$(text-size)"
       },
       {
         "command": "t3-sidebar.insertReference",
-        "title": "Add Selection to T3 Sidebar",
+        "title": "%command.insertReference%",
         "category": "T3 Sidebar"
       },
       {
         "command": "t3-sidebar.reconnect",
-        "title": "Reconnect to T3 Server",
+        "title": "%command.reconnect%",
         "category": "T3 Sidebar",
         "icon": "$(refresh)"
       },
       {
         "command": "t3-sidebar.addEnvironment",
-        "title": "Add Environment from Pairing Link",
+        "title": "%command.addEnvironment%",
         "category": "T3 Sidebar",
         "icon": "$(remote)"
       },
       {
         "command": "t3-sidebar.manageEnvironments",
-        "title": "Manage Environments",
+        "title": "%command.manageEnvironments%",
         "category": "T3 Sidebar",
         "icon": "$(server-environment)"
       },
       {
         "command": "t3-sidebar.openWebUi",
-        "title": "Open Web UI",
+        "title": "%command.openWebUi%",
         "category": "T3 Sidebar",
         "icon": "$(globe)"
       },
       {
         "command": "t3-sidebar.settings",
-        "title": "Settings",
+        "title": "%command.settings%",
         "category": "T3 Sidebar",
         "icon": "$(gear)"
       },
       {
         "command": "t3-sidebar.refreshUsage",
-        "title": "Refresh Usage Meters",
+        "title": "%command.refreshUsage%",
         "category": "T3 Sidebar",
         "icon": "$(refresh)"
       },
       {
         "command": "t3-sidebar.configureUsage",
-        "title": "Configure Status Meters",
+        "title": "%command.configureUsage%",
         "category": "T3 Sidebar",
         "icon": "$(graph)"
       }
@@ -278,16 +278,33 @@
     },
     "configuration": [
       {
-        "title": "Appearance",
+        "title": "%config.appearance.title%",
         "order": 1,
         "properties": {
+          "t3-sidebar.language": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "en",
+              "zh-CN"
+            ],
+            "enumItemLabels": [
+              "%config.language.auto%",
+              "%config.language.en%",
+              "%config.language.zhCN%"
+            ],
+            "default": "auto",
+            "scope": "window",
+            "description": "%config.language.description%",
+            "order": 0
+          },
           "t3-sidebar.fontSizeInterface": {
             "type": "integer",
             "default": 16,
             "minimum": 12,
             "maximum": 20,
             "scope": "window",
-            "markdownDescription": "Base font size in pixels for T3 chat text, navigation and labels. Matches T3 Code's interface scaling. Changes apply immediately to the sidebar and all T3 editor tabs.",
+            "markdownDescription": "%config.fontSizeInterface.description%",
             "order": 1
           },
           "t3-sidebar.fontSizePrompt": {
@@ -296,7 +313,7 @@
             "minimum": 12,
             "maximum": 20,
             "scope": "window",
-            "description": "Font size in pixels for message and queued-message editors, independent of interface and code sizes. Changes apply immediately.",
+            "description": "%config.fontSizePrompt.description%",
             "order": 2
           },
           "t3-sidebar.fontSizeCode": {
@@ -305,7 +322,7 @@
             "minimum": 10,
             "maximum": 18,
             "scope": "window",
-            "description": "Font size in pixels for code blocks, diffs and tool output, independent of interface and prompt sizes. Changes apply immediately.",
+            "description": "%config.fontSizeCode.description%",
             "order": 3
           },
           "t3-sidebar.timeFormat": {
@@ -321,7 +338,7 @@
               "4:03:22 PM",
               "16:03:22"
             ],
-            "markdownDescription": "Time display everywhere T3 Sidebar shows a time: messages, tooltips, previews and search results. Examples show the same local time."
+            "markdownDescription": "%config.timeFormat.description%"
           },
           "t3-sidebar.dateFormat": {
             "type": "string",
@@ -353,13 +370,13 @@
             ],
             "default": "yyyy-MM-dd",
             "scope": "window",
-            "markdownDescription": "Date display everywhere T3 Sidebar shows a date: messages, tooltips, previews and search results. Examples use April 5, 2017.",
+            "markdownDescription": "%config.dateFormat.description%",
             "order": 4
           }
         }
       },
       {
-        "title": "Reading",
+        "title": "%config.reading.title%",
         "order": 2,
         "properties": {
           "t3-sidebar.messageNavigation": {
@@ -370,19 +387,19 @@
               "off"
             ],
             "enumDescriptions": [
-              "Show the message rail on the left.",
-              "Show the message rail on the right.",
-              "Hide the message rail."
+              "%config.messageNavigation.left%",
+              "%config.messageNavigation.right%",
+              "%config.messageNavigation.off%"
             ],
             "default": "left",
             "scope": "window",
-            "description": "Placement of the message navigation rail in editor chats. Hover or scroll over it to preview prompts, then click to jump. Changes apply immediately.",
+            "description": "%config.messageNavigation.description%",
             "order": 1
           }
         }
       },
       {
-        "title": "Composer",
+        "title": "%config.composer.title%",
         "order": 3,
         "properties": {
           "t3-sidebar.sendShortcut": {
@@ -393,24 +410,24 @@
               "mod-enter"
             ],
             "enumItemLabels": [
-              "Enter",
-              "Ctrl/Cmd + Enter for multiline prompts",
-              "Ctrl/Cmd + Enter always"
+              "%config.sendShortcut.enterLabel%",
+              "%config.sendShortcut.modEnterMultilineLabel%",
+              "%config.sendShortcut.modEnterLabel%"
             ],
             "enumDescriptions": [
-              "Enter sends; Shift+Enter inserts a new line.",
-              "Enter sends a one-line message. Once the message has several lines, Enter inserts a new line and Ctrl+Enter (Cmd+Enter on macOS) sends.",
-              "Enter inserts a new line; Ctrl+Enter (Cmd+Enter on macOS) sends."
+              "%config.sendShortcut.enterDesc%",
+              "%config.sendShortcut.modEnterMultilineDesc%",
+              "%config.sendShortcut.modEnterDesc%"
             ],
             "default": "enter",
             "scope": "window",
-            "markdownDescription": "Choose when Enter sends a message or inserts a new line, in every chat composer and question answer. While an agent is working, the send key queues and adding Shift to the Ctrl/Cmd shortcut steers when the send key already needs Ctrl/Cmd. Changes apply immediately.",
+            "markdownDescription": "%config.sendShortcut.description%",
             "order": 1
           }
         }
       },
       {
-        "title": "Usage",
+        "title": "%config.usage.title%",
         "order": 4,
         "properties": {
           "t3-sidebar.usage.followActiveConversation": {
@@ -504,7 +521,7 @@
         }
       },
       {
-        "title": "Refresh",
+        "title": "%config.refresh.title%",
         "order": 5,
         "properties": {
           "t3-sidebar.refresh.defaultIntervalMinutes": {
@@ -540,7 +557,7 @@
         }
       },
       {
-        "title": "Scheduled tasks",
+        "title": "%config.scheduledTasks.title%",
         "order": 6,
         "properties": {
           "t3-sidebar.scheduledTasks.defaultSpeed": {
@@ -561,14 +578,14 @@
         }
       },
       {
-        "title": "Connection",
+        "title": "%config.connection.title%",
         "order": 7,
         "properties": {
           "t3-sidebar.t3Home": {
             "type": "string",
             "default": "",
             "scope": "machine",
-            "description": "T3 home directory (the server's data dir, default ~/.t3 or $T3CODE_HOME). Empty = auto. Change only to point at an isolated/dev server. Machine-scoped: a workspace cannot set it, because it decides which server receives this machine's credential.",
+            "description": "%config.t3Home.description%",
             "order": 1
           }
         }
@@ -607,7 +624,7 @@
     "customEditors": [
       {
         "viewType": "t3-sidebar.session",
-        "displayName": "T3 Session or Task",
+        "displayName": "%customEditor.displayName%",
         "selector": [
           {
             "filenamePattern": "*.t3-sidebar-session"

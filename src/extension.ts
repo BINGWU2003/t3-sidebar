@@ -1,5 +1,6 @@
 import { T3WebviewProvider } from './host/editorProvider.js'
 import { resolveDateFormat, resolveTimeFormat, timeFormatOptions } from './shared/timeFormat.js'
+import { resolveLocale, t } from './shared/i18n.js'
 /**
  * Activation: build the host state machine, register the sidebar webview view
  * and the pop-out editor tab command, and bridge everything together. All T3
@@ -106,6 +107,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         resolveDateFormat(vscode.workspace.getConfiguration('t3-sidebar').get('dateFormat')),
       timeFormat: () =>
         resolveTimeFormat(vscode.workspace.getConfiguration('t3-sidebar').get('timeFormat')),
+      locale: () =>
+        resolveLocale(
+          vscode.workspace.getConfiguration('t3-sidebar').get('language'),
+          vscode.env.language,
+        ),
+      saveLanguage: (value) => {
+        const currentConfig = vscode.workspace.getConfiguration('t3-sidebar')
+        return currentConfig.update(
+          'language',
+          value,
+          currentConfig.inspect('language')?.workspaceValue !== undefined
+            ? vscode.ConfigurationTarget.Workspace
+            : vscode.ConfigurationTarget.Global,
+        )
+      },
       appearance: readAppearance,
       messageNavigation: () =>
         resolveMessageNavigation(
@@ -184,14 +200,23 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     provider.updateTitles()
     meters.update()
     for (const thread of notifications.update(state)) {
+      const currentLocale = state.locale ?? 'en'
+      const openSessionLabel = t(currentLocale, 'app.notificationOpenSession')
+      const title = thread.title || t(currentLocale, 'app.untitledSession')
       void vscode.window
         .showInformationMessage(
-          `T3 Sidebar: "${thread.title || 'Untitled session'}" needs ${thread.pendingRuntimeRequest?.kind === 'user_input' ? 'your input' : 'your approval'}.`,
-          'Open session',
+          t(
+            currentLocale,
+            thread.pendingRuntimeRequest?.kind === 'user_input'
+              ? 'app.notificationNeedsInput'
+              : 'app.notificationNeedsApproval',
+            { title },
+          ),
+          openSessionLabel,
         )
         .then(async (choice) => {
           if (
-            choice !== 'Open session' ||
+            choice !== openSessionLabel ||
             !hostState?.snapshot().threads.some((item) => item.id === thread.id)
           )
             return
@@ -392,6 +417,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }),
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (
+        event.affectsConfiguration('t3-sidebar.language') ||
         event.affectsConfiguration('t3-sidebar.dateFormat') ||
         event.affectsConfiguration('t3-sidebar.timeFormat') ||
         event.affectsConfiguration('t3-sidebar.messageNavigation') ||

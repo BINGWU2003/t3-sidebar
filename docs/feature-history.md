@@ -10,7 +10,8 @@ The published v0.1.16 includes selected-text image descriptions, local model man
 
 | Feature name | Description | Introduced in | Last changed in |
 | --- | --- | --- | --- |
-| [Sessions sidebar](#sessions-sidebar) | Workspace sessions with in-place chat, back navigation and an editor shortcut. | v0.0.7 | Unreleased |
+| [Sessions sidebar](#sessions-sidebar) | Workspace sessions with in-place chat, back navigation, unified icon/button primitives and bottom-docked status panels. | v0.0.7 | Unreleased |
+| [Localization (en / zh-CN)](#localization-en--zh-cn) | English and Simplified Chinese UI and VS Code manifest localization (`t3-sidebar.language` + quick toggle). | Unreleased | Unreleased |
 | [Scheduled task management](#scheduled-task-management) | Machine-grouped project/session task lists, once and webhook schedules, and independent editor tabs. | v0.1.16 | v0.3.16 |
 | [Workspace scope](#workspace-scope) | Project-wide sessions and tasks across main and linked checkout windows. | v0.0.2 | v0.3.0 |
 | [Independent chat views](#independent-chat-views) | Shared conversations with one editable draft per window and explicit takeover. | v0.0.2 | Unreleased |
@@ -106,6 +107,14 @@ The published v0.1.16 includes selected-text image descriptions, local model man
 
 - Start on Sessions, restore the last chat per workspace and server, and return to the same filtered list. The separate secondary chat view is retired. Move the whole view with VS Code layout controls.
 - Keep a new, untouched conversation while another editor still displays it, including a read-only mirror. Clean it up when the last view closes.
+- Unified Lucide icons (`1.55` stroke width, `UiIcon` / `IconButton` / `SearchInput` primitives), moved primary New Chat and Open-in-Editor actions into a single segmented top bar, embedded borderless tag/sort actions inside the search field, docked Account & Usage and Machines at the sidebar footer, and refreshed chat headers, approval cards and composer surfaces while preserving native textarea undo.
+
+### Localization (en / zh-CN)
+
+#### Unreleased — T3 Sidebar
+
+- Added English (`en`) and Simplified Chinese (`zh-CN`) localization via shared `src/shared/i18n.ts`, `LocaleContext`, and VS Code native `package.nls.json` / `package.nls.zh-cn.json`.
+- Added `t3-sidebar.language` (`auto` | `en` | `zh-CN`, defaulting to VS Code's display language) and a quick `EN` / `中` toggle in the sidebar top bar that updates all open surfaces immediately without resetting drafts or undo history.
 
 #### Unreleased — secondary sidebar chat
 

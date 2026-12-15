@@ -25,6 +25,7 @@ import {
 import { meterResetLabel } from '../../shared/usageMeter'
 import { ProviderIcon } from './ProviderIcon'
 import { useActions } from '../actions'
+import { useT } from '../i18n'
 
 export function AccountUsage({
   state,
@@ -35,6 +36,7 @@ export function AccountUsage({
 }) {
   const timeOptions = useTimeFormat()
   const { dateTime } = useDateTimeFormat()
+  const t = useT()
   const details = useRef<HTMLDetailsElement>(null)
   const groups = useMemo(() => usageGroups(state), [state])
   const [key, setKey] = useState<string | undefined>(() =>
@@ -105,12 +107,12 @@ export function AccountUsage({
         <span>{label}</span>
         {window ? (
           <span className="account-limit-value">
-            <span>{remainingPercent(window)}% left</span>
+            <span>{t('usage.left', { percent: remainingPercent(window) })}</span>
             {reset ? <small title={resetTitle || undefined}>{reset}</small> : null}
           </span>
         ) : (
-          <span className="account-limit-missing" title="This account does not report usage">
-            unavailable
+          <span className="account-limit-missing" title={t('usage.unavailableTitle')}>
+            {t('usage.unavailable')}
           </span>
         )}
       </>
@@ -242,7 +244,7 @@ export function AccountUsage({
     <details className="account-usage" ref={details}>
       <summary>
         <ChevronDownIcon size={12} />
-        <strong>ACCOUNT & USAGE</strong>
+        <strong>{t('usage.title')}</strong>
       </summary>
       <div className="account-usage-body">
         {group ? (
@@ -269,8 +271,8 @@ export function AccountUsage({
                   chooseDisplay(event.target.value === 'perAccount' ? 'perAccount' : 'pooled')
                 }
               >
-                <option value="pooled">Pooled</option>
-                <option value="perAccount">Per account</option>
+                <option value="pooled">{t('usage.pooled')}</option>
+                <option value="perAccount">{t('usage.perAccount')}</option>
               </select>
             ) : null}
           </div>
@@ -284,8 +286,8 @@ export function AccountUsage({
           {group?.plan ? null : status}
           <button
             className="icon-button"
-            aria-label="Refresh usage"
-            title="Refresh usage"
+            aria-label={t('usage.refresh')}
+            title={t('usage.refresh')}
             disabled={refreshing}
             onClick={() => {
               setRefreshing(true)
@@ -296,8 +298,8 @@ export function AccountUsage({
           </button>
           <button
             className="icon-button"
-            aria-label="Status meters"
-            title="Status meters"
+            aria-label={t('usage.configure')}
+            title={t('usage.configure')}
             onClick={() => {
               void run('configureUsage')
             }}

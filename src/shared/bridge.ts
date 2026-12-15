@@ -1,4 +1,5 @@
 import type { DateFormat, TimeFormat } from './timeFormat.js'
+import type { Locale } from './i18n.js'
 /** UI intents only. T3 credentials, RPCs, projections and subscriptions stay in the host. */
 import type {
   ThreadGuestShare,
@@ -126,6 +127,7 @@ export const Methods = {
   childRequestDetail: 'childRequestDetail',
   configureUsage: 'configureUsage',
   setUsagePanelAccounts: 'setUsagePanelAccounts',
+  setLanguage: 'setLanguage',
   showUsage: 'showUsage',
   environmentAction: 'environmentAction',
   watchSessions: 'watchSessions',
@@ -471,6 +473,7 @@ export interface HostStateSnapshot {
   readonly workspaceRoots: ReadonlyArray<string>
   readonly timeFormat?: TimeFormat
   readonly dateFormat?: DateFormat
+  readonly locale?: Locale
   readonly appearance: AppearanceSettings
   readonly messageNavigation?: MessageNavigationPlacement
   /** When Enter sends a message (`t3-sidebar.sendShortcut`). */

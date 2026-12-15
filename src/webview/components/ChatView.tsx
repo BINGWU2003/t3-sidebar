@@ -20,6 +20,8 @@ import {
 } from 'lucide-react'
 import type { HostStateSnapshot } from '../../shared/bridge'
 import { useActions } from '../actions'
+import { useT } from '../i18n'
+import { IconButton, UiIcon } from '../ui'
 import { Composer } from './Composer'
 import { TranscriptView } from './TranscriptView'
 import { TurnAnnouncer } from './TurnAnnouncer'
@@ -54,13 +56,14 @@ function quoteContextId(contexts: ReadonlyArray<ComposerContext>): string {
   return `quote_${crypto.randomUUID().replaceAll('-', '')}`
 }
 export function ChatView({ state }: { readonly state: HostStateSnapshot }) {
+  const t = useT()
   const sidebar = state.sidebarChat === true
   const readOnly = state.access?.readOnly === true
   const [taking, setTaking] = useState(false)
   const newChatLabel =
     sidebar || document.body.dataset.secondaryChat === 'true'
-      ? 'New chat'
-      : 'Open New Chat in Editor Tab'
+      ? t('chat.newChat')
+      : t('chat.openNewChatInEditor')
   const [searchPreferences, setSearchPreferences] = useSearchPreferences(state)
   const [findOpen, setFindOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -199,36 +202,33 @@ export function ChatView({ state }: { readonly state: HostStateSnapshot }) {
       <WorktreeHeader state={state} />
       {thread ? <ConversationPullRequest key={thread.id} thread={thread} /> : null}
       {thread ? (
-        <button
-          className="icon-button"
-          aria-label="Scheduled tasks"
-          title={`Scheduled tasks (${state.scheduledTasks?.tasks.filter((task) => task.projectId === thread.projectId && task.originThreadId === thread.id).length ?? 0}) — tasks created by this session`}
+        <IconButton
+          aria-label={t('chat.scheduledTasks')}
+          title={`${t('chat.scheduledTasks')} (${state.scheduledTasks?.tasks.filter((task) => task.projectId === thread.projectId && task.originThreadId === thread.id).length ?? 0})`}
           aria-expanded={scheduledOpen}
           onClick={() => setScheduledOpen(!scheduledOpen)}
         >
-          <CalendarClockIcon size={15} />
-        </button>
+          <UiIcon icon={CalendarClockIcon} size="md" />
+        </IconButton>
       ) : null}
       {thread ? (
-        <button
-          className="icon-button"
-          aria-label="Find in session"
-          title="Find in this session (Ctrl/Cmd+F)"
+        <IconButton
+          aria-label={t('chat.findInSession')}
+          title={t('chat.findInSessionTitle')}
           onClick={() => {
             setHistoryOpen(false)
             if (findOpen) closeFind()
             else setFindOpen(true)
           }}
         >
-          <SearchIcon size={15} />
-        </button>
+          <UiIcon icon={SearchIcon} size="md" />
+        </IconButton>
       ) : null}
       {sidebar ? null : (
-        <button
+        <IconButton
           ref={setHistoryAnchor}
-          className="icon-button"
-          aria-label="History"
-          title="History — switch conversation in this tab"
+          aria-label={t('chat.history')}
+          title={t('chat.historyTitle')}
           aria-expanded={historyOpen}
           aria-controls={historyOpen ? 'session-history' : undefined}
           onClick={() => {
@@ -236,11 +236,10 @@ export function ChatView({ state }: { readonly state: HostStateSnapshot }) {
             setThreadMenu(null)
           }}
         >
-          <HistoryIcon size={15} />
-        </button>
+          <UiIcon icon={HistoryIcon} size="md" />
+        </IconButton>
       )}
-      <button
-        className="icon-button"
+      <IconButton
         aria-label={newChatLabel}
         title={newChatLabel}
         disabled={creating}
@@ -250,29 +249,27 @@ export function ChatView({ state }: { readonly state: HostStateSnapshot }) {
           void run('newChatTab').finally(() => setCreating(false))
         }}
       >
-        <PlusIcon size={15} />
-      </button>
-      <button
-        className="icon-button"
+        <UiIcon icon={PlusIcon} size="md" />
+      </IconButton>
+      <IconButton
         aria-label="Open Web UI"
-        title="Open current conversation in your default browser"
+        title={t('chat.openInBrowser')}
         onClick={() => {
           void run('openWebUi')
         }}
       >
-        <GlobeIcon size={15} />
-      </button>
+        <UiIcon icon={GlobeIcon} size="md" />
+      </IconButton>
       {thread ? (
-        <button
-          className="icon-button"
-          aria-label="Thread actions"
+        <IconButton
+          aria-label={t('chat.threadActions')}
           onClick={(event) => {
             const box = event.currentTarget.getBoundingClientRect()
             setThreadMenu(threadMenu ? null : { x: box.right, y: box.bottom + 5, alignRight: true })
           }}
         >
-          <ChevronDownIcon size={14} />
-        </button>
+          <UiIcon icon={ChevronDownIcon} size="sm" />
+        </IconButton>
       ) : null}
     </>
   )
@@ -308,24 +305,23 @@ export function ChatView({ state }: { readonly state: HostStateSnapshot }) {
       >
         <header className="chat-header">
           {sidebar ? (
-            <button
-              className="icon-button"
-              aria-label="Back to Sessions"
-              title="Back to Sessions"
+            <IconButton
+              aria-label={t('chat.backToSessions')}
+              title={t('chat.backToSessions')}
               onClick={() => void run('showSessions')}
             >
-              <ArrowLeftIcon size={16} />
-            </button>
+              <UiIcon icon={ArrowLeftIcon} size="md" />
+            </IconButton>
           ) : null}
           <div className="chat-heading">
             <span className="project-label">
               {project?.title ??
                 state.draft.workspaceRoot?.split(/[\\/]/).findLast(Boolean) ??
-                'No project'}
+                t('sessions.group.noProject')}
             </span>
             <span className="breadcrumb-divider">/</span>
             <strong
-              title={thread?.title || 'New conversation'}
+              title={thread?.title || t('chat.newConversation')}
               onDoubleClick={
                 thread
                   ? (event) => {
@@ -336,7 +332,7 @@ export function ChatView({ state }: { readonly state: HostStateSnapshot }) {
                   : undefined
               }
             >
-              {thread?.title || 'New conversation'}
+              {thread?.title || t('chat.newConversation')}
             </strong>
             {thread?.titleRegenerating ? (
               <span
@@ -349,14 +345,14 @@ export function ChatView({ state }: { readonly state: HostStateSnapshot }) {
             ) : null}
           </div>
           {sidebar && thread ? (
-            <button
-              className="icon-button open-editor"
-              title="Open in editor"
-              aria-label="Open in editor"
+            <IconButton
+              className="open-editor"
+              title={t('chat.openInEditor')}
+              aria-label={t('chat.openInEditor')}
               onClick={() => void run('openEditor', { threadId: thread.id })}
             >
-              <SquareArrowOutUpRightIcon size={15} />
-            </button>
+              <UiIcon icon={SquareArrowOutUpRightIcon} size="sm" />
+            </IconButton>
           ) : null}
           {sidebar ? (
             <>
@@ -371,11 +367,11 @@ export function ChatView({ state }: { readonly state: HostStateSnapshot }) {
                 }}
               >
                 <summary
-                  className="icon-button"
-                  aria-label="More conversation actions"
-                  title="More conversation actions"
+                  className="icon-button ui-icon-btn ui-icon-btn--ghost ui-icon-btn--md"
+                  aria-label={t('chat.moreActions')}
+                  title={t('chat.moreActions')}
                 >
-                  <MoreHorizontalIcon size={16} />
+                  <UiIcon icon={MoreHorizontalIcon} size="md" />
                 </summary>
                 <div
                   className="chat-action-items"
@@ -508,7 +504,7 @@ export function ChatView({ state }: { readonly state: HostStateSnapshot }) {
                     )
                   }}
                 >
-                  {taking ? 'Switching…' : 'Continue here'}
+                  {taking ? t('chat.takingControl') : t('chat.continueHere')}
                 </button>
               </div>
             ) : (

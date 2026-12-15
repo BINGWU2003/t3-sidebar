@@ -28,6 +28,7 @@ import {
   type EnvironmentIconAction,
 } from '../../shared/environmentActions'
 import { useActions } from '../actions'
+import { useT } from '../i18n'
 
 const MACHINES_HELP =
   "Conversations: the machine's conversations appear in VS Code and new chats can run there. Agents: agents on this computer can launch and drive threads there."
@@ -86,6 +87,7 @@ const statusTextOf = (row: EnvironmentRow): ReactNode =>
 
 export function EnvironmentsSection({ state }: { readonly state: HostStateSnapshot }) {
   const run = useActions()
+  const t = useT()
   const [open, setOpen] = useState(false)
   const [adding, setAdding] = useState<MachineRow | true | null>(null)
   const [height, setHeight] = useEnvironmentsHeight()
@@ -97,7 +99,7 @@ export function EnvironmentsSection({ state }: { readonly state: HostStateSnapsh
   const [maxHeight, setMaxHeight] = useState(600)
   const hasEnvironments = !!state.environments
   useLayoutEffect(() => {
-    const front = section.current?.parentElement
+    const front = section.current?.closest<HTMLElement>('.sidebar-front')
     if (!front) return undefined
     const summary = section.current?.querySelector('summary')
     const update = () => setMaxHeight(front.clientHeight - (summary?.offsetHeight ?? 20) - 140)
@@ -221,7 +223,7 @@ export function EnvironmentsSection({ state }: { readonly state: HostStateSnapsh
       >
         <summary aria-description={MACHINES_HELP}>
           <ChevronDownIcon size={12} />
-          <strong>MACHINES</strong>
+          <strong>{t('env.title')}</strong>
           <span className="env-info" aria-hidden="true" title={MACHINES_HELP}>
             <InfoIcon size={11} />
           </span>
@@ -353,7 +355,7 @@ export function EnvironmentsSection({ state }: { readonly state: HostStateSnapsh
           ) : (
             <button className="text-button env-add" onClick={() => setAdding(true)}>
               <PlusIcon size={13} />
-              Add machine…
+              {t('env.addMachine')}…
             </button>
           )}
         </div>
@@ -363,7 +365,7 @@ export function EnvironmentsSection({ state }: { readonly state: HostStateSnapsh
           className="section-resize"
           role="separator"
           tabIndex={0}
-          aria-label="Resize machines list"
+          aria-label={t('env.resizeList')}
           aria-orientation="horizontal"
           aria-valuemin={60}
           aria-valuemax={Math.max(60, maxHeight)}
