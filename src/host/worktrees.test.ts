@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { promisify } from 'node:util'
@@ -15,7 +15,7 @@ import { acquireWorktreeLease } from './worktreeEnvironment'
 const exec = promisify(execFile)
 const DAY = 24 * 60 * 60 * 1000
 async function fixture(t: { after: (action: () => Promise<void>) => void }) {
-  const home = await mkdtemp(join(tmpdir(), 't3-coordinator-test-'))
+  const home = await realpath(await mkdtemp(join(tmpdir(), 't3-coordinator-test-')))
   const root = join(home, 'main'),
     storage = join(home, 'storage')
   const env = {

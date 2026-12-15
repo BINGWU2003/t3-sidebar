@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -26,7 +26,7 @@ test('currentBranch resolves the checkpoint checkout branch, including a separat
   assert.equal(await currentBranch(f.source), 'source')
 })
 async function fixture() {
-  const home = await mkdtemp(join(tmpdir(), 't3-git-test-'))
+  const home = await realpath(await mkdtemp(join(tmpdir(), 't3-git-test-')))
   const root = join(home, 'main')
   const source = join(home, 'source')
   const destination = join(home, 'destination')

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -16,7 +16,7 @@ import { scheduledTaskFixture } from './testing/scheduledTaskFixture'
 
 const exec = promisify(execFile)
 async function fixture(t: { after(action: () => Promise<void>): void }) {
-  const home = await mkdtemp(join(tmpdir(), 't3-worktree-host-'))
+  const home = await realpath(await mkdtemp(join(tmpdir(), 't3-worktree-host-')))
   const root = join(home, 'main'),
     other = join(home, 'external')
   const env = {

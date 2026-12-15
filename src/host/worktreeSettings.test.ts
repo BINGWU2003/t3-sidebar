@@ -1,5 +1,14 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
+import {
+  mkdtemp,
+  mkdir,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { test } from 'node:test'
@@ -17,7 +26,7 @@ const action = {
   runOnWorktreeCreate: false,
 }
 async function fixture() {
-  const home = await mkdtemp(join(tmpdir(), 't3-settings-test-'))
+  const home = await realpath(await mkdtemp(join(tmpdir(), 't3-settings-test-')))
   const root = join(home, 'project')
   await mkdir(root)
   const storage = join(home, 'storage')

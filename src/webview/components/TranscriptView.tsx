@@ -1474,6 +1474,49 @@ export function TranscriptView({
       })
       .catch(() => setNavigationNotice('Could not jump to the latest message. Try again.'))
   }
+  // When a scrollable transcript is replaced with disjoint rows while pinned to the bottom,
+  // LegendList's MVCP can shift scrollTop before maintainScrollAtEnd runs and abort following.
+  const previousTranscriptEnd = useRef<{
+    threadId: string | undefined
+    lastKey: string | null
+    atEnd: boolean
+  }>({
+    threadId: id,
+    lastKey: rows[rows.length - 1]?.key ?? null,
+    atEnd: true,
+  })
+  useEffect(() => {
+    const previous = previousTranscriptEnd.current
+    const nextLastKey = rows[rows.length - 1]?.key ?? null
+    const replaced =
+      previous.threadId === id &&
+      previous.lastKey !== null &&
+      nextLastKey !== null &&
+      previous.lastKey !== nextLastKey &&
+      !rows.some((row) => row.key === previous.lastKey)
+    const shouldFollow =
+      replaced &&
+      previous.atEnd &&
+      followEnd &&
+      !searchTarget &&
+      (!citationTarget || citationTarget.threadId !== id)
+    previousTranscriptEnd.current = {
+      threadId: id,
+      lastKey: nextLastKey,
+      atEnd: shouldFollow ? true : atEnd,
+    }
+    if (!shouldFollow) return
+    const current = list.current,
+      seq = navigation.current
+    void current
+      ?.scrollToEnd({ animated: false })
+      .then(() => {
+        if (current !== list.current || seq !== navigation.current) return
+        const node: unknown = current.getScrollableNode()
+        if (node instanceof HTMLElement) node.scrollTop = node.scrollHeight
+      })
+      .catch(() => {})
+  }, [id, rows, atEnd, followEnd, searchTarget, citationTarget])
   // Earlier pages load on their own once the reader reaches the top; the header button remains for retries.
   // Only the reader's own input arms this, so opening a conversation (scrolled to the top until it lands at the end) loads nothing.
   const reading = useRef(false),
