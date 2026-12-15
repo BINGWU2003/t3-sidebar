@@ -1,7 +1,7 @@
 {
   "name": "t3-sidebar",
   "displayName": "T3 Sidebar",
-  "version": "0.3.17",
+  "version": "0.4.0",
   "private": true,
   "description": "%extension.description%",
   "categories": [
@@ -636,7 +636,7 @@
   },
   "activationEvents": [],
   "icon": "resources/t3-extension.png",
-  "preview": true,
+  "preview": false,
   "engines": {
     "vscode": "^1.100.0"
   },
