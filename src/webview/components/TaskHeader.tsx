@@ -259,8 +259,8 @@ export function TaskHeader({
           {thread ? (
             <div className="flex flex-wrap items-center gap-1.5 empty:hidden">
               <WorktreeHeader state={state} />
-              <ConversationPullRequest key={thread.id} thread={thread} />
-              <GuestShareIndicator key={thread.id} thread={thread} />
+              <ConversationPullRequest key={`pr:${thread.id}`} thread={thread} />
+              <GuestShareIndicator key={`guest:${thread.id}`} thread={thread} />
               {thread.pendingGuestMessageCount ? (
                 <Badge
                   tone="warn"

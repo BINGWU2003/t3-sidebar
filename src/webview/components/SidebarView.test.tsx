@@ -1,8 +1,13 @@
 import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { ThreadSummary } from '../../shared/bridge'
-import { isSidebarOverlayHidden } from '../composerDrafts'
+import {
+  applySideChatReferences,
+  isSidebarOverlayHidden,
+  queueSideChatReference,
+  setSidebarOverlayHidden,
+} from '../composerDrafts'
 import { createHostState, renderWithState } from '../testing/renderWithState'
 import { TooltipProvider } from '../ui'
 import { SidebarView } from './SidebarView'
@@ -105,5 +110,24 @@ describe('SidebarView (Chat-first Cline shell)', () => {
       }),
     )
     expect(screen.getByTestId('history-subview')).not.toBeVisible()
+  })
+
+  it('defers side-chat context dispatch while a sidebar overlay hides the composer', () => {
+    const received = vi.fn()
+    window.addEventListener('t3-insert-side-chat', received)
+    try {
+      setSidebarOverlayHidden(true)
+      queueSideChatReference('thread-side-guard', {
+        type: 'thread',
+        contextId: 'sc-1',
+        threadId: 'child-1',
+        title: 'Side chat',
+      } as never)
+      expect(received).not.toHaveBeenCalled()
+    } finally {
+      window.removeEventListener('t3-insert-side-chat', received)
+      setSidebarOverlayHidden(false)
+      applySideChatReferences('thread-side-guard')
+    }
   })
 })

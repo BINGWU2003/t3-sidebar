@@ -33,6 +33,7 @@ import {
   discardRendererDraft,
   draftReady,
   draftTextEditor,
+  isSidebarOverlayHidden,
   readDraft,
   readDraftSelection,
   registerDraftTextEditor,
@@ -602,6 +603,7 @@ export function Composer({
   useEffect(() => {
     if (disabled) return undefined
     const insert = () => {
+      if (isSidebarOverlayHidden()) return
       const position = applySideChatReferences(draftKey)
       if (position === undefined || !textarea.current) return
       textarea.current.setSelectionRange(position, position)

@@ -52,11 +52,16 @@ export function deferSidebarReference(key: string, reference: FileReference): bo
   return true
 }
 export function flushSidebarReferences(key: string): void {
+  if (sidebarOverlayHidden || !draftReady(key) || !draftTextEditor(key)) return
   const queue = pendingReferences.get(key)
-  if (!queue) return
-  pendingReferences.delete(key)
-  for (const reference of queue) addEditorReference(key, reference)
-  window.dispatchEvent(new CustomEvent('t3-focus-composer', { detail: { draftKey: key } }))
+  if (queue) {
+    pendingReferences.delete(key)
+    for (const reference of queue) addEditorReference(key, reference)
+    window.dispatchEvent(new CustomEvent('t3-focus-composer', { detail: { draftKey: key } }))
+  }
+  if (sideChatInsertions.get(key)?.length) {
+    window.dispatchEvent(new CustomEvent('t3-insert-side-chat', { detail: key }))
+  }
 }
 export function addEditorReference(key: string, reference: FileReference): number {
   let cursor = 0
@@ -84,7 +89,9 @@ export function queueSideChatReference(key: string, record: ThreadContextRecord)
   const pending = sideChatInsertions.get(key) ?? []
   pending.push(record)
   sideChatInsertions.set(key, pending)
-  window.dispatchEvent(new CustomEvent('t3-insert-side-chat', { detail: key }))
+  if (!sidebarOverlayHidden) {
+    window.dispatchEvent(new CustomEvent('t3-insert-side-chat', { detail: key }))
+  }
 }
 export function applySideChatReferences(key: string): number | undefined {
   const pending = sideChatInsertions.get(key)
