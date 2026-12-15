@@ -3,14 +3,14 @@
  * An empty VS Code window can browse all projects on the connected server.
  */
 
-import * as vscode from "vscode";
+import * as vscode from 'vscode'
 
 export interface WorkspaceContext {
-  readonly root: string | null;
-  readonly roots: ReadonlyArray<string>;
+  readonly root: string | null
+  readonly roots: ReadonlyArray<string>
 }
 
 export const getWorkspaceContext = (): WorkspaceContext => {
-  const roots = vscode.workspace.workspaceFolders?.map((folder) => folder.uri.fsPath) ?? [];
-  return { root: roots[0] ?? null, roots };
-};
+  const roots = vscode.workspace.workspaceFolders?.map((folder) => folder.uri.fsPath) ?? []
+  return { root: roots[0] ?? null, roots }
+}

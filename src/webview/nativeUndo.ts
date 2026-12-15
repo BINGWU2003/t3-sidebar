@@ -1,12 +1,15 @@
 /** Which native history command an undo/redo shortcut asks for, or null for any other key. */
-export function historyCommand(event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey">): "undo" | "redo" | null {
-  if (event.altKey || !(event.ctrlKey || event.metaKey)) return null;
-  const key = event.key.toLowerCase();
-  if (key === "z") return event.shiftKey ? "redo" : "undo";
-  return key === "y" && !event.shiftKey ? "redo" : null;
+export function historyCommand(
+  event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>,
+): 'undo' | 'redo' | null {
+  if (event.altKey || !(event.ctrlKey || event.metaKey)) return null
+  const key = event.key.toLowerCase()
+  if (key === 'z') return event.shiftKey ? 'redo' : 'undo'
+  return key === 'y' && !event.shiftKey ? 'redo' : null
 }
 
-const textFields = "textarea, input:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=reset], [type=range], [type=color], [type=file])";
+const textFields =
+  'textarea, input:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=reset], [type=range], [type=color], [type=file])'
 
 /**
  * VS Code sends Ctrl/Cmd+Z in a custom-editor tab (every session opened from Sessions) to that editor's own,
@@ -16,10 +19,14 @@ const textFields = "textarea, input:not([type=checkbox], [type=radio], [type=but
  */
 export function installNativeUndo(target: Window): () => void {
   const keydown = (event: KeyboardEvent) => {
-    if (event.defaultPrevented || event.isComposing || !historyCommand(event)) return;
-    if (!(event.target instanceof HTMLElement) || !(event.target.matches(textFields) || event.target.isContentEditable)) return;
-    event.stopPropagation();
-  };
-  target.document.addEventListener("keydown", keydown);
-  return () => target.document.removeEventListener("keydown", keydown);
+    if (event.defaultPrevented || event.isComposing || !historyCommand(event)) return
+    if (
+      !(event.target instanceof HTMLElement) ||
+      !(event.target.matches(textFields) || event.target.isContentEditable)
+    )
+      return
+    event.stopPropagation()
+  }
+  target.document.addEventListener('keydown', keydown)
+  return () => target.document.removeEventListener('keydown', keydown)
 }

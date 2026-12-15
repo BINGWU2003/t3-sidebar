@@ -1,37 +1,91 @@
-import type { AssistantCitation } from "../../shared/messageCitations.js";
-import { ASSISTANT_CITATION_MAX_COMMENT_LENGTH } from "@t3tools/contracts";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { AssistantCitationSourceAnchor } from "./t3/assistantTextSelection";
-import { quoteDisplayText } from "../../shared/assistantQuoteText";
+import type { AssistantCitation } from '../../shared/messageCitations.js'
+import { ASSISTANT_CITATION_MAX_COMMENT_LENGTH } from 't3-sdk/contracts'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { AssistantCitationSourceAnchor } from './t3/assistantTextSelection'
+import { quoteDisplayText } from '../../shared/assistantQuoteText'
 
-export function CitationCommentEditor({ citation, anchor, onSave, onClose }: { readonly citation: AssistantCitation; readonly anchor?: AssistantCitationSourceAnchor | undefined; readonly onSave: (comment: string) => void; readonly onClose: () => void }) {
-  const [comment, setComment] = useState(citation.comment ?? ""); const popup = useRef<HTMLDivElement>(null); const input = useRef<HTMLTextAreaElement>(null);
-  const tooLong = comment.length > ASSISTANT_CITATION_MAX_COMMENT_LENGTH;
+export function CitationCommentEditor({
+  citation,
+  anchor,
+  onSave,
+  onClose,
+}: {
+  readonly citation: AssistantCitation
+  readonly anchor?: AssistantCitationSourceAnchor | undefined
+  readonly onSave: (comment: string) => void
+  readonly onClose: () => void
+}) {
+  const [comment, setComment] = useState(citation.comment ?? '')
+  const popup = useRef<HTMLDivElement>(null)
+  const input = useRef<HTMLTextAreaElement>(null)
+  const tooLong = comment.length > ASSISTANT_CITATION_MAX_COMMENT_LENGTH
   // Typing the comment re-renders the popup; the quote does not change with it.
-  const quote = useMemo(() => quoteDisplayText(citation.text, true), [citation.text]);
-  const save = () => { if (!tooLong) onSave(comment); };
+  const quote = useMemo(() => quoteDisplayText(citation.text, true), [citation.text])
+  const save = () => {
+    if (!tooLong) onSave(comment)
+  }
   useLayoutEffect(() => {
-    const element = popup.current!; const bounds = anchor?.range.getBoundingClientRect();
-    const rect = element.getBoundingClientRect();
-    element.style.left = `${Math.max(8, Math.min(bounds?.left ?? (window.innerWidth - rect.width) / 2, window.innerWidth - rect.width - 8))}px`;
-    element.style.top = `${Math.max(8, Math.min(bounds ? bounds.bottom + 8 : (window.innerHeight - rect.height) / 2, window.innerHeight - rect.height - 8))}px`;
-    input.current?.focus();
-    if (anchor && typeof Highlight !== "undefined" && CSS.highlights) CSS.highlights.set("t3-citation-comment", new Highlight(anchor.range));
-    return () => { CSS.highlights?.delete("t3-citation-comment"); };
-  }, [anchor]);
+    const element = popup.current!
+    const bounds = anchor?.range.getBoundingClientRect()
+    const rect = element.getBoundingClientRect()
+    element.style.left = `${Math.max(8, Math.min(bounds?.left ?? (window.innerWidth - rect.width) / 2, window.innerWidth - rect.width - 8))}px`
+    element.style.top = `${Math.max(8, Math.min(bounds ? bounds.bottom + 8 : (window.innerHeight - rect.height) / 2, window.innerHeight - rect.height - 8))}px`
+    input.current?.focus()
+    if (anchor && typeof Highlight !== 'undefined' && CSS.highlights)
+      CSS.highlights.set('t3-citation-comment', new Highlight(anchor.range))
+    return () => {
+      CSS.highlights?.delete('t3-citation-comment')
+    }
+  }, [anchor])
   useEffect(() => {
-    const close = (event: PointerEvent) => { if (!popup.current?.contains(event.target as Node)) onClose(); };
-    window.addEventListener("pointerdown", close); return () => window.removeEventListener("pointerdown", close);
-  }, [onClose]);
-  return <div ref={popup} className="citation-comment" role="dialog" aria-label="Comment on quote" onKeyDown={(event) => {
-    event.stopPropagation();
-    if (event.nativeEvent.isComposing) return;
-    if (event.key === "Escape") { event.preventDefault(); onClose(); }
-    if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); save(); }
-  }}>
-    <blockquote className="citation-comment-quote">{quote}</blockquote>
-    <textarea ref={input} aria-label="Comment on selected text" placeholder="Add an optional comment…" value={comment} rows={3} onChange={(event) => setComment(event.target.value)} />
-    {tooLong ? <p className="turn-error" role="alert">Comments can contain up to {ASSISTANT_CITATION_MAX_COMMENT_LENGTH.toLocaleString()} characters.</p> : null}
-    <div className="citation-comment-actions"><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={tooLong} onClick={save}>Save</button></div>
-  </div>;
+    const close = (event: PointerEvent) => {
+      if (!popup.current?.contains(event.target instanceof Node ? event.target : null)) onClose()
+    }
+    window.addEventListener('pointerdown', close)
+    return () => window.removeEventListener('pointerdown', close)
+  }, [onClose])
+  return (
+    <div
+      ref={popup}
+      className="citation-comment"
+      role="dialog"
+      aria-label="Comment on quote"
+      onKeyDown={(event) => {
+        event.stopPropagation()
+        if (event.nativeEvent.isComposing) return
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          onClose()
+        }
+        if (event.key === 'Enter' && !event.shiftKey) {
+          event.preventDefault()
+          save()
+        }
+      }}
+    >
+      <blockquote className="citation-comment-quote">{quote}</blockquote>
+      <textarea
+        ref={input}
+        aria-label="Comment on selected text"
+        placeholder="Add an optional comment…"
+        value={comment}
+        rows={3}
+        onChange={(event) => setComment(event.target.value)}
+      />
+      {tooLong ? (
+        <p className="turn-error" role="alert">
+          Comments can contain up to {ASSISTANT_CITATION_MAX_COMMENT_LENGTH.toLocaleString()}{' '}
+          characters.
+        </p>
+      ) : null}
+      <div className="citation-comment-actions">
+        <button className="btn" onClick={onClose}>
+          Cancel
+        </button>
+        <button className="btn primary" disabled={tooLong} onClick={save}>
+          Save
+        </button>
+      </div>
+    </div>
+  )
 }

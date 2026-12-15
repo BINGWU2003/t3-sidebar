@@ -1,4 +1,6 @@
-# T3 VSCode feature history
+# T3 Sidebar feature history
+
+Entries marked **Unreleased — T3 Sidebar** describe this fork. Numbered releases below belong to the upstream extension.
 
 This document tracks features by release, including how later versions changed them. Versions refer to T3 VSCode, not the separate T3 Code server. Historical entries were checked against Git and the v0.0.1–v0.0.7 release documentation; v0.0.9, v0.1.10 and v0.1.11 were local previews, and v0.1.12 is the first Marketplace alpha prerelease; v0.1.13 is published on the release channel, with same-version revisions including double-click renaming, session search, tab History, new-chat actions, Markdown composer tools, durable draft recovery, occurrence search filters, dense transcript spacing with visible assistant messages and connection onboarding that opens Sessions automatically. The Windows pairing fix was published as prerelease v0.1.14 and promoted to release v0.1.15 after the owner confirmed the preview works.
 
@@ -8,10 +10,11 @@ The published v0.1.16 includes selected-text image descriptions, local model man
 
 | Feature name | Description | Introduced in | Last changed in |
 | --- | --- | --- | --- |
-| [Sessions sidebar](#sessions-sidebar) | Session manager with tags, pinned ordering, a Snoozed shelf and optional secondary sidebar chat. | v0.0.7 | Unreleased |
+| [Sessions sidebar](#sessions-sidebar) | Workspace sessions with in-place chat, back navigation, compact two-line rows, unified UI primitives and a 30px bottom status bar with upward popovers. | v0.0.7 | Unreleased |
+| [Localization (en / zh-CN)](#localization-en--zh-cn) | English and Simplified Chinese UI and VS Code manifest localization (`t3-sidebar.language` + quick toggle). | Unreleased | Unreleased |
 | [Scheduled task management](#scheduled-task-management) | Machine-grouped project/session task lists, once and webhook schedules, and independent editor tabs. | v0.1.16 | v0.3.16 |
 | [Workspace scope](#workspace-scope) | Project-wide sessions and tasks across main and linked checkout windows. | v0.0.2 | v0.3.0 |
-| [Independent chat views](#independent-chat-views) | Independent tab drafts with local recovery for text, references and attachments. | v0.0.2 | v0.2.2 |
+| [Independent chat views](#independent-chat-views) | Shared conversations with one editable draft per window and explicit takeover. | v0.0.2 | Unreleased |
 | [Conversation management](#conversation-management) | Rename or regenerate titles, pin, snooze, duplicate, copy details, mark unread, set auto-settle, archive, restore and delete conversations. | v0.0.1 | v0.3.15 |
 | [Pull requests on conversations](#pull-requests-on-conversations) | Linked change requests, checks, review guides and sign-in. | v0.3.7 | v0.3.7 |
 | [Guest sharing](#guest-sharing) | Guest links and owner review of guest messages. | v0.3.7 | v0.3.7 |
@@ -24,7 +27,7 @@ The published v0.1.16 includes selected-text image descriptions, local model man
 | [Side chats](#side-chats) | Side questions in editor tabs beside the main conversation, with composer references and nested Sessions rows. | v0.3.15 | v0.3.15 |
 | [Subagent conversations](#subagent-conversations) | Nested local and remote child conversations in Sessions and Worktrees with a route back to the parent. | v0.0.1 | v0.3.11 |
 | [Untouched chat cleanup](#untouched-chat-cleanup) | Removes untouched root/worktree chats while retaining drafts and setup attempts for retry. | v0.0.8 | v0.2.0 |
-| [Compact composer](#compact-composer) | Permanent toolbar and checkout choice beside permissions inside the message box; native undo/redo in every chat tab. | v0.0.1 | Unreleased |
+| [Compact composer](#compact-composer) | Shared editor and sidebar composer with visible model, permission and send controls. | v0.0.1 | Unreleased |
 | [Context window meter](#context-window-meter) | Ring + percent in the composer toolbar showing live provider usage against the model's context window. | v0.2.2 | v0.2.2 |
 | [Slash commands and file suggestions](#slash-commands-and-file-suggestions) | Offers provider commands, skills and files with explicit source checkout paths. | v0.0.6 | v0.3.14 |
 | [Queue and steer](#queue-and-steer) | The send key queues follow-ups; the opposite Ctrl/Cmd shortcut steers supported active runs, or sends and opens the next session when idle. | v0.0.6 | v0.3.17 |
@@ -34,20 +37,20 @@ The published v0.1.16 includes selected-text image descriptions, local model man
 | [Clipboard paste and file picker](#clipboard-paste-and-file-picker) | Image paste uses selected words as its description; local uploads survive tab closure; in Full access a too-large picked file becomes its local path. | v0.0.8 | v0.3.17 |
 | [Streaming and progressive history](#streaming-and-progressive-history) | Streams replies as appended text, loads older history and trimmed details on demand, and keeps rows separate as rich content settles. | v0.0.1 | v0.3.17 |
 | [Markdown and media](#markdown-and-media) | Formatted text, code, underline, tables, images, video and audio. | v0.0.1 | v0.3.15 |
-| [Collapsed activity](#collapsed-activity) | Timed thought/tool groups; settled rounds fold behind one toggle, keeping steer replies and answers visible. | v0.0.1 | v0.1.13 |
+| [Collapsed activity](#collapsed-activity) | Timed thought/tool groups; settled rounds fold behind one toggle, keeping steer replies and answers visible. | v0.0.1 | Unreleased |
 | [MCP Apps](#mcp-apps) | Interactive MCP tool apps in the transcript. | v0.3.7 | v0.3.7 |
 | [Interactive HTML graphics](#interactive-html-graphics) | Displays T3's inline HTML visualizations and mockups. | v0.0.8 | v0.0.8 |
 | [Mermaid diagrams](#mermaid-diagrams) | Renders diagrams with native theme colors and an expanded preview. | v0.0.8 | v0.0.8 |
 | [Two-column reading](#two-column-reading) | Removed in v0.1.10 after performance feedback. | v0.0.9 | v0.1.10 |
 | [Math rendering and copying](#math-rendering-and-copying) | Renders KaTeX with scrolling, floating previews and copy actions. | v0.0.8 | v0.0.9 |
-| [Models and provider instances](#models-and-provider-instances) | Server catalogs with per-instance visibility and drag ordering, optionally shared on supported fork servers. | v0.0.1 | v0.3.16 |
-| [Model search and favorites](#model-search-and-favorites) | Searches visible models and saves favorites locally or on supported fork servers. | v0.0.4 | v0.3.16 |
+| [Models and provider instances](#models-and-provider-instances) | Server catalogs with local per-instance visibility and ordering. | v0.0.1 | Unreleased |
+| [Model search and favorites](#model-search-and-favorites) | Search visible models and save favorites locally. | v0.0.4 | Unreleased |
 | [Effort and permission controls](#effort-and-permission-controls) | Reasoning, Speed and Ultracode in the model picker; all four runtime modes in the composer. | v0.0.1 | v0.3.7 |
 | [Account usage](#account-usage) | Collapsed sidebar limits per provider, pooling or splitting hub accounts, refresh time and Status meters action. | v0.0.6 | v0.3.9 |
 | [Status bar meters](#status-bar-meters) | Shows pooled provider or per-account usage with configurable providers, accounts, windows and automatic refresh. | v0.0.7 | v0.3.7 |
 | [Shared refresh settings](#shared-refresh-settings) | Minute-based default and usage/worktree overrides, including fractional intervals. | v0.2.0 | v0.2.0 |
 | [Native file links](#native-file-links) | Opens chat-linked files and ranges in VS Code and reveals VSIX packages in the system file manager. | v0.0.1 | Unreleased |
-| [Editor references](#editor-references) | Inserts whole files or selected ranges with checkout-aware labels and preserved source URIs. | v0.0.4 | Unreleased |
+| [Editor references](#editor-references) | Insert checkout-aware file references in the most recent editable chat. | v0.0.4 | Unreleased |
 | [Assistant citations](#assistant-citations) | Inserts user and assistant message quotes at the prompt cursor with comments and source links. | v0.0.4 | v0.3.15 |
 | [Response forks](#response-forks) | One timestamped response footer per run, with a supported fork at its settled end. | v0.0.5 | v0.3.16 |
 | [Saved turn diffs](#saved-turn-diffs) | Shows agent-only response files, counts, the current checkpoint checkout branch and files merged in from a subagent checkout. | v0.0.6 | v0.3.0 |
@@ -55,13 +58,13 @@ The published v0.1.16 includes selected-text image descriptions, local model man
 | [Conversation tab titles](#conversation-tab-titles) | Names editor tabs after their active conversations. | v0.0.2 | v0.0.8 |
 | [Open Web UI](#open-web-ui) | Opens the current conversation in the system default browser. | v0.0.7 | v0.1.10 |
 | [Local connection and pairing](#local-connection-and-pairing) | Discovers and pairs with a local server, supports Windows CLI launchers and reports the failed connection stage. | v0.0.1 | v0.3.17 |
-| [Remote environments](#remote-environments) | One Machines list separates Conversations and agent access, with remote chat, cloning, renaming and opt-in shared machine lifecycle. | v0.3.0 | v0.3.17 |
+| [Remote environments](#remote-environments) | Manual pairing, remote conversations and separate agent access. | v0.3.0 | Unreleased |
 | [Managed policy](#managed-policy) | Shows the managing organization and applies server policy restrictions. | v0.3.7 | v0.3.7 |
 | [Missing-server setup](#missing-server-setup) | Guides first connection, distinguishes failures and opens Sessions directly; background service is optional. | v0.0.1 | v0.1.13 |
-| [Settings organization](#settings-organization) | Groups native settings into Appearance, Reading, Composer, Usage, Refresh and Connection, including fork opt-in. | v0.0.9 | v0.3.17 |
+| [Settings organization](#settings-organization) | Independent appearance, reading, composer, usage, refresh and connection preferences. | v0.0.9 | Unreleased |
 | [Native themes and fonts](#native-themes-and-fonts) | Theme foregrounds and equal chat/search typography. | v0.0.1 | v0.1.13 |
-| [T3 VSCode branding](#t3-vscode-branding) | Extension identity, scannable README listing and a separate user guide for reference detail. | v0.0.7 | v0.1.19 |
-| [Isolated development and packaging](#isolated-development-and-packaging) | Tests in disposable profiles and builds VSIX installers with dependency notices on Windows and Linux. | v0.0.1 | Unreleased |
+| [T3 Sidebar branding](#t3-sidebar-branding) | T3 Sidebar by 冰雾 (BINGWU2003), with a shared T3 mark and distinct extension and resource identifiers. | v0.0.7 | Unreleased |
+| [Isolated development and packaging](#isolated-development-and-packaging) | Windows and Linux checks, browser suites, isolated native undo and reviewed VSIX packaging. | v0.0.1 | Unreleased |
 | [Release versioning](#release-versioning) | Keeps the owner-selected version, publishes only a specifically authorized version/channel, and tags each published version with a GitHub release. | v0.1.10 | v0.3.7 |
 | [Feature tracking and regression review](#feature-tracking-and-regression-review) | Maintains this history and requires an independent review before packaging. | v0.0.8 | v0.0.8 |
 | [Tab History](#tab-history) | Searchable conversation switching within each editor tab. | v0.1.13 | v0.1.22 |
@@ -99,6 +102,20 @@ The published v0.1.16 includes selected-text image descriptions, local model man
 - Preserve existing tabs, drafts, attachment ownership and current-conversation links while removing untouched new chats when closed.
 
 ### Sessions sidebar
+
+#### Unreleased — T3 Sidebar
+
+- Start on Sessions, restore the last chat per workspace and server, and return to the same filtered list. The separate secondary chat view is retired. Move the whole view with VS Code layout controls.
+- Keep a new, untouched conversation while another editor still displays it, including a read-only mirror. Clean it up when the last view closes.
+- Completed full UI & interaction redesign (`design-system.css`, `@base-ui/react` upward `PopoverSheet`, unified `1.5` stroke `UiIcon`, `IconButton`, `SearchInput`, `StatusDot`): single-row segmented `Sessions / Worktrees / Tasks` top bar, search bar with embedded tag/sort actions, compact borderless two-line session rows (for both the sidebar and tab History picker) with aligned 7px status dots and hover-revealed direct-child actions, inline collapsible `Active / Snoozed / Settled / Archive` shelves, a 30px single-line footer status bar (Machines & Account Usage upward popovers plus `EN`/`中` toggle), and refreshed Chat, Worklog, Approval, Composer, Worktrees, and Tasks surfaces while preserving native textarea undo.
+
+### Localization (en / zh-CN)
+
+#### Unreleased — T3 Sidebar
+
+- Added English (`en`) and Simplified Chinese (`zh-CN`) localization via shared `src/shared/i18n.ts`, `LocaleContext`, and VS Code native `package.nls.json` / `package.nls.zh-cn.json`.
+- Added `t3-sidebar.language` (`auto` | `en` | `zh-CN`, defaulting to VS Code's display language) and a quick `EN` / `中` toggle in the sidebar footer status bar that updates all open surfaces immediately without resetting drafts or undo history.
+- Final independent regression review against `86de922` (fresh-context review of M1–M4) caught 4 blocking issues (portaled `PopoverSheet` lingering when the sidebar front is hidden via `display: none`, stale provider selection on closed-popover `usageRequest`, `.compact-history` row stacking, and remote subagent expand chevron hiding after archive load) plus non-blocking Escape-handling and narrow-footer polish; all blockers and key polish items were fixed and signed off with **GO** (0 blockers remaining). Verified with `pnpm format:check`, `pnpm lint`, `pnpm boundaries`, `pnpm docs:check`, `pnpm typecheck`, full unit tests, `scripts/verify-composer-undo.ts`, full Playwright `pnpm test:ui` (`verify-ui.mjs`, `verify-views.ts`, `verify-selection-markdown.ts`, `verify-worktrees.mjs`), and real Windows VS Code isolated native undo gate (`scripts/verify-edh.mjs --undo-only`).
 
 #### Unreleased — secondary sidebar chat
 
@@ -288,6 +305,11 @@ Task entries open independent editor tabs with the same preview/keep behavior. E
 - Match a remote project to the window by Git repository identity (upstream or origin remote) instead of workspace path, since remote paths differ from local ones. Local matching by canonical path is unchanged.
 
 ### Independent chat views
+
+#### Unreleased — T3 Sidebar
+
+- Open a conversation in both surfaces. **Continue here** transfers the text, references, attachments and selection. The other view remains readable. Only the writer can send, stop, approve or edit queued messages. Each surface keeps its own native undo history.
+- Refuse a transfer while a file picker is open or an insertion is waiting for the next frame. Keep the current writer editable. Stop retrying saves for the old draft once the first send binds the view to a thread.
 
 #### Unreleased — `verify-views.ts` queue section is unstable (resolved)
 
@@ -814,6 +836,10 @@ Session resources retain the current History selection for restoration. Opening 
 
 ### Compact composer
 
+#### Unreleased — T3 Sidebar
+
+- Keep permissions identifiable at narrow widths and move checkout choices into the overflow menu. Recheck the target after pending uploads finish.
+
 #### Unreleased — Windows native undo verification
 
 - Run the [native undo check on Windows](development.md#windows-native-undo) in a hidden VS Code desktop with isolated profile directories. Both chat surfaces exercise the real Windows clipboard and the same undo and redo assertions as Linux. Packaging still requires the matching source stamp.
@@ -956,7 +982,7 @@ Typed composer text uses the editor foreground for stronger contrast, while plac
 
 #### v0.2.2
 
-- Add a small ring + percent to the composer's formatting toolbar, immediately left of "List assist". It reads the active thread's latest provider turn with a known context ceiling (`OrchestrationV2ProviderTurnTokenUsage`, extension docs/mockups/context-meter-options.md) and is hidden entirely until that usage is known, so a new thread or a provider that never reports it reserves no space. The ring and percent follow the existing warning/error theme colors at 55%/85% usage; the title tooltip gives exact tokens, percent and cached tokens.
+- Add a small ring + percent to the composer's formatting toolbar, immediately left of "List assist". It reads the active thread's latest provider turn with a known context ceiling (`OrchestrationV2ProviderTurnTokenUsage`) and is hidden entirely until that usage is known, so a new thread or a provider that never reports it reserves no space. The ring and percent follow the existing warning/error theme colors at 55%/85% usage; the title tooltip gives exact tokens, percent and cached tokens.
 - An independent regression-review agent checked the implementation and found one bug: rounding to the nearest thousand could itself reach `1000k` (e.g. 999,999 tokens) instead of rolling into the millions format; fixed by checking the rounded thousands value before choosing the `k`/`M` branch, with added test coverage around the 999.5k–999.999k boundary. No other issues were found in the band thresholds, percent rounding/clamping, tie-break ordering, prop wiring from `hostState.ts` through to `ContextMeter.tsx`, or the CSS layout/coloring.
 
 ### Slash commands and file suggestions
@@ -1009,7 +1035,7 @@ Typed composer text uses the editor foreground for stronger contrast, while plac
 - Open a draft token with Ctrl/Cmd+click rather than a plain click, so a chosen path can be retyped by hand to reach a file the suggestions cannot offer. The chip and the sent message are unchanged. See [Compact composer](#compact-composer).
 - Label the token with the workspace-relative path, so files that share a name stay distinguishable.
 
-The archived [read-only file-reference investigation](archive/file-reference-investigation.md) explains directory-search limits as they stood in v0.1.16 and a proposed Tab/Enter split; those proposals are not implemented, and the cited line numbers may have drifted since.
+Directory search was limited in v0.1.16. The proposed split between Tab and Enter was never implemented.
 
 ### Queue and steer
 
@@ -1427,6 +1453,10 @@ Native Date Format and Time Format settings use dropdowns only: seven short-date
 
 ### Collapsed activity
 
+#### Unreleased — T3 Sidebar
+
+- Keep failed commands and tool calls visible outside both activity groups and settled round folds.
+
 #### Unreleased — settled rounds fold; mid-run images as chips
 
 - Once a response has ended, the agent's working steps (thought/tool groups, running commentary and
@@ -1614,6 +1644,10 @@ Native Date Format and Time Format settings use dropdowns only: seven short-date
 
 ### Models and provider instances
 
+#### Unreleased — T3 Sidebar
+
+- Keep model ordering and visibility local. Remove fork-specific propagation between servers.
+
 #### v0.3.16 — shared model preferences on the fork
 
 - Opt-in model visibility and order come from each conversation's supported fork server. Send targeted changes to all connected, compatible servers with the same provider instance and driver, merging orders to preserve machine-specific models.
@@ -1653,6 +1687,10 @@ Native Date Format and Time Format settings use dropdowns only: seven short-date
 - Pass typechecking, deterministic persistence tests and the complete isolated multi-view browser suite, including mouse, touch, keyboard focus, cancellation and search guards.
 
 ### Model search and favorites
+
+#### Unreleased — T3 Sidebar
+
+- Save favorites in this extension’s local preferences.
 
 #### v0.3.16 — shared favorites on the fork
 
@@ -1924,6 +1962,10 @@ Native Date Format and Time Format settings use dropdowns only: seven short-date
 - Map file links in remote sessions into the matching local checkout instead of resolving them on the remote machine.
 
 ### Editor references
+
+#### Unreleased — T3 Sidebar
+
+- Route references to the owner of the last focused conversation, or create a sidebar draft when none is available. Choose **Add Selection to T3 Sidebar** from the editor context menu. Assign shortcuts in VS Code if desired.
 
 #### Unreleased — optional whole-file references
 
@@ -2236,6 +2278,10 @@ The selected-text context menu fits its labels instead of reserving a 190px mini
 
 ### Remote environments
 
+#### Unreleased — T3 Sidebar
+
+- Use official T3 APIs and manual pairing. Remove fork-specific automatic addition and removal of linked machines. Wait for the matching environment before restoring its chat.
+
 #### v0.3.17 — rename machines
 
 - A connected machine whose server advertises `environmentName` (T3 Code 0.1.15), including this computer, gets a Rename (pencil) button in the Machines list. It saves `environmentName` in that machine's server settings, as T3 Code's Rename environment dialog does; empty uses the computer's name. Older servers show no button.
@@ -2381,6 +2427,10 @@ The selected-text context menu fits its labels instead of reserving a 190px mini
 
 ### Settings organization
 
+#### Unreleased — T3 Sidebar
+
+- Use the t3-sidebar namespace. Remove the fork and chat location settings. Existing T3 VSCode preferences and credentials stay in place.
+
 #### v0.3.17 — Composer category
 
 - Add the Composer category with **Send Shortcut**, between Reading and Usage.
@@ -2433,7 +2483,12 @@ The selected-text context menu fits its labels instead of reserving a 190px mini
 
 - Match search-result text to chat font size and line height, and give entered prompt text the theme’s input foreground at full opacity.
 
-### T3 VSCode branding
+### T3 Sidebar branding
+
+#### Unreleased — T3 Sidebar
+
+- Use BINGWU2003.t3-sidebar for the new extension. Give commands, views, custom editors and diff resources distinct identifiers. Preserve upstream copyrights and release history.
+- Credit [冰雾 (BINGWU2003)](https://github.com/BINGWU2003) as the author. Use the cyan and indigo T3 mark for the extension listing and its monochrome variants in the activity bar, editor tabs, empty chats, connection setup and assistant headers.
 
 #### v0.0.7
 
@@ -2462,6 +2517,18 @@ The selected-text context menu fits its labels instead of reserving a 190px mini
 - Extend `scripts/prepare-readme-fixture.ts` with a Git-backed demo workspace and a synthetic saved turn (baseline tree, two ready checkpoints and one completed run) and `scripts/capture-readme.mjs` with the matching capture steps; no capture calls a provider.
 
 ### Isolated development and packaging
+
+#### Unreleased — T3 Sidebar
+
+- Run daily checks on Windows and Ubuntu. Check local Markdown links, images and headings. Separate [browser, native and live verification](development.md#choose-a-test) and keep real VS Code undo mandatory for packaging. Consolidate sidebar acceptance criteria in the [refactor plan](plans/sidebar-refactor.md#验收矩阵).
+- Independent review against `58ef48f` covered the test changes and concurrent branding updates, including native undo. No blocking issues remained. Windows validation passed local links, all four browser suites (the long-chat suite after a fixture reset), live host integration and real VS Code undo across new chats, Sessions, sidebar and both handoff directions. The native harness waits for the requested model before applying effort.
+- Add Oxfmt, type-aware Oxlint, staged-file hooks, dependency boundary checks and CI. Bundle t3-sdk 0.1.16 with two temporary public export mappings. Use ws when the Node 20 extension host has no native WebSocket.
+- An independent regression review against `d393d14` found no remaining blocking code issues after fixes. The review included native undo paths. The initial refactor passed 939 tests with one platform skip. Both browser suites passed, including composer undo, bidirectional draft transfers, shared subscriptions and 300, 360 and 400 px layouts across three themes.
+- Remove the 2,404-finding lint baseline. Run type-aware Oxlint directly in CI and fix staged files on commit. Narrow bridge payloads, preserve sequential Git and draft operations, keep duplicate list entries distinct, and retry transient Windows file replacement failures during worktree preparation. See [development checks](development.md#build-and-check) for scoped rule exceptions.
+- Independent regression review against the initial refactor and `d393d14` covered native undo, bridge changes, SDK use, Windows, navigation and ownership. Final review found no blockers after the picker, obsolete draft and read-only editor fixes.
+- In isolated VS Code profiles, verified coexistence with the original extension and reference routing with test-only shortcuts. Editor group selection, task editing and draft recovery passed on stable and 1.100.3. Version 1.100.3 can display resource IDs on custom editor tabs. The minimum-version check covered connection and a live send, with no claim of full native coverage.
+- Both browser suites and the rendered Markdown selection check passed after the lint cleanup. The isolated VS Code `--undo-only` run passed on the current source without a waiver, including all five real OS clipboard scenarios previously blocked by Windows. Typing, first and repeated quotes, replies, editor references and both directions of draft takeover retained single-step undo and redo.
+- Full `pnpm check` passed with zero lint diagnostics across 417 files, 941 tests passing and one platform skip. Built `t3-sidebar-0.3.17.vsix` locally, checked its manifest, bundles and notices, and saved a SHA-256 checksum. No installation or publication.
 
 #### Unreleased — Windows dependency notices
 

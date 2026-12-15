@@ -1,4 +1,4 @@
-import { REASONING_EFFORT_OPTION_IDS } from "@t3tools/client-runtime/state/thread-execution";
+import { REASONING_EFFORT_OPTION_IDS } from 't3-sdk/client-runtime/state/thread-execution'
 
 /**
  * A model or effort change recorded on the user message that followed it (T3 0.1.7).
@@ -8,17 +8,17 @@ import { REASONING_EFFORT_OPTION_IDS } from "@t3tools/client-runtime/state/threa
  * here normalizes defensively so a stored message from an older server renders rather than throws.
  */
 export interface ModelSwitchSelection {
-  readonly model?: unknown;
-  readonly instanceId?: unknown;
-  readonly provider?: unknown;
-  readonly options?: unknown;
+  readonly model?: unknown
+  readonly instanceId?: unknown
+  readonly provider?: unknown
+  readonly options?: unknown
 }
 
 export interface ModelSwitchSummary {
-  readonly from: string;
-  readonly to: string;
+  readonly from: string
+  readonly to: string
   /** What actually differs, so a caller can phrase the row. */
-  readonly changed: "model" | "effort" | "both";
+  readonly changed: 'model' | 'effort' | 'both'
 }
 
 /**
@@ -26,41 +26,46 @@ export interface ModelSwitchSummary {
  * a partial list silently dropped the whole row for a provider whose dial is `reasoning`, `variant`
  * or `reasoning_effort`, because an effort-only change then looked like no change at all.
  */
-const EFFORT_OPTION_IDS = REASONING_EFFORT_OPTION_IDS;
+const EFFORT_OPTION_IDS = REASONING_EFFORT_OPTION_IDS
 
 const text = (value: unknown): string | undefined =>
-  typeof value === "string" && value.trim() ? value.trim() : undefined;
+  typeof value === 'string' && value.trim() ? value.trim() : undefined
 
 function effortOf(selection: ModelSwitchSelection): string | undefined {
-  const options = selection.options;
+  const options = selection.options
   if (Array.isArray(options)) {
     for (const id of EFFORT_OPTION_IDS) {
-      const hit = options.find((option) => option && typeof option === "object" && (option as { id?: unknown }).id === id);
+      const hit = options.find((option) => option && typeof option === 'object' && option.id === id)
       if (hit) {
-        const value = (hit as { value?: unknown }).value;
-        if (value !== undefined && value !== null) return String(value);
+        const value = hit.value
+        if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
+          return String(value)
       }
     }
-    return undefined;
+    return undefined
   }
   // Legacy object form: { reasoningEffort: "low" }.
-  if (options && typeof options === "object") {
-    const record = options as Record<string, unknown>;
+  if (options && typeof options === 'object') {
     for (const id of EFFORT_OPTION_IDS) {
-      const value = record[id];
-      if (value !== undefined && value !== null) return String(value);
+      const value: unknown = Reflect.get(options, id)
+      if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
+        return String(value)
     }
   }
-  return undefined;
+  return undefined
 }
 
 const instanceOf = (selection: ModelSwitchSelection): string | undefined =>
-  text(selection.instanceId) ?? text(selection.provider);
+  text(selection.instanceId) ?? text(selection.provider)
 
-function label(selection: ModelSwitchSelection, name: (slug: string) => string | undefined, effort: string | undefined): string {
-  const slug = text(selection.model);
-  const base = (slug ? name(slug) : undefined) ?? slug ?? "Unknown model";
-  return effort ? `${base} (${effort})` : base;
+function label(
+  selection: ModelSwitchSelection,
+  name: (slug: string) => string | undefined,
+  effort: string | undefined,
+): string {
+  const slug = text(selection.model)
+  const base = (slug ? name(slug) : undefined) ?? slug ?? 'Unknown model'
+  return effort ? `${base} (${effort})` : base
 }
 
 /**
@@ -75,17 +80,17 @@ export function describeModelSwitch(
   to: ModelSwitchSelection | null | undefined,
   name: (slug: string) => string | undefined = () => undefined,
 ): ModelSwitchSummary | null {
-  if (!from || !to) return null;
-  const fromEffort = effortOf(from);
-  const toEffort = effortOf(to);
+  if (!from || !to) return null
+  const fromEffort = effortOf(from)
+  const toEffort = effortOf(to)
   // An instance change with the same slug is still a different model to the reader.
-  const modelChanged = text(from.model) !== text(to.model) || instanceOf(from) !== instanceOf(to);
-  const effortChanged = fromEffort !== toEffort;
-  if (!modelChanged && !effortChanged) return null;
+  const modelChanged = text(from.model) !== text(to.model) || instanceOf(from) !== instanceOf(to)
+  const effortChanged = fromEffort !== toEffort
+  if (!modelChanged && !effortChanged) return null
   // Only name the dial when it moved; otherwise the model names carry the row.
   return {
-    from: label(from, name, effortChanged ? fromEffort ?? "default" : undefined),
-    to: label(to, name, effortChanged ? toEffort ?? "default" : undefined),
-    changed: modelChanged && effortChanged ? "both" : modelChanged ? "model" : "effort",
-  };
+    from: label(from, name, effortChanged ? (fromEffort ?? 'default') : undefined),
+    to: label(to, name, effortChanged ? (toEffort ?? 'default') : undefined),
+    changed: modelChanged && effortChanged ? 'both' : modelChanged ? 'model' : 'effort',
+  }
 }

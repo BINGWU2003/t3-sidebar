@@ -1,22 +1,22 @@
-# T3 VSCode user guide
+# T3 Sidebar user guide
 
 Reference detail for the extension's behavior. See [README.md](../README.md) for the overview and quick start, [Development and testing](development.md) for building from source and [feature history](feature-history.md) for what changed in each version.
 
 ## Connect to a T3 server
 
-T3 Code 0.1.5 or newer is required. Linux is the first verified platform. Install the T3 Code CLI using its [installation guide](https://github.com/pingdotgg/t3code/blob/main/docs/user/install.md), then run `t3` to start the server and open its web app. Open **Settings → Providers** in T3 to connect a provider. Alternatively, keep `t3 serve` running in a terminal and open the web address it prints. Return to T3 VSCode and choose **Retry connection**; the extension pairs automatically and the sidebar opens Sessions directly. If providers still need setup, guidance appears above Sessions while existing conversations remain available.
+T3 Code 0.1.5 or newer is required. Linux is the first verified platform. Install the T3 Code CLI using its [installation guide](https://github.com/pingdotgg/t3code/blob/main/docs/user/install.md), then run `t3` to start the server and open its web app. Open **Settings → Providers** in T3 to connect a provider. Alternatively, keep `t3 serve` running in a terminal and open the web address it prints. Return to T3 Sidebar and choose **Retry connection**; the extension pairs automatically and the sidebar opens Sessions directly. If providers still need setup, guidance appears above Sessions while existing conversations remain available.
 
 Running in the background is optional. On Linux or macOS, `t3 service install` installs and starts the service; see the [service instructions](https://github.com/pingdotgg/t3code/blob/main/docs/user/background-service.md). Stop a manually started foreground server before switching. You can also install the service first and configure providers in T3's web app afterward. Use `t3 service status` to diagnose an installed service and `t3 service restart` to restart it. To use sessions from another machine, see [Other machines](#other-machines).
 
 ### Other machines
 
-In T3 Code on the other machine, choose **Create link**. In VS Code, run **T3 VSCode: Add Environment from Pairing Link** and paste the link. HTTPS is required; HTTP is accepted only for loopback addresses. The local server is still found through the T3 home as above. **T3 VSCode: Manage Environments** enables, disables, reconnects or removes a paired machine; removing it here does not revoke the client in T3 Code on that machine.
+In T3 Code on the other machine, choose **Create link**. In VS Code, run **T3 Sidebar: Add Environment from Pairing Link** and paste the link. HTTPS is required; HTTP is accepted only for loopback addresses. The local server is still found through the T3 home as above. **T3 Sidebar: Manage Environments** enables, disables, reconnects or removes a paired machine; removing it here does not revoke the client in T3 Code on that machine.
 
 The foldable **Machines** section below Account & Usage shows one row per machine. **Conversations** means its conversations are available in VS Code; **Agents (Supervised / Read only / …)** means agents on this computer can launch and drive threads there. These capabilities are independent. This computer has Conversations only. Machines where this window's project is already available show no project icon or add button. A connected remote machine missing the project shows a green triangle with a white exclamation mark on its machine icon; hover it for the project name and, when adding is available, instructions to use the add-folder button (**Add *project* to *machine*…**). That button clones the repository onto that machine with the same choices as the composer's **Add to another machine** (destination, SSH or HTTPS, ignored files to copy); its progress, Retry and Remove show on the row. The ⓘ beside the title explains both; the same text shows in the list while no other machine is added. A machine with agent access alone does not expose its conversations in VS Code. Drag the separator under the list to change its height, or focus it and use the arrow keys; double-click it to fit the list again. The Account & Usage, Machines and Sessions titles stay in view while their lists scroll.
 
 Choose **Add machine…**, enter its address, then select **Conversations in VS Code** and/or **Let agents use it** (both default on when allowed). Choose agent access and enter a fresh pairing code from the other machine’s **Settings → Connections → Create link** or `t3 pair`. When adding both, VS Code first signs in for conversations, then creates a separate code for agents using that session. If the second step fails, the conversation access is kept.
 
-The sidebar "…" menu also offers **T3 VSCode: Add Environment from Pairing Link** and **Manage Environments** under **Pair with T3 Server**. Each machine's icon carries a status light on its bottom-right corner: green when connected (or, for a machine agents use, reachable), amber while connecting, reconnecting or expiring, red when a pairing expired or a link fails, and hollow when disabled. A healthy machine shows no status text; any other state is also written beside it (Reconnecting…, Expires in N days, Expired, Disabled). Each row's actions sit on its name line and are always visible: the add-project button when the project is missing, any fix for a problem (Pair again, Enable, Ignore), Reconnect, Disable and Remove. The machine's address and server version are in the name's tooltip. On a connected machine running T3 Code 0.1.15 or later, including this computer, the pencil button renames it: the name is saved on that machine, so every device connected to it shows the new name; leave it empty to use the computer's own name. The remove (trash) button asks what to remove: **Remove from VS Code** stops showing its conversations here (nothing is deleted on that machine; agent access stays), and **Remove agent access** stops agents here from using it (its conversations stay; confirm before it is removed). Each option describes its effect; other actions are **Enable**, **Pair again** and **Ignore**. Folded, the title shows one dot: green when everything is fine, yellow when a machine is reconnecting or its pairing expires within 3 days, red when a pairing expired. Disabled machines and missing repositories never count; a missing repository only changes the individual machine’s green light. **Ignore** silences a machine's current problem until it reconnects or is paired again; ignores are shared by every profile. Machines that agents can use but that have no Conversations show the link's health (Reachable, Unreachable, Failing or Expired); an expired one shows a red **Agents (expired)** tag; click it to renew.
+The sidebar "…" menu also offers **T3 Sidebar: Add Environment from Pairing Link** and **Manage Environments** under **Pair with T3 Server**. Each machine's icon carries a status light on its bottom-right corner: green when connected (or, for a machine agents use, reachable), amber while connecting, reconnecting or expiring, red when a pairing expired or a link fails, and hollow when disabled. A healthy machine shows no status text; any other state is also written beside it (Reconnecting…, Expires in N days, Expired, Disabled). Each row's actions sit on its name line and are always visible: the add-project button when the project is missing, any fix for a problem (Pair again, Enable, Ignore), Reconnect, Disable and Remove. The machine's address and server version are in the name's tooltip. On a connected machine running T3 Code 0.1.15 or later, including this computer, the pencil button renames it: the name is saved on that machine, so every device connected to it shows the new name; leave it empty to use the computer's own name. The remove (trash) button asks what to remove: **Remove from VS Code** stops showing its conversations here (nothing is deleted on that machine; agent access stays), and **Remove agent access** stops agents here from using it (its conversations stay; confirm before it is removed). Each option describes its effect; other actions are **Enable**, **Pair again** and **Ignore**. Folded, the title shows one dot: green when everything is fine, yellow when a machine is reconnecting or its pairing expires within 3 days, red when a pairing expired. Disabled machines and missing repositories never count; a missing repository only changes the individual machine’s green light. **Ignore** silences a machine's current problem until it reconnects or is paired again; ignores are shared by every profile. Machines that agents can use but that have no Conversations show the link's health (Reachable, Unreachable, Failing or Expired); an expired one shows a red **Agents (expired)** tag; click it to renew.
 
 A machine running T3 Code 0.1.11 or later keeps this computer signed in while you use it: its pairing renews itself and only ends if the machine signs this computer out or it goes unused for 30 days. It then shows **Expired** with **Pair again** and stays in the list. If this computer's clock is off, or a proxy in front of the machine changes requests, it says so and keeps retrying instead.
 
@@ -24,9 +24,7 @@ A machine paired before it was updated to T3 Code 0.1.11 keeps its old kind of p
 
 Paired machines and their credentials are stored once in VS Code's secret storage and shared by every profile on this computer, so pair each machine only once.
 
-With **Fork Features: Enabled** on a supported local fork server, VS Code automatically adds machines your local T3 server links to with **Full access**, using its own sign-in on each machine. **Manage Environments** labels these connections **Added automatically**. If a full-access link disappears or its access is reduced, VS Code removes its automatic connection and attempts to revoke its own sign-in there. Machines you paired yourself stay in your list. Choosing **Remove** or having your sign-in revoked is remembered across profiles, so automatic addition leaves that machine alone until you pair it again. A linked machine that cannot be automatically added appears as **Linked — Connect** in Manage Environments.
-
-Turn off **Fork Features: Add Linked Machines** (`t3-vscode.forkFeatures.addLinkedMachines`) under Connection to stop automatic additions while keeping link-following removal on. Turning off fork features pauses both automatic additions and removals.
+T3 Sidebar keeps a separate pairing catalog and credentials. Pair machines manually, even if T3 VSCode already has access to the same service.
 
 A remote session appears in Sessions only when its project's Git repository (upstream or origin remote) matches a folder in the window. Its row shows the machine name. You can read, reply, queue or steer, approve, rename, archive, pin, fork and use **Edit from here**; file links open in your local checkout. A disconnected machine's sessions stay listed while it reconnects, and commands sent meanwhile report it as disconnected. Each machine uses the single address in its pairing link.
 
@@ -42,32 +40,32 @@ Setup distinguishes a missing server, a stopped process, an unanswered probe, in
 
 A managed server shows **Managed by** its organization in Status and Environments. Its policy can disable provider choices, permission modes, webhook tasks or worktree settings; the affected controls show an explanation.
 
-Settings live in **Preferences → Settings → Extensions → T3 VSCode**, grouped under **Appearance**, **Reading**, **Composer**, **Usage**, **Refresh** and **Connection**. Use the native User/Workspace tabs to choose where values are saved, and each setting's **Reset Setting** action to restore its default.
+Settings live in **Preferences → Settings → Extensions → T3 Sidebar**, grouped under **Appearance**, **Reading**, **Composer**, **Usage**, **Refresh** and **Connection**. Use the native User/Workspace tabs to choose where values are saved, and each setting's **Reset Setting** action to restore its default.
 
 | Setting | Key | Default | Notes |
 | --- | --- | --- | --- |
-| Font Size: Interface | `t3-vscode.fontSizeInterface` | `16` | Chat text and navigation, 12–20 px. |
-| Font Size: Prompt | `t3-vscode.fontSizePrompt` | `14` | Message and queued-message editors, 12–20 px. |
-| Font Size: Code | `t3-vscode.fontSizeCode` | `13` | Code blocks, diffs and tool output, 10–18 px. |
-| Message Navigation | `t3-vscode.messageNavigation` | `left` | Rail placement: `left`, `right` or `off`. |
-| Send Shortcut | `t3-vscode.sendShortcut` | `enter` | When Enter sends: `enter`, `mod-enter-multiline` (Ctrl/Cmd+Enter once a message has several lines) or `mod-enter` (always Ctrl/Cmd+Enter). See [Send shortcut](#send-shortcut). |
-| Usage: Follow Active Conversation | `t3-vscode.usage.followActiveConversation` | `true` | Status meters track the focused chat's provider. |
-| Usage: Pinned Accounts | `t3-vscode.usage.pinnedAccounts` | `[]` | Accounts always shown in the status bar (per-account meters); when pooled, each pins its provider. |
-| Usage: Panel Accounts | `t3-vscode.usage.panelAccounts` | `pooled` | Account & Usage shows a provider's accounts averaged (`pooled`) or as one bar each (`perAccount`). |
-| Usage: Status Bar Accounts | `t3-vscode.usage.statusBarAccounts` | `pooled` | One status meter per provider (`pooled`) or per pinned account (`perAccount`). |
-| Usage: Pinned Providers | `t3-vscode.usage.pinnedProviders` | `[]` | Provider drivers always shown in the status bar when pooled, such as `claudeAgent`. |
-| Usage: Status Bar Windows | `t3-vscode.usage.statusBarWindows` | `["session", "week", "month"]` | Windows the status meters show; add `modelWeeks` for quotas such as Weekly Fable. |
-| Refresh: Default Interval Minutes | `t3-vscode.refresh.defaultIntervalMinutes` | `10` | Shared periodic refresh interval for usage and worktrees. Fractional minutes are supported; `0` disables periodic refresh. |
-| Refresh: Usage Interval Minutes | `t3-vscode.refresh.usageIntervalMinutes` | `null` | Inherit the default unless overridden. Usage adds up to 20% jitter. Explicit legacy seconds settings remain effective until overridden or reset. |
-| Refresh: Worktree Interval Minutes | `t3-vscode.refresh.worktreeIntervalMinutes` | `null` | Inherit the default unless overridden. Manual refresh and checkout-changing actions still update immediately. |
-| Scheduled Tasks: Default Speed | `t3-vscode.scheduledTasks.defaultSpeed` | `standard` | Speed new tasks start with on models that offer a service tier or fast mode: `standard` pins the standard tier; `inherit` leaves it to the server or Codex config. |
-| T3 Home | `t3-vscode.t3Home` | empty | Empty uses the default T3 home; set it to your server's data directory and reload VS Code. |
+| Font Size: Interface | `t3-sidebar.fontSizeInterface` | `16` | Chat text and navigation, 12–20 px. |
+| Font Size: Prompt | `t3-sidebar.fontSizePrompt` | `14` | Message and queued-message editors, 12–20 px. |
+| Font Size: Code | `t3-sidebar.fontSizeCode` | `13` | Code blocks, diffs and tool output, 10–18 px. |
+| Message Navigation | `t3-sidebar.messageNavigation` | `left` | Rail placement: `left`, `right` or `off`. |
+| Send Shortcut | `t3-sidebar.sendShortcut` | `enter` | When Enter sends: `enter`, `mod-enter-multiline` (Ctrl/Cmd+Enter once a message has several lines) or `mod-enter` (always Ctrl/Cmd+Enter). See [Send shortcut](#send-shortcut). |
+| Usage: Follow Active Conversation | `t3-sidebar.usage.followActiveConversation` | `true` | Status meters track the focused chat's provider. |
+| Usage: Pinned Accounts | `t3-sidebar.usage.pinnedAccounts` | `[]` | Accounts always shown in the status bar (per-account meters); when pooled, each pins its provider. |
+| Usage: Panel Accounts | `t3-sidebar.usage.panelAccounts` | `pooled` | Account & Usage shows a provider's accounts averaged (`pooled`) or as one bar each (`perAccount`). |
+| Usage: Status Bar Accounts | `t3-sidebar.usage.statusBarAccounts` | `pooled` | One status meter per provider (`pooled`) or per pinned account (`perAccount`). |
+| Usage: Pinned Providers | `t3-sidebar.usage.pinnedProviders` | `[]` | Provider drivers always shown in the status bar when pooled, such as `claudeAgent`. |
+| Usage: Status Bar Windows | `t3-sidebar.usage.statusBarWindows` | `["session", "week", "month"]` | Windows the status meters show; add `modelWeeks` for quotas such as Weekly Fable. |
+| Refresh: Default Interval Minutes | `t3-sidebar.refresh.defaultIntervalMinutes` | `10` | Shared periodic refresh interval for usage and worktrees. Fractional minutes are supported; `0` disables periodic refresh. |
+| Refresh: Usage Interval Minutes | `t3-sidebar.refresh.usageIntervalMinutes` | `null` | Inherit the default unless overridden. Usage adds up to 20% jitter. Explicit legacy seconds settings remain effective until overridden or reset. |
+| Refresh: Worktree Interval Minutes | `t3-sidebar.refresh.worktreeIntervalMinutes` | `null` | Inherit the default unless overridden. Manual refresh and checkout-changing actions still update immediately. |
+| Scheduled Tasks: Default Speed | `t3-sidebar.scheduledTasks.defaultSpeed` | `standard` | Speed new tasks start with on models that offer a service tier or fast mode: `standard` pins the standard tier; `inherit` leaves it to the server or Codex config. |
+| T3 Home | `t3-sidebar.t3Home` | empty | Empty uses the default T3 home; set it to your server's data directory and reload VS Code. |
 
-Font size changes apply immediately to every view and preserve conversations and drafts. The ⚙ **Settings** button in the sidebar title bar and the **T3 VSCode: Font Settings** command open that native settings page. Existing setting keys and saved values are preserved across versions.
+Font size changes apply immediately to every view and preserve conversations and drafts. The ⚙ **Settings** button in the sidebar title bar and the **T3 Sidebar: Font Settings** command open that native settings page. Settings from the original extension are independent.
 
 ## Sessions sidebar
 
-Set `"t3-vscode.chatLocation": "secondarySideBar"` to open sessions and new chats in **T3 Chat** beside your code. Show the Secondary Side Bar from View → Appearance. Use `editor` (default) to return to tabs. On older VS Code versions, drag T3 Chat from Explorer to the Secondary Side Bar once. Explicit editor commands, side chats, new remote chats and new worktree chats still open tabs.
+Select a session to read and reply in this sidebar. Use **Back to Sessions** to return to your search, or **Open in editor** for a full editor tab. The first visit shows Sessions. Later visits restore the last page for the workspace and server. To work on the right, move the whole T3 Sidebar view using VS Code’s layout controls.
 
 The sidebar has **Sessions**, **Worktrees** and **Tasks** tabs, each with its own **+** action. Sessions begin directly below search, with one **New Thread** button beside the search field and no project-name row. **Settled** and **Archive** have separate lists. Session activity appears beside the provider: minutes, hours and days through 7 days, then a local date; hover for the exact time.
 
@@ -75,7 +73,7 @@ Use the sort button beside **+** to order sessions by last activity or title, as
 
 Use a session’s actions menu → **Tags → Add tag…** to add a tag, or remove an existing tag from the same menu. Click the tag icon left of the sort button to filter Sessions: check one or more tags (a session shows when it has any of them) or choose **Clear**. The same menu holds **Hide tagged threads** for each environment with hidden tags, which turns T3's hide setting on or off for that server and therefore also hides those threads in T3's web app. Drag a pinned session’s grip to reorder it, or focus the grip and use the up/down arrow keys.
 
-Select a session to open its editor tab; if it is already open, the extension reveals that tab. Use VS Code's editor groups, group locking and tab/window movement to arrange chat beside your code. The globe opens the current session in your default browser, using localhost for a loopback server so it can reuse your paired browser session. Working sessions show a static icon and elapsed minutes; a session that is only waiting on delegated subagents or other background work shows a calmer, muted "Waiting" badge instead; Input/Approval badges and VS Code notifications highlight sessions needing a response.
+Choose the editor icon on a session row to open or reveal its editor tab. Use VS Code's editor groups, group locking and tab/window movement to arrange chat beside your code. The globe opens the current session in your default browser, using localhost for a loopback server so it can reuse your paired browser session. Working sessions show a static icon and elapsed minutes; a session that is only waiting on delegated subagents or other background work shows a calmer, muted "Waiting" badge instead; Input/Approval badges and VS Code notifications highlight sessions needing a response.
 
 The sidebar title has **Reconnect**, **Open Web UI** and **Settings**, plus its overflow actions; the sidebar itself has no footer. Right-click a session to rename, pin, settle, archive, restore or delete it. The editor has its conversation breadcrumb, browser shortcut and thread actions.
 
@@ -138,13 +136,13 @@ An already-missing environment only updates its record; it never causes checkout
 
 **Account & Usage** starts collapsed. Expand it to refresh limits and see the selected provider's reported update time. In **Per account**, when a provider reports more than one kind of limit, click a window's title (Session, Week, Fable, Month…) to fold it; a folded window keeps the lowest remaining share on its title line. Folded windows are remembered. **Pooled** windows are one line each and do not fold.
 
-The dropdown lists providers (Claude, Codex…). Each combines its own harness account with every account a usage hub configured in T3 (**Settings → Usage providers**, such as CLI Proxy) reports for it; T3 VSCode needs no setup of its own. With several accounts, a small dropdown beside Refresh switches between **Pooled** (each window's average remaining, with the soonest account's reset; hover the reset to see which account) and **Per account** (one equal-length bar per account in every window; hover a bar for its email). A harness signed in with an API key reports no limits, so its windows read “unavailable” without an error; a hub that cannot be read still shows its error.
+The dropdown lists providers (Claude, Codex…). Each combines its own harness account with every account a usage hub configured in T3 (**Settings → Usage providers**, such as CLI Proxy) reports for it; T3 Sidebar needs no setup of its own. With several accounts, a small dropdown beside Refresh switches between **Pooled** (each window's average remaining, with the soonest account's reset; hover the reset to see which account) and **Per account** (one equal-length bar per account in every window; hover a bar for its email). A harness signed in with an API key reports no limits, so its windows read “unavailable” without an error; a hub that cannot be read still shows its error.
 
-The status bar shows a small provider icon followed by reported session/week/month percentages, such as `S 94% · W 77% · M 72%`. Unreported windows are omitted; a single window uses its full name, such as `Week 77%`, and no reported windows show `Usage unavailable`. Hover for all windows and reset times, or click to expand Account & Usage for that provider. Use the Command Palette's **T3 VSCode: Configure Status Meters** command or **Status meters** in Account & Usage to choose pooled or per-account meters, follow the focused chat, pin providers or accounts, and pick which windows appear. A pooled meter's tooltip lists each account. **T3 VSCode: Refresh Usage Meters** refreshes the figures immediately rather than waiting for the interval.
+The status bar shows a small provider icon followed by reported session/week/month percentages, such as `S 94% · W 77% · M 72%`. Unreported windows are omitted; a single window uses its full name, such as `Week 77%`, and no reported windows show `Usage unavailable`. Hover for all windows and reset times, or click to expand Account & Usage for that provider. Use the Command Palette's **T3 Sidebar: Configure Status Meters** command or **Status meters** in Account & Usage to choose pooled or per-account meters, follow the focused chat, pin providers or accounts, and pick which windows appear. A pooled meter's tooltip lists each account. **T3 Sidebar: Refresh Usage Meters** refreshes the figures immediately rather than waiting for the interval.
 
 ### Automatic refresh
 
-Usage refreshes once when T3 VSCode connects and then inherits **Refresh: Default Interval Minutes**, initially 10. Set **Refresh: Usage Interval Minutes** for a separate cadence; fractional values work and `0` disables periodic refresh. Each usage wait adds up to 20% random jitter, so the default means ten to twelve minutes. Explicit values in the deprecated `t3-vscode.usage.refreshIntervalSeconds` setting remain effective until you set a new usage override or reset that legacy value. The legacy minimum of 15 seconds does not apply to the new minute settings.
+Usage refreshes once when T3 Sidebar connects and then inherits **Refresh: Default Interval Minutes**, initially 10. Set **Refresh: Usage Interval Minutes** for a separate cadence; fractional values work and `0` disables periodic refresh. Each usage wait adds up to 20% random jitter, so the default means ten to twelve minutes. Explicit values in the deprecated `t3-sidebar.usage.refreshIntervalSeconds` setting remain effective until you set a new usage override or reset that legacy value. The legacy minimum of 15 seconds does not apply to the new minute settings.
 
 A refresh makes T3 rescan provider transcripts and re-probe provider instances, which competes with sending a message on the same server:
 
@@ -156,11 +154,11 @@ Shared credentials are deduplicated; separate subscriptions keep separate meters
 
 ## Editor chats and drafts
 
-Open the **T3 VSCode** activity bar view. **T3 VSCode: Open New Chat in Editor Tab** creates a fresh conversation in the active editor group, even when another chat is already open. The chat-header **+** creates a new chat in that header's editor group.
+Open the **T3 Sidebar** activity bar view. **T3 Sidebar: Open New Chat in Editor Tab** creates a fresh conversation in the active editor group, even when another chat is already open. The chat-header **+** creates a new chat in that header's editor group.
 
-Each chat header has a default-closed **History** picker for switching conversations within that tab, including when the sidebar is on another monitor. It keeps drafts with their conversations and provides search, status badges, collapsed subagents and separate Settled/Archive lists.
+Each editor has a **History** picker for switching conversations within that tab. The sidebar uses **Back to Sessions** instead.
 
-Each editor tab retains its conversation and draft. Text, cursor position, references and attachments recover after closing the tab or restarting VS Code; concurrent tabs keep separate drafts. These recovery records belong to the extension and remain separate from T3 web UI drafts. Session selection and input notifications reveal an already open conversation instead of duplicating its tab. Creating another conversation leaves existing editor drafts intact. Double-click the chat header title to rename a conversation. Tab titles follow conversation names and live renames; closing a tab keeps conversations running in other views.
+The same conversation can be visible in both places. Its most recent editor remains in control until you click **Continue here** in the other view. This moves text, references, attachments and selection. Resolve failed uploads before switching. The new editor starts its undo history at the transferred draft. The read-only view supports copying and reviewing diffs. Only the editor in control can send, approve, stop or change queued messages. Separate conversations keep their own drafts.
 
 Closing a newly created chat without typing, adding a reference/attachment or sending a message removes that untouched empty conversation after its last chat surface closes. Typing and later clearing still preserves it, as does managing the thread or renaming/pinning it in the Web UI. Preexisting empty conversations stay available.
 
@@ -192,7 +190,7 @@ In a session where no agent is working, **Ctrl+Enter** (Cmd+Enter on macOS) send
 
 ### Send shortcut
 
-**Composer → Send Shortcut** (`t3-vscode.sendShortcut`) chooses when Enter sends, as T3 Code's own **Send shortcut** setting does. It applies to every chat tab and to typed answers in question cards, and changes take effect immediately.
+**Composer → Send Shortcut** (`t3-sidebar.sendShortcut`) chooses when Enter sends, as T3 Code's own **Send shortcut** setting does. It applies to every chat tab and to typed answers in question cards, and changes take effect immediately.
 
 | Value | Enter | Ctrl+Enter (Cmd+Enter on macOS) |
 | --- | --- | --- |
@@ -220,11 +218,11 @@ The model picker browses configured provider instances and Favorites. Search fin
 
 By default, favorites, visibility and ordering are saved in VS Code. Configure them with the picker's stars and **Manage models** controls. Custom models continue to come from the conversation's T3 server.
 
-Enable **Fork Features: Enabled** (`t3-vscode.forkFeatures.enabled`) under **Connection** in native Settings to use shared model preferences when the connected server supports them. This setting is off by default and only applies to the busFred/myt3code fork. The picker reads the conversation's server settings, and changes also apply on other connected, supported fork servers with the same provider instance and driver. Each machine retains its own extra models in its order. Official T3 Code and unsupported servers continue using VS Code's saved preferences. Turn the setting off at any time to return to those saved preferences.
+Model ordering, visibility and favorites are local to T3 Sidebar. Pairing another machine does not synchronize those preferences.
 
 ## References, citations and attachments
 
-Select text in a file and press **Ctrl+K** (**Cmd+K** on macOS), or choose **Reference Editor Selection** from its context menu, to insert a compact reference such as `@README.md:43-46` at the last-used chat's prompt cursor. **Alt+K** remains available. The shortcut preserves existing prompt text and includes the exact selected text, including unsaved changes, when you send; removing the inline reference omits its snapshot. If no chat is open, the shortcut opens an editor chat; browsing sidebar usage preserves the last focused editor target.
+Select code and choose **Add Selection to T3 Sidebar** from the context menu. T3 Sidebar inserts a reference such as `@README.md:43-46` in the most recently used chat. If that view is read-only, the editable view receives it. With no chat target, a new sidebar draft opens. No message is sent automatically. To assign a shortcut, search Keyboard Shortcuts for `t3-sidebar.insertReference`. Ctrl+K and Alt+K remain unbound by default.
 
 Select text in an assistant or user message, right-click and choose **Quote**. The quote/comment box opens; save with or without a comment to insert the reference at the last prompt cursor position, replacing selected prompt text when present. Cancel leaves the draft unchanged. Then Ctrl/Cmd+click the inline reference, or plain-click its quote chip, to edit it; **Alt+Enter** opens the reference at the cursor. A plain click on an inline reference only moves the caret, so its text can be edited by hand. Removing the quote chip also removes its inline references, and deleting an inline reference prevents that quote from being sent. Quotes keep their T3 source link and readable text when sent; saved source links can reopen and highlight the source message. References and drafts stay with their own conversation and view.
 
@@ -240,7 +238,7 @@ Chat and command text use the theme's editor foreground for stronger contrast, w
 
 Chat stays in one virtualized column at every editor size; the two-column experiment has been removed for performance.
 
-Use the message rail to preview and jump through past prompts and responses with the pointer, mouse wheel or keyboard. **Latest** returns to the live end. **T3 VSCode: Message Navigation** in native Settings offers **Left**, **Right** and **Off**, with Left as the default. Jumps are instant and preserve the composer draft; returning to the bottom resumes following streamed replies.
+Use the message rail to preview and jump through past prompts and responses with the pointer, mouse wheel or keyboard. **Latest** returns to the live end. **T3 Sidebar: Message Navigation** in native Settings offers **Left**, **Right** and **Off**, with Left as the default. Jumps are instant and preserve the composer draft; returning to the bottom resumes following streamed replies.
 
 ### MCP Apps
 
@@ -276,7 +274,7 @@ Select **Message text only (progressive)** in Find to stream compatible plain-qu
 
 **Tasks** lists the selected project's scheduled work, including independent tasks with no parent conversation. With one project, the list starts directly at **TASKS**; a project selector appears only when multiple projects are available. The chat header's **Scheduled** button lists only tasks with a known origin in that session. Existing tasks whose origin T3 does not record remain in the project list as **Origin unknown**; result destinations are not treated as proof of origin. Origin associations created by this extension are saved locally in VS Code, scoped to server/project/task.
 
-Click a task to edit it on a secondary sidebar page. Choose its model, advertised effort, prompt, schedule, result destination and enabled state. Model changes apply only to the task. Models with a speed option also get a **Speed** select, whose **Server default** entry leaves the speed unset. New tasks use advertised **GPT-6 Luna / Low** when available, at Standard speed unless `t3-vscode.scheduledTasks.defaultSpeed` is `inherit`; otherwise choose a model explicitly. **Save task** updates future runs and returns to the list; **Run now** is separate. **Back** retains the task draft, and **Cancel** discards it. Unsupported newer schedules stay visible with enable/run controls, but require T3 Web for full editing.
+Click a task to edit it on a secondary sidebar page. Choose its model, advertised effort, prompt, schedule, result destination and enabled state. Model changes apply only to the task. Models with a speed option also get a **Speed** select, whose **Server default** entry leaves the speed unset. New tasks use advertised **GPT-6 Luna / Low** when available, at Standard speed unless `t3-sidebar.scheduledTasks.defaultSpeed` is `inherit`; otherwise choose a model explicitly. **Save task** updates future runs and returns to the list; **Run now** is separate. **Back** retains the task draft, and **Cancel** discards it. Unsupported newer schedules stay visible with enable/run controls, but require T3 Web for full editing.
 
 For a one-time task, choose **Once** and set **Run on**. For a webhook task, choose **Webhook**, add any filters (all must match), and save to create the endpoint. Reopen the task to copy an available public endpoint, rotate its token or inspect **Recent deliveries** and their details. Rotation invalidates the old URL; a public URL requires a T3 Connect link. Policy blocks appear in the task editor.
 
@@ -290,6 +288,45 @@ In the VS Code window/profile where you want to use it, open **Extensions → �
 code --user-data-dir /tmp/t3-vscode-preview/user-data --extensions-dir /tmp/t3-vscode-preview/extensions --shared-data-dir /tmp/t3-vscode-preview/shared-data --install-extension ./target-installer/t3-vscode-<version>.vsix
 ```
 
-The installed extension normally discovers your already-running T3 service under `~/.t3`. Leave **T3 VSCode: T3 Home** empty to use that default; an explicit setting or `T3CODE_HOME` overrides it. Packaging does not install the extension or start a server.
+The installed extension normally discovers your already-running T3 service under `~/.t3`. Leave **T3 Sidebar: T3 Home** empty to use that default; an explicit setting or `T3CODE_HOME` overrides it. Packaging does not install the extension or start a server.
 
-Time display follows **T3 VSCode: Time Format** in native VS Code settings: **Automatic** uses the webview locale default, while **12-hour** and **24-hour** override it across timestamps and tooltips. Automatic does not necessarily match a customized operating-system clock.
+Time display follows **T3 Sidebar: Time Format** in native VS Code settings: **Automatic** uses the webview locale default, while **12-hour** and **24-hour** override it across timestamps and tooltips. Automatic does not necessarily match a customized operating-system clock.
+
+## Scope and limitations
+
+- Requires VS Code 1.100 or later and a separately running local T3 service.
+- Other machines can be added by pairing link (**T3 Sidebar: Add Environment from Pairing Link**). Their sessions for the same repository appear in Sessions; available actions depend on the remote server’s capabilities. See the [user guide](#other-machines).
+- Specialized tool previews and interactive checkpoint restore remain later work; rendering is not full web-app parity.
+- No embedded terminal, and moving a chat between windows is unverified.
+
+## Editor gallery
+
+These screenshots show inherited editor features with synthetic conversations. The sidebar navigation and branding have changed.
+
+![T3 VSCode with workspace sessions, rendered cross-entropy equations and a comparison table](screenshots/math-and-sessions.png)
+
+*Sessions beside the conversation. Equations, tables and code render in the editor tab.*
+
+![A response's changed-file summary in chat beside VS Code's side-by-side diff editor showing the agent's edit to trainer/metrics.py](screenshots/response-diff.png)
+
+*A response's agent-only changes, opened in VS Code's read-only diff editor.*
+
+![Find in session showing five highlighted matches for "gradient" above the conversation](screenshots/find-in-session.png)
+
+*Find in session searches the whole recorded conversation.*
+
+![The model picker listing Codex and Claude models with a starred favorite, above the effort and permission controls](screenshots/models-and-effort.png)
+
+*Any model the server advertises, with its effort and permission mode.*
+
+![A Mermaid training pipeline and an interactive experiment comparison inside T3 VSCode](screenshots/diagrams-and-graphics.png)
+
+*Mermaid diagrams and T3 HTML graphics render in the transcript.*
+
+![The sidebar task editor with a name, prompt, model, reasoning effort and a daily schedule](screenshots/scheduled-tasks.png)
+
+*Scheduled tasks get their own model, effort and schedule.*
+
+![Selecting assistant text and commenting on a quote in T3 VSCode's light theme](screenshots/quotes-and-code.png)
+
+*Quote a passage and comment on it; the reference lands at your prompt cursor.*

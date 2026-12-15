@@ -2,7 +2,7 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "T3 VSCode: Run Extension (Isolated Server, Default Profile)",
+      "name": "T3 Sidebar: Run Extension (Isolated Server, Default Profile)",
       "type": "extensionHost",
       "request": "launch",
       "runtimeExecutable": "${execPath}",
@@ -16,14 +16,14 @@
         "${workspaceFolder}"
       ],
       "env": {
-        "T3CODE_HOME": "/tmp/t3-vscode-dev-${workspaceFolderBasename}",
+        "T3CODE_HOME": "/tmp/t3-sidebar-dev-${workspaceFolderBasename}",
         "T3_SERVICE_LAUNCHER_CONTEXT": null,
         "T3_BOOT_SERVICE_UNIT": null
       },
       "outFiles": ["${workspaceFolder}/dist/**/*.mjs"],
       "sourceMaps": true,
       "skipFiles": ["<node_internals>/**"],
-      "preLaunchTask": "T3 VSCode: prepare development host"
+      "preLaunchTask": "T3 Sidebar: prepare development host"
     }
   ]
 }

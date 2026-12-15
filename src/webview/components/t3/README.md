@@ -6,14 +6,11 @@ These components were copied from `apps/web/src/components/` in T3 Code at
 - `WorkLog.tsx`: tool/work rows and their expanded details.
 - `ComposerPendingApprovalPanel.tsx`: pending approval presentation.
 - `TimelineSystemDivider.tsx`: system-event rows.
-- `T3Wordmark.tsx`: upstream wordmark.
 
 Portable helpers from the same revision also retain the upstream algorithms:
 
 - `assistantTextSelection.ts` from `apps/web/src/lib/`: rendered text ranges,
   normalized positions and source matching for assistant citations.
-- `selectionActions.ts` from `apps/web/src/lib/`: mouse and keyboard selection
-  gestures, dismissal and toolbar positioning.
   `captureAssistantMessageOpening` was added from T3 Code 0.1.10 (`c0f85e7f79`)
   for replies to a response.
 - `modelPickerSearch.ts` from `apps/web/src/components/chat/`: fuzzy model search
