@@ -588,6 +588,22 @@ async function verifyUndo({
       await closeSide.click()
       await (await conversationTab(view)).click()
     }
+    for (const selected of [true, false]) {
+      const kind = selected ? 'selection' : 'whole file'
+      await scenario(view, `${label}: Ctrl+Alt+L / ${kind}`, async () => {
+        await openReferenceFile()
+        await workbench.keyboard.press('Control+Home')
+        if (selected) await workbench.keyboard.press('Shift+End')
+        await workbench.keyboard.press('Control+Alt+l')
+        await view.wait(
+          `document.querySelector('${message}').value.includes('@undo-reference.ts') && document.activeElement === document.querySelector('${message}')`,
+        )
+        assert.match(
+          await value(view),
+          selected ? /@undo-reference\.ts:1\b/ : /@undo-reference\.ts(?:\s|$)/,
+        )
+      })
+    }
     await scenario(view, `${label}: editor reference / hidden tab`, async () => {
       await writeFile(join(home, 'workspace/undo-reference.ts'), 'const undoReference = 1;\n')
       await openReferenceFile()

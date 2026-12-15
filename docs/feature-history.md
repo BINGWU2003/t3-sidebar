@@ -51,7 +51,7 @@ The published v0.1.16 includes selected-text image descriptions, local model man
 | [Status bar meters](#status-bar-meters) | Shows pooled provider or per-account usage with configurable providers, accounts, windows and automatic refresh. | v0.0.7 | v0.3.7 |
 | [Shared refresh settings](#shared-refresh-settings) | Minute-based default and usage/worktree overrides, including fractional intervals. | v0.2.0 | v0.2.0 |
 | [Native file links](#native-file-links) | Opens chat-linked files and ranges in VS Code and reveals VSIX packages in the system file manager. | v0.0.1 | Unreleased |
-| [Editor references](#editor-references) | Insert checkout-aware file references in the most recent editable chat. | v0.0.4 | Unreleased |
+| [Editor references](#editor-references) | Ctrl+Alt+L adds selected code or the current file to the most recent editable chat. | v0.0.4 | Unreleased |
 | [Assistant citations](#assistant-citations) | Inserts user and assistant message quotes at the prompt cursor with comments and source links. | v0.0.4 | v0.3.15 |
 | [Response forks](#response-forks) | One timestamped response footer per run, with a supported fork at its settled end. | v0.0.5 | v0.3.16 |
 | [Saved turn diffs](#saved-turn-diffs) | Shows agent-only response files, counts, the current checkpoint checkout branch and files merged in from a subagent checkout. | v0.0.6 | v0.3.0 |
@@ -1975,7 +1975,9 @@ Native Date Format and Time Format settings use dropdowns only: seven short-date
 
 #### Unreleased — T3 Sidebar
 
-- Route references to the owner of the last focused conversation, or create a sidebar draft when none is available. Choose **Add Selection to T3 Sidebar** from the editor context menu. Assign shortcuts in VS Code if desired.
+- Press **Ctrl+Alt+L** in a file editor to add the selected code with its range, or the whole file without a line number when nothing is selected. The context menu and existing custom bindings keep their behavior.
+- Independent regression review against `486f019` found no blockers. Browser tests passed. Isolated Windows VS Code verified both shortcut cases with single-step undo and redo in new chats, Sessions tabs, the sidebar and both directions of draft handoff.
+- Route references to the owner of the last focused conversation, or create a sidebar draft when none is available.
 
 #### Unreleased — optional whole-file references
 

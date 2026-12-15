@@ -219,6 +219,16 @@
         "icon": "$(graph)"
       }
     ],
+    "keybindings": [
+      {
+        "key": "ctrl+alt+l",
+        "command": "t3-sidebar.insertReference",
+        "when": "editorTextFocus && resourceScheme == file",
+        "args": {
+          "omitCursorLine": true
+        }
+      }
+    ],
     "menus": {
       "commandPalette": [
         {
