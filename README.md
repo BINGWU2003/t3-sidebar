@@ -1,12 +1,14 @@
-# T3 VSCode
+# T3 Sidebar
 
-A VS Code client for a separately running [T3 Code](https://github.com/pingdotgg/t3code) server: workspace sessions and agent chat in editor tabs, beside your code instead of in a browser. Colors follow your VS Code theme.
+Chat with [T3 Code](https://github.com/pingdotgg/t3code) agents in the VS Code sidebar. Choose a workspace session, review changes, respond to approvals and keep typing beside your code. Use **Open in editor** for a wider view.
 
-Install it from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=hungtienhuang.t3-vscode); each version is also a [GitHub release](https://github.com/busFred/t3-vscode/releases) with its VSIX.
+If the same session is open twice, click **Continue here** to move its draft and editing controls. Returning to Sessions keeps the search and scroll position. T3 Sidebar stores its own settings and pairing credentials, so it can coexist with T3 VSCode.
+
+This is the development version of [BINGWU2003/t3-sidebar](https://github.com/BINGWU2003/t3-sidebar). See [Development](docs/development.md) to build and run it locally.
 
 ## In the editor
 
-Captured from the extension in an isolated VS Code window with synthetic conversations.
+These screenshots show inherited editor features with synthetic conversations. The sidebar navigation and branding have changed.
 
 ![T3 VSCode with workspace sessions, rendered cross-entropy equations and a comparison table](docs/screenshots/math-and-sessions.png)
 
@@ -43,7 +45,7 @@ Captured from the extension in an isolated VS Code window with synthetic convers
 | Sessions | Workspace-scoped projects, threads and subagents; rename, pin, settle, archive. |
 | Editor tabs | One conversation per tab, each with a durable draft and its own History picker. |
 | Rich transcripts | Markdown, code, tables, images, media, Mermaid, T3 HTML graphics, KaTeX math. |
-| Code-aware prompts | Ctrl/Cmd+K inserts a file reference; **Cite** quotes a reply; `@` files, `/` commands. |
+| Code-aware prompts | **Add Selection to T3 Sidebar** inserts a file reference; **Cite** quotes a reply; `@` files, `/` commands. |
 | Agent control | Server models, effort and permission modes, Stop, queue and steer, approvals. |
 | Review | Agent-only response diffs in VS Code's diff editor; full-history **Find in session**. |
 | Usage and tasks | Status-bar account meters; a Tasks tab for T3 scheduled work. |
@@ -54,14 +56,14 @@ T3 Code and its providers are separate applications you install and run yourself
 
 1. Install the T3 Code CLI — [installation guide](https://github.com/pingdotgg/t3code/blob/main/docs/user/install.md).
 2. Run `t3`, then connect a provider under **Settings → Providers**.
-3. In VS Code, open the **T3 VSCode** view and choose **Retry connection**.
+3. In VS Code, open the **T3 Sidebar** view and choose **Retry connection**.
 
 Pairing with the local server is automatic. Running T3 as a [background service](https://github.com/pingdotgg/t3code/blob/main/docs/user/background-service.md) is optional; if connection fails, **Connection details** names the failed stage.
 
 ## Scope and limitations
 
-- Alpha. Linux is the first verified platform.
-- Other machines can be added by pairing link (**T3 VSCode: Add Environment from Pairing Link**). Their sessions for the same repository appear in Sessions; starting sessions, checkout actions, saved-turn diffs and file restore are not yet available there. See the [user guide](docs/user-guide.md#other-machines).
+- Requires VS Code 1.100 or later and a separately running local T3 service.
+- Other machines can be added by pairing link (**T3 Sidebar: Add Environment from Pairing Link**). Their sessions for the same repository appear in Sessions; available actions depend on the remote server’s capabilities. See the [user guide](docs/user-guide.md#other-machines).
 - Specialized tool previews and interactive checkpoint restore remain later work; rendering is not full web-app parity.
 - No embedded terminal, and moving a chat between windows is unverified.
 

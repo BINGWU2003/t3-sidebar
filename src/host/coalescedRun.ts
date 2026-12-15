@@ -3,13 +3,24 @@
  * arrive, so the last pass always starts after the last call and an older pass never lands after a newer one.
  */
 export function coalescedRun(task: () => Promise<void>): () => Promise<void> {
-  let running: Promise<void> | null = null, again = false;
+  let running: Promise<void> | null = null,
+    again = false
   return () => {
-    if (running) { again = true; return running; }
+    if (running) {
+      again = true
+      return running
+    }
     running = (async () => {
-      try { do { again = false; await task().catch(() => undefined); } while (again); }
-      finally { running = null; }
-    })();
-    return running;
-  };
+      try {
+        do {
+          again = false
+          // oxlint-disable-next-line no-await-in-loop -- The next run coalesces requests received during the previous one.
+          await task().catch(() => undefined)
+        } while (again)
+      } finally {
+        running = null
+      }
+    })()
+    return running
+  }
 }

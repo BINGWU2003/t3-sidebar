@@ -1,13 +1,16 @@
 packages:
-  - vendor/*
+  - '.'
 overrides:
   effect: 4.2.0
 allowBuilds:
   esbuild: true
+  simple-git-hooks: true
   '@tailwindcss/oxide': true
   # Local VSIX packaging does not use Microsoft's signing binary.
   '@vscode/vsce-sign': false
 patchedDependencies:
+  't3-sdk@0.1.16': patches/t3-sdk@0.1.16.patch
   '@legendapp/list@3.3.5': patches/@legendapp__list@3.3.5.patch
 minimumReleaseAgeExclude:
   - effect@4.2.0
+  - t3-sdk@0.1.16

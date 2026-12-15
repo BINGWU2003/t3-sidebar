@@ -1,210 +1,267 @@
 {
-  "name": "t3-vscode",
-  "displayName": "T3 VSCode",
-  "description": "Alpha client for local T3 Code servers: workspace sessions, editor chat, rich messages and account usage.",
+  "name": "t3-sidebar",
+  "displayName": "T3 Sidebar",
   "version": "0.3.17",
-  "publisher": "hungtienhuang",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/busFred/t3-vscode.git"
-  },
   "private": true,
-  "type": "module",
-  "main": "./dist/extension.mjs",
-  "engines": {
-    "vscode": "^1.100.0"
-  },
+  "description": "Chat with T3 Code agents in the VS Code sidebar or editor. Browse workspace sessions, review changes and manage approvals.",
   "categories": [
     "Other"
   ],
-  "activationEvents": [],
+  "keywords": [
+    "ai",
+    "chat",
+    "claude",
+    "codex",
+    "latex",
+    "sessions",
+    "t3-code"
+  ],
+  "homepage": "https://github.com/BINGWU2003/t3-sidebar#readme",
+  "bugs": {
+    "url": "https://github.com/BINGWU2003/t3-sidebar/issues"
+  },
+  "license": "MIT",
+  "author": "BINGWU2003",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/BINGWU2003/t3-sidebar.git"
+  },
+  "publisher": "BINGWU2003",
+  "type": "module",
+  "main": "./dist/extension.mjs",
+  "scripts": {
+    "build": "pnpm run build:extension && pnpm run build:webview",
+    "build:extension": "tsdown",
+    "build:webview": "vite build && vite build -c vite.visuals.config.ts && node scripts/build-math.mjs",
+    "build:spike": "tsdown -c tsdown.spike.config.ts",
+    "spike": "pnpm run build:spike && node dist-spike/spike.mjs",
+    "dev:extension": "tsdown --watch",
+    "dev:webview": "vite build --watch",
+    "typecheck": "tsc --noEmit",
+    "vscode:prepublish": "pnpm run build && node scripts/generate-notices.mjs",
+    "package": "node scripts/package-vsix.mjs",
+    "test": "tsx --test src/host/*.test.ts src/shared/*.test.ts src/webview/*.test.ts scripts/*.test.mjs",
+    "format": "oxfmt --write .",
+    "format:check": "oxfmt --check .",
+    "lint": "oxlint .",
+    "lint:fix": "oxlint --fix .",
+    "boundaries": "node scripts/check-boundaries.mjs",
+    "check": "pnpm format:check && pnpm lint && pnpm boundaries && pnpm typecheck && pnpm test && pnpm build",
+    "prepare": "simple-git-hooks"
+  },
+  "dependencies": {
+    "@legendapp/list": "3.3.5",
+    "@pierre/diffs": "1.3.0-beta.10",
+    "clsx": "2.1.1",
+    "dompurify": "3.4.16",
+    "effect": "4.2.0",
+    "katex": "0.16.25",
+    "lucide-react": "0.564.0",
+    "mermaid": "11.17.2",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "react-markdown": "10.1.0",
+    "rehype-katex": "7.0.1",
+    "rehype-raw": "7.0.0",
+    "rehype-sanitize": "6.0.0",
+    "remark-gfm": "4.0.1",
+    "remark-math": "6.0.0",
+    "t3-sdk": "0.1.16",
+    "tailwind-merge": "3.4.0",
+    "ws": "^8.23.2"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.3",
+    "@types/hast": "3.0.5",
+    "@types/mdast": "4.0.4",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@types/vscode": "1.100.0",
+    "@types/ws": "^8.18.2",
+    "@vitejs/plugin-react": "^4.4.1",
+    "@vscode/vsce": "4.0.0",
+    "lint-staged": "16.4.0",
+    "micromark-util-types": "^2.0.2",
+    "oxfmt": "0.74.0",
+    "oxlint": "1.79.0",
+    "oxlint-tsgolint": "7.0.2004",
+    "playwright-core": "^1.63.0",
+    "remark-parse": "11.0.0",
+    "simple-git-hooks": "2.14.0",
+    "tailwindcss": "4.3.3",
+    "tsdown": "^0.22.0",
+    "tsx": "4.20.6",
+    "typescript": "^5.9.0",
+    "unified": "11.0.5",
+    "vite": "^6.3.3",
+    "vite-plugin-css-injected-by-js": "^3.5.2"
+  },
+  "simple-git-hooks": {
+    "pre-commit": "pnpm exec lint-staged"
+  },
   "contributes": {
     "viewsContainers": {
-      "secondarySidebar": [
-        { "id": "t3-chat", "title": "T3 Chat", "icon": "resources/t3-icon.svg" }
-      ],
       "activitybar": [
         {
-          "id": "t3-sidebar",
-          "title": "T3 VSCode",
+          "id": "t3-sidebar-container",
+          "title": "T3 Sidebar",
           "icon": "resources/t3-icon.svg"
         }
       ]
     },
     "views": {
-      "t3-chat": [
+      "t3-sidebar-container": [
         {
           "type": "webview",
-          "id": "t3.chat",
-          "name": "T3 Chat",
-          "when": "config.t3-vscode.chatLocation == secondarySideBar"
-        }
-      ],
-      "t3-sidebar": [
-        {
-          "type": "webview",
-          "id": "t3.webview",
-          "name": "T3 VSCode"
+          "id": "t3-sidebar.sessions",
+          "name": "T3 Sidebar"
         }
       ]
     },
     "commands": [
       {
-        "command": "t3-vscode.openInTab",
+        "command": "t3-sidebar.openInTab",
         "title": "Open New Chat in Editor Tab",
-        "category": "T3 VSCode",
+        "category": "T3 Sidebar",
         "icon": "$(add)"
       },
       {
-        "command": "t3-vscode.newThread",
+        "command": "t3-sidebar.newThread",
         "title": "New Thread",
-        "category": "T3 VSCode",
+        "category": "T3 Sidebar",
         "icon": "$(add)"
       },
       {
-        "command": "t3-vscode.showUsage",
+        "command": "t3-sidebar.showUsage",
         "title": "Account & Usage",
-        "category": "T3 VSCode",
+        "category": "T3 Sidebar",
         "icon": "$(graph)"
       },
       {
-        "command": "t3-vscode.showThreads",
+        "command": "t3-sidebar.showThreads",
         "title": "Sessions",
-        "category": "T3 VSCode",
+        "category": "T3 Sidebar",
         "icon": "$(history)"
       },
       {
-        "command": "t3-vscode.threadActions",
+        "command": "t3-sidebar.threadActions",
         "title": "Thread Actions",
-        "category": "T3 VSCode"
+        "category": "T3 Sidebar"
       },
       {
-        "command": "t3-vscode.pair",
+        "command": "t3-sidebar.pair",
         "title": "Pair with T3 Server",
-        "category": "T3 VSCode",
+        "category": "T3 Sidebar",
         "icon": "$(plug)"
       },
       {
-        "command": "t3-vscode.fontSettings",
+        "command": "t3-sidebar.fontSettings",
         "title": "Font Settings",
-        "category": "T3 VSCode",
+        "category": "T3 Sidebar",
         "icon": "$(text-size)"
       },
       {
-        "command": "t3-vscode.insertReference",
-        "title": "Reference Editor Selection",
-        "category": "T3 VSCode"
+        "command": "t3-sidebar.insertReference",
+        "title": "Add Selection to T3 Sidebar",
+        "category": "T3 Sidebar"
       },
       {
-        "command": "t3-vscode.reconnect",
+        "command": "t3-sidebar.reconnect",
         "title": "Reconnect to T3 Server",
-        "category": "T3 VSCode",
+        "category": "T3 Sidebar",
         "icon": "$(refresh)"
       },
       {
-        "command": "t3-vscode.addEnvironment",
+        "command": "t3-sidebar.addEnvironment",
         "title": "Add Environment from Pairing Link",
-        "category": "T3 VSCode",
+        "category": "T3 Sidebar",
         "icon": "$(remote)"
       },
       {
-        "command": "t3-vscode.manageEnvironments",
+        "command": "t3-sidebar.manageEnvironments",
         "title": "Manage Environments",
-        "category": "T3 VSCode",
+        "category": "T3 Sidebar",
         "icon": "$(server-environment)"
       },
       {
-        "command": "t3-vscode.openWebUi",
+        "command": "t3-sidebar.openWebUi",
         "title": "Open Web UI",
-        "category": "T3 VSCode",
+        "category": "T3 Sidebar",
         "icon": "$(globe)"
       },
       {
-        "command": "t3-vscode.settings",
+        "command": "t3-sidebar.settings",
         "title": "Settings",
-        "category": "T3 VSCode",
+        "category": "T3 Sidebar",
         "icon": "$(gear)"
       },
       {
-        "command": "t3-vscode.refreshUsage",
+        "command": "t3-sidebar.refreshUsage",
         "title": "Refresh Usage Meters",
-        "category": "T3 VSCode",
+        "category": "T3 Sidebar",
         "icon": "$(refresh)"
       },
       {
-        "command": "t3-vscode.configureUsage",
+        "command": "t3-sidebar.configureUsage",
         "title": "Configure Status Meters",
-        "category": "T3 VSCode",
+        "category": "T3 Sidebar",
         "icon": "$(graph)"
-      }
-    ],
-    "keybindings": [
-      {
-        "command": "t3-vscode.insertReference",
-        "key": "ctrl+k",
-        "mac": "cmd+k",
-        "when": "editorTextFocus && editorHasSelection && resourceScheme == file"
-      },
-      {
-        "command": "t3-vscode.insertReference",
-        "key": "alt+k",
-        "mac": "alt+k",
-        "when": "editorTextFocus"
       }
     ],
     "menus": {
       "commandPalette": [
         {
-          "command": "t3-vscode.newThread",
+          "command": "t3-sidebar.newThread",
           "when": "false"
         }
       ],
       "editor/context": [
         {
-          "command": "t3-vscode.insertReference",
+          "command": "t3-sidebar.insertReference",
           "when": "editorTextFocus",
           "group": "t3"
         }
       ],
       "view/title": [
         {
-          "command": "t3-vscode.threadActions",
-          "when": "view == t3.webview",
+          "command": "t3-sidebar.threadActions",
+          "when": "view == t3-sidebar.sessions",
           "group": "1_thread"
         },
         {
-          "command": "t3-vscode.fontSettings",
-          "when": "view == t3.webview",
+          "command": "t3-sidebar.fontSettings",
+          "when": "view == t3-sidebar.sessions",
           "group": "3_appearance"
         },
         {
-          "command": "t3-vscode.pair",
-          "when": "view == t3.webview",
+          "command": "t3-sidebar.pair",
+          "when": "view == t3-sidebar.sessions",
           "group": "2_connection@1"
         },
         {
-          "command": "t3-vscode.addEnvironment",
-          "when": "view == t3.webview",
+          "command": "t3-sidebar.addEnvironment",
+          "when": "view == t3-sidebar.sessions",
           "group": "2_connection@2"
         },
         {
-          "command": "t3-vscode.manageEnvironments",
-          "when": "view == t3.webview",
+          "command": "t3-sidebar.manageEnvironments",
+          "when": "view == t3-sidebar.sessions",
           "group": "2_connection@3"
         },
         {
-          "command": "t3-vscode.reconnect",
-          "when": "view == t3.webview",
+          "command": "t3-sidebar.reconnect",
+          "when": "view == t3-sidebar.sessions",
           "group": "navigation@3"
         },
         {
-          "command": "t3-vscode.openWebUi",
-          "when": "view == t3.webview",
+          "command": "t3-sidebar.openWebUi",
+          "when": "view == t3-sidebar.sessions",
           "group": "navigation@4"
         },
         {
-          "command": "t3-vscode.settings",
-          "when": "view == t3.webview",
+          "command": "t3-sidebar.settings",
+          "when": "view == t3-sidebar.sessions",
           "group": "navigation@5"
         }
       ]
@@ -214,15 +271,7 @@
         "title": "Appearance",
         "order": 1,
         "properties": {
-          "t3-vscode.chatLocation": {
-            "type": "string",
-            "enum": ["editor", "secondarySideBar"],
-            "enumDescriptions": ["Open conversations in editor tabs.", "Reuse T3 Chat in the Secondary Side Bar."],
-            "default": "editor",
-            "scope": "window",
-            "description": "Where to open conversations from Sessions."
-          },
-          "t3-vscode.fontSizeInterface": {
+          "t3-sidebar.fontSizeInterface": {
             "type": "integer",
             "default": 16,
             "minimum": 12,
@@ -231,7 +280,7 @@
             "markdownDescription": "Base font size in pixels for T3 chat text, navigation and labels. Matches T3 Code's interface scaling. Changes apply immediately to the sidebar and all T3 editor tabs.",
             "order": 1
           },
-          "t3-vscode.fontSizePrompt": {
+          "t3-sidebar.fontSizePrompt": {
             "type": "integer",
             "default": 14,
             "minimum": 12,
@@ -240,7 +289,7 @@
             "description": "Font size in pixels for message and queued-message editors, independent of interface and code sizes. Changes apply immediately.",
             "order": 2
           },
-          "t3-vscode.fontSizeCode": {
+          "t3-sidebar.fontSizeCode": {
             "type": "integer",
             "default": 13,
             "minimum": 10,
@@ -249,7 +298,7 @@
             "description": "Font size in pixels for code blocks, diffs and tool output, independent of interface and prompt sizes. Changes apply immediately.",
             "order": 3
           },
-          "t3-vscode.timeFormat": {
+          "t3-sidebar.timeFormat": {
             "type": "string",
             "enum": [
               "12-hour",
@@ -262,9 +311,9 @@
               "4:03:22 PM",
               "16:03:22"
             ],
-            "markdownDescription": "Time display everywhere T3 VSCode shows a time: messages, tooltips, previews and search results. Examples show the same local time."
+            "markdownDescription": "Time display everywhere T3 Sidebar shows a time: messages, tooltips, previews and search results. Examples show the same local time."
           },
-          "t3-vscode.dateFormat": {
+          "t3-sidebar.dateFormat": {
             "type": "string",
             "enum": [
               "M/d/yyyy",
@@ -294,7 +343,7 @@
             ],
             "default": "yyyy-MM-dd",
             "scope": "window",
-            "markdownDescription": "Date display everywhere T3 VSCode shows a date: messages, tooltips, previews and search results. Examples use April 5, 2017.",
+            "markdownDescription": "Date display everywhere T3 Sidebar shows a date: messages, tooltips, previews and search results. Examples use April 5, 2017.",
             "order": 4
           }
         }
@@ -303,7 +352,7 @@
         "title": "Reading",
         "order": 2,
         "properties": {
-          "t3-vscode.messageNavigation": {
+          "t3-sidebar.messageNavigation": {
             "type": "string",
             "enum": [
               "left",
@@ -326,7 +375,7 @@
         "title": "Composer",
         "order": 3,
         "properties": {
-          "t3-vscode.sendShortcut": {
+          "t3-sidebar.sendShortcut": {
             "type": "string",
             "enum": [
               "enter",
@@ -354,72 +403,93 @@
         "title": "Usage",
         "order": 4,
         "properties": {
-          "t3-vscode.usage.followActiveConversation": {
+          "t3-sidebar.usage.followActiveConversation": {
             "type": "boolean",
             "default": true,
             "scope": "window",
             "description": "Show the remaining subscription limits of the provider used by the focused conversation. Session, week and month appear in that order.",
             "order": 1
           },
-          "t3-vscode.usage.pinnedAccounts": {
+          "t3-sidebar.usage.pinnedAccounts": {
             "type": "array",
             "items": {
               "type": "string"
             },
             "default": [],
             "scope": "window",
-            "markdownDescription": "Accounts to keep in the status bar alongside the active conversation when `#t3-vscode.usage.statusBarAccounts#` is `perAccount`; when pooled, each pins its provider. Use [Configure Status Meters](command:t3-vscode.configureUsage) to choose accounts. Only reported quota windows are shown.",
+            "markdownDescription": "Accounts to keep in the status bar alongside the active conversation when `#t3-sidebar.usage.statusBarAccounts#` is `perAccount`; when pooled, each pins its provider. Use [Configure Status Meters](command:t3-sidebar.configureUsage) to choose accounts. Only reported quota windows are shown.",
             "order": 2
           },
-          "t3-vscode.usage.panelAccounts": {
+          "t3-sidebar.usage.panelAccounts": {
             "type": "string",
-            "enum": ["pooled", "perAccount"],
-            "enumDescriptions": ["One bar per window: the average remaining across the provider's accounts, resetting when the soonest account does.", "One equal-length bar per account in every window; hover a bar for its account."],
+            "enum": [
+              "pooled",
+              "perAccount"
+            ],
+            "enumDescriptions": [
+              "One bar per window: the average remaining across the provider's accounts, resetting when the soonest account does.",
+              "One equal-length bar per account in every window; hover a bar for its account."
+            ],
             "default": "pooled",
             "scope": "window",
             "markdownDescription": "How Account & Usage shows a provider with several accounts, such as the Claude accounts a T3 usage hub reports. Also switchable from the dropdown in the panel.",
             "order": 3
           },
-          "t3-vscode.usage.statusBarAccounts": {
+          "t3-sidebar.usage.statusBarAccounts": {
             "type": "string",
-            "enum": ["pooled", "perAccount"],
-            "enumDescriptions": ["One meter per provider: the average remaining across its accounts.", "One meter for each account in `#t3-vscode.usage.pinnedAccounts#`."],
+            "enum": [
+              "pooled",
+              "perAccount"
+            ],
+            "enumDescriptions": [
+              "One meter per provider: the average remaining across its accounts.",
+              "One meter for each account in `#t3-sidebar.usage.pinnedAccounts#`."
+            ],
             "default": "pooled",
             "scope": "window",
-            "markdownDescription": "How the status bar shows providers with several accounts. Use [Configure Status Meters](command:t3-vscode.configureUsage) to choose.",
+            "markdownDescription": "How the status bar shows providers with several accounts. Use [Configure Status Meters](command:t3-sidebar.configureUsage) to choose.",
             "order": 4
           },
-          "t3-vscode.usage.pinnedProviders": {
+          "t3-sidebar.usage.pinnedProviders": {
             "type": "array",
             "items": {
               "type": "string"
             },
             "default": [],
             "scope": "window",
-            "markdownDescription": "Provider drivers (for example `claudeAgent`, `codex`) to keep in the status bar when meters are pooled. Use [Configure Status Meters](command:t3-vscode.configureUsage) to choose.",
+            "markdownDescription": "Provider drivers (for example `claudeAgent`, `codex`) to keep in the status bar when meters are pooled. Use [Configure Status Meters](command:t3-sidebar.configureUsage) to choose.",
             "order": 5
           },
-          "t3-vscode.usage.statusBarWindows": {
+          "t3-sidebar.usage.statusBarWindows": {
             "type": "array",
             "items": {
               "type": "string",
-              "enum": ["session", "week", "modelWeeks", "month"]
+              "enum": [
+                "session",
+                "week",
+                "modelWeeks",
+                "month"
+              ]
             },
             "uniqueItems": true,
-            "default": ["session", "week", "month"],
+            "default": [
+              "session",
+              "week",
+              "month"
+            ],
             "scope": "window",
             "markdownDescription": "Quota windows the status bar meters show. `modelWeeks` adds model-specific weekly quotas such as Claude Fable or Opus.",
             "order": 6
           },
-          "t3-vscode.usage.refreshIntervalSeconds": {
+          "t3-sidebar.usage.refreshIntervalSeconds": {
             "type": "number",
             "default": 600,
             "minimum": 0,
             "scope": "window",
-            "markdownDescription": "How often, in seconds, to refresh provider usage for the status bar meters while connected. Each wait adds up to 20% random jitter, so the default 600 means 600 to 720 seconds. Usage is also refreshed once when T3 VSCode connects. A refresh that falls due while a message is being sent or a response is running waits for the session to go idle, so it is far less likely to delay your messages; one is forced through once the meters are five intervals stale. Automatic refreshes also pause while no meter is displayed, and the waiting refresh runs as soon as one appears. Values from 1 to 14 are raised to 15; `0` disables periodic refresh. Changes apply immediately.",
+            "markdownDescription": "How often, in seconds, to refresh provider usage for the status bar meters while connected. Each wait adds up to 20% random jitter, so the default 600 means 600 to 720 seconds. Usage is also refreshed once when T3 Sidebar connects. A refresh that falls due while a message is being sent or a response is running waits for the session to go idle, so it is far less likely to delay your messages; one is forced through once the meters are five intervals stale. Automatic refreshes also pause while no meter is displayed, and the waiting refresh runs as soon as one appears. Values from 1 to 14 are raised to 15; `0` disables periodic refresh. Changes apply immediately.",
             "order": 7,
             "included": false,
-            "markdownDeprecationMessage": "Use `#t3-vscode.refresh.usageIntervalMinutes#` (in minutes). Explicit legacy values remain active until a usage override is set."
+            "markdownDeprecationMessage": "Use `#t3-sidebar.refresh.usageIntervalMinutes#` (in minutes). Explicit legacy values remain active until a usage override is set."
           }
         }
       },
@@ -427,7 +497,7 @@
         "title": "Refresh",
         "order": 5,
         "properties": {
-          "t3-vscode.refresh.defaultIntervalMinutes": {
+          "t3-sidebar.refresh.defaultIntervalMinutes": {
             "type": "number",
             "default": 10,
             "minimum": 0,
@@ -435,7 +505,7 @@
             "markdownDescription": "Default periodic refresh interval in minutes for usage and worktrees. Fractional minutes are supported. `0` disables periodic refresh; connection and manual refreshes still run. Changes apply immediately.",
             "order": 1
           },
-          "t3-vscode.refresh.usageIntervalMinutes": {
+          "t3-sidebar.refresh.usageIntervalMinutes": {
             "type": [
               "number",
               "null"
@@ -446,7 +516,7 @@
             "markdownDescription": "Usage refresh interval in minutes. Leave unset or `null` to inherit the default (or an explicitly configured legacy usage interval). Fractional minutes are supported. `0` disables periodic refresh; connection and manual refreshes still run. Each wait adds up to 20% jitter. Refreshes wait while no meter is displayed or a session is busy, with a refresh forced after five intervals of staleness. Changes apply immediately.",
             "order": 2
           },
-          "t3-vscode.refresh.worktreeIntervalMinutes": {
+          "t3-sidebar.refresh.worktreeIntervalMinutes": {
             "type": [
               "number",
               "null"
@@ -463,7 +533,7 @@
         "title": "Scheduled tasks",
         "order": 6,
         "properties": {
-          "t3-vscode.scheduledTasks.defaultSpeed": {
+          "t3-sidebar.scheduledTasks.defaultSpeed": {
             "type": "string",
             "enum": [
               "standard",
@@ -484,54 +554,40 @@
         "title": "Connection",
         "order": 7,
         "properties": {
-          "t3-vscode.t3Home": {
+          "t3-sidebar.t3Home": {
             "type": "string",
             "default": "",
             "scope": "machine",
             "description": "T3 home directory (the server's data dir, default ~/.t3 or $T3CODE_HOME). Empty = auto. Change only to point at an isolated/dev server. Machine-scoped: a workspace cannot set it, because it decides which server receives this machine's credential.",
             "order": 1
-          },
-          "t3-vscode.forkFeatures.enabled": {
-            "type": "boolean",
-            "default": false,
-            "scope": "application",
-            "description": "Enable features that only work with the busFred/myt3code fork of T3 Code. Each connected server must support the feature.",
-            "order": 2
-          },
-          "t3-vscode.forkFeatures.addLinkedMachines": {
-            "type": "boolean",
-            "default": true,
-            "scope": "application",
-            "description": "Automatically add machines linked with full access by the local T3 Code fork server when fork features are enabled.",
-            "order": 3
           }
         }
       }
     ],
     "icons": {
-      "t3-vscode-codex": {
-        "description": "T3 VSCode codex provider icon",
+      "t3-sidebar-codex": {
+        "description": "T3 Sidebar codex provider icon",
         "default": {
           "fontPath": "./resources/provider-icons.woff",
           "fontCharacter": "\\E001"
         }
       },
-      "t3-vscode-claude": {
-        "description": "T3 VSCode claude provider icon",
+      "t3-sidebar-claude": {
+        "description": "T3 Sidebar claude provider icon",
         "default": {
           "fontPath": "./resources/provider-icons.woff",
           "fontCharacter": "\\E002"
         }
       },
-      "t3-vscode-kimi": {
-        "description": "T3 VSCode kimi provider icon",
+      "t3-sidebar-kimi": {
+        "description": "T3 Sidebar kimi provider icon",
         "default": {
           "fontPath": "./resources/provider-icons.woff",
           "fontCharacter": "\\E003"
         }
       },
-      "t3-vscode-other": {
-        "description": "T3 VSCode other provider icon",
+      "t3-sidebar-other": {
+        "description": "T3 Sidebar other provider icon",
         "default": {
           "fontPath": "./resources/provider-icons.woff",
           "fontCharacter": "\\E004"
@@ -540,85 +596,22 @@
     },
     "customEditors": [
       {
-        "viewType": "t3.session",
+        "viewType": "t3-sidebar.session",
         "displayName": "T3 Session or Task",
         "selector": [
           {
-            "filenamePattern": "*.t3-session"
+            "filenamePattern": "*.t3-sidebar-session"
           }
         ],
         "priority": "option"
       }
     ]
   },
-  "scripts": {
-    "build": "pnpm run build:extension && pnpm run build:webview",
-    "build:extension": "tsdown",
-    "build:webview": "vite build && vite build -c vite.visuals.config.ts && node scripts/build-math.mjs",
-    "build:spike": "tsdown -c tsdown.spike.config.ts",
-    "spike": "pnpm run build:spike && node dist-spike/spike.mjs",
-    "dev:extension": "tsdown --watch",
-    "dev:webview": "vite build --watch",
-    "typecheck": "tsc --noEmit",
-    "vscode:prepublish": "pnpm run build && node scripts/generate-notices.mjs",
-    "package": "node scripts/package-vsix.mjs",
-    "test": "tsx --test src/host/*.test.ts src/shared/*.test.ts src/webview/*.test.ts scripts/*.test.mjs"
-  },
-  "dependencies": {
-    "@legendapp/list": "3.3.5",
-    "@pierre/diffs": "1.3.0-beta.10",
-    "@t3tools/client-runtime": "workspace:*",
-    "@t3tools/contracts": "workspace:*",
-    "@t3tools/shared": "workspace:*",
-    "clsx": "2.1.1",
-    "dompurify": "3.4.16",
-    "effect": "4.2.0",
-    "katex": "0.16.25",
-    "lucide-react": "0.564.0",
-    "mermaid": "11.17.2",
-    "react": "^19.1.0",
-    "react-dom": "^19.1.0",
-    "react-markdown": "10.1.0",
-    "rehype-katex": "7.0.1",
-    "rehype-raw": "7.0.0",
-    "rehype-sanitize": "6.0.0",
-    "remark-gfm": "4.0.1",
-    "remark-math": "6.0.0",
-    "tailwind-merge": "3.4.0"
-  },
-  "devDependencies": {
-    "@types/hast": "3.0.5",
-    "@types/mdast": "4.0.4",
-    "@tailwindcss/vite": "4.3.3",
-    "@types/node": "^24.0.0",
-    "@types/react": "^19.1.0",
-    "@types/react-dom": "^19.1.0",
-    "@types/vscode": "1.100.0",
-    "@vitejs/plugin-react": "^4.4.1",
-    "@vscode/vsce": "4.0.0",
-    "micromark-util-types": "^2.0.2",
-    "playwright-core": "^1.63.0",
-    "tailwindcss": "4.3.3",
-    "tsdown": "^0.22.0",
-    "tsx": "4.20.6",
-    "typescript": "^5.9.0",
-    "vite": "^6.3.3",
-    "vite-plugin-css-injected-by-js": "^3.5.2"
-  },
+  "activationEvents": [],
   "icon": "resources/t3-extension.png",
   "preview": true,
-  "license": "MIT",
-  "homepage": "https://github.com/busFred/t3-vscode#readme",
-  "bugs": {
-    "url": "https://github.com/busFred/t3-vscode/issues"
+  "engines": {
+    "vscode": "^1.100.0"
   },
-  "keywords": [
-    "t3-code",
-    "chat",
-    "ai",
-    "codex",
-    "claude",
-    "sessions",
-    "latex"
-  ]
+  "packageManager": "pnpm@12.23.0"
 }

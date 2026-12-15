@@ -1,17 +1,48 @@
-# T3 VSCode 侧边栏 Agent UI 重构参考
+# T3 Sidebar 侧边栏 Agent UI 设计
 
-2026-12-15 · 设计提案，尚未实施。现有行为以[架构文档](../t3-vscode-architecture.md)、[功能历史](../feature-history.md)和[上一轮 UI 约定](ui-2026-11.md)为准。
+2026-12-15 · 核心交互已实现，原生剪贴板验收待完成。对应 [T3 Sidebar 重构方案](sidebar-refactor.md)。当前实现见[架构文档](../t3-vscode-architecture.md)、[功能历史](../feature-history.md)和[上一轮 UI 约定](ui-2026-11.md)。
 
-## 仓库与命名
+## 默认工作流
 
-建议保留 `t3-vscode`，从确认过的基线开 `refactor/sidebar-agent-ui` 分支。侧边栏和编辑器已经共享 React Webview、会话数据和宿主通信，可以逐步迁移，也能逐项回退。当前检出的是 `test`，建分支前先确认它是否包含希望保留的改动。
+[T3 Sidebar](https://github.com/BINGWU2003/t3-sidebar) 是独立扩展。用户从 Sessions 单击会话，在同一侧边栏读回复、处理审批、继续追问。编辑器保持可见，需要更多空间时选择「在编辑器打开」。
 
-| 目标 | 建议名称 | 仓库策略 |
+| 用户操作 | 预期结果 |
+| --- | --- |
+| 首次打开工作区 | 显示 Sessions。项目范围、多根工作区和远程环境筛选沿用现有规则 |
+| 再次打开 | 恢复该工作区上次停留的列表或聊天。临时断线保留页面，确认会话失效或不再可访问后回到列表 |
+| 单击会话或新建聊天 | 同栏切到对话。新建时沿用现有项目、工作树和环境选择流程 |
+| 返回 Sessions | 恢复搜索词、筛选、展开分组、滚动位置与键盘焦点。未发草稿可恢复，运行中的任务继续执行 |
+| 在编辑器打开 | 打开或定位到同一会话的编辑器标签。保留原处阅读位置，编辑权按下文规则处理 |
+| 移到右侧 | 通过 VS Code 原生布局移动整个视图。新版只提供同栏聊天和编辑器聊天，移除独立的辅助侧边栏聊天入口 |
+
+Sessions、会话头部、消息流、输入区和编辑器聊天统一使用 React 组件和 VS Code 主题。保留工作树、用量、定时任务和设置的现有能力，首轮仅做必要布局和导航适配。
+
+## 窄屏布局
+
+| 区域 | 常驻信息 | 空间不足时 |
 | --- | --- | --- |
-| 改进现有扩展，保留编辑器聊天 | T3 VSCode | 留在现有仓库，按阶段合并 |
-| 独立维护、单独发布以侧边栏为主的 T3 客户端 | T3 Sidebar，仓库名 `t3-sidebar` | 保留 Git 历史和许可证，独立管理版本与发布 |
+| Sessions | 新建、搜索、会话标题、运行中或等待处理状态 | 标题截断，保留状态和操作入口。分组、筛选和上下文菜单仍可键盘访问 |
+| 会话顶部 | 返回 Sessions、当前标题、在编辑器打开 | 标题单行省略，悬停和辅助技术可读全文。其余会话操作进入菜单 |
+| 消息流 | 正文占满可用宽度，连续成功工具调用合并为可展开摘要 | 错误、待审批项和需要用户回答的问题保持可见。展开后可以检查执行详情，仍可引用折叠内容 |
+| 文件变更 | 文件名、增删统计和原生 Diff 入口 | 长路径保留文件名并提供完整路径。代码、宽表格和公式在内容块内横向滚动 |
+| 待处理请求 | 请求内容、风险提示和允许的操作 | 长内容局部滚动，按钮可换行。只读方显示「在此继续」 |
+| 输入区 | 文字、引用、附件、模型、权限、发送或停止 | 随内容增高至上限后内部滚动，保留手动调高与重置。模型名可截断，权限始终可辨，低频选项进入更多菜单 |
 
-当前 Git 远端是 [BINGWU2003/t3-vscode](https://github.com/BINGWU2003/t3-vscode)，[扩展清单](../../package.json)指向 [busFred/t3-vscode](https://github.com/busFred/t3-vscode)，扩展 ID 为 `hungtienhuang.t3-vscode`。如果只想隔离上游开发，现有远端已经提供了独立的代码地址。公开发布前再确认仓库归属、发布者权限、名称可用性和扩展 ID。若要与原版共存，还要检查命令、视图和配置键冲突。
+沿用 `--vscode-*` 变量、现有折叠控件和无边框工具栏。窄屏和宽屏使用同一套消息语义。字体、主题、容器宽度变化时保留选区、草稿和滚动锚点。对照[会话与公式](../screenshots/math-and-sessions.png)、[文件变更](../screenshots/response-diff.png)和[引用](../screenshots/quotes-and-code.png)检查既有能力。
+
+## 双开与接管
+
+同一窗口中，同一环境的同一会话只有一个可编辑视图。打开第二个视图默认阅读，切换焦点不转移编辑权。不同会话可以分别编辑。
+
+| 情形 | 交互规则 |
+| --- | --- |
+| 另一处正在编辑 | 显示当前编辑位置和「在此继续」。允许阅读、复制、查看 Diff。禁止发送、审批、停止和修改队列 |
+| 点击「在此继续」 | 等待附件处理，转移文字、引用、附件、光标和选区。接收成功后原处只读。失败时明确提示，原处仍可编辑，支持重试 |
+| 接管完成 | 以转入的草稿为新撤销起点。接管后第一次输入再撤销，应恰好回到转入内容。浏览器撤销历史不跨视图传递 |
+| 从编辑器右键引用代码 | 优先最近使用的聊天。若最近的是只读视图，定位到同会话可编辑方。没有明确目标则在侧边栏新建草稿。待输入框恢复后按光标插入一次，不自动发送或接管 |
+| 切换会话时收到旧事件 | 旧请求不得插入新会话、停止新任务或覆盖新草稿。审批结果和运行状态同步给两处 |
+
+默认不占用原版 Ctrl+K 或 Alt+K，用户可自行绑定引用命令。宿主侧的授权、去重和恢复流程见[接管与失败恢复](sidebar-refactor.md#接管与失败恢复)。
 
 ## UI 源码导读
 
@@ -25,24 +56,21 @@
 | VS Code 原生 Chat · MIT | [消息渲染](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/contrib/chat/browser/widget/chatListRenderer.ts) · [输入区](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/contrib/chat/browser/widget/input/chatInputPart.ts) | 字号、行距、焦点和主题色。内部工作台组件无法直接作为扩展 API 使用 |
 | Roo Code · React · Apache-2.0 · 已归档 | [聊天组件](https://github.com/RooCodeInc/Roo-Code/tree/main/webview-ui/src/components/chat) | 补充参考模式切换和操作审批 |
 
-## 第一版交互建议
+## 接入顺序
 
-保留 Sessions 列表和现有的点击打开编辑器行为。先为会话增加一个可选的「在侧边栏聊天」入口，在同一侧边栏内切换列表与对话。这样可以验证窄屏体验，同时保留现有用户的工作流。
+1. **固定数据原型**　先验证用户能否在 300 px 宽度下不切走代码，读完回复、处理审批并继续追问。再对照 360、400 px 与宽编辑器。
+2. **只读聊天**　在 [App](../../src/webview/App.tsx)、[SidebarView](../../src/webview/components/SidebarView.tsx) 和 [ThreadList](../../src/webview/components/ThreadList.tsx) 接入同栏导航，复用 [TranscriptView](../../src/webview/components/TranscriptView.tsx)。拆开列表选中和当前聊天绑定，避免重复挂载会话选择器。
+3. **交互与接管**　由[宿主视图](../../src/host/editorProvider.ts)协调焦点和编辑权，复用 [ChatView](../../src/webview/components/ChatView.tsx)、[Composer](../../src/webview/components/Composer.tsx) 和 [PendingRequests](../../src/webview/components/PendingRequests.tsx)。以下矩阵通过后，将同栏聊天设为默认入口。
 
-| 区域 | 建议行为 |
+## 验收矩阵
+
+| 场景 | 必须观察到的结果 |
 | --- | --- |
-| 顶部 | 返回 Sessions、当前会话标题、在编辑器打开。长标题截断，悬停显示全文 |
-| 消息流 | 让正文占满可用宽度。连续工具调用显示一行摘要，展开查看详情。失败和待审批项保持可见 |
-| 文件变更 | 显示文件名与增删统计，点击沿用 VS Code 原生 Diff。长代码和宽表格仅在内容区横向滚动 |
-| 底部 | 输入框随内容增高并设置上限。保留模型和发送或停止操作，低频选项放入更多菜单。切换前后始终能看清当前权限模式 |
+| 300、360、400 px × 浅色、深色、高对比度 | 九种组合无页面级横向滚动，键盘可达全部操作，焦点可见。长标题、长路径、宽表格、多行输入和审批并存时仍能操作 |
+| 列表 → 聊天 → 返回 → 重载 | 搜索和滚动位置恢复，工作区之间不串会话。重连不会丢草稿，已删除会话回到列表 |
+| 流式回复、工具失败、插入图片和 Diff | 无消息重叠，向上阅读不被拉到底部。回到底部恢复跟随。失败与审批不会被折叠隐藏 |
+| 双开、双击、接管途中断线或关闭目标 | 同一操作只提交一次。失败保留原稿和附件。过期视图无法发送、审批或停止新任务 |
+| 侧边栏 A 与编辑器 B 同时打开 | 两处可独立编辑。切换焦点、恢复窗口、引用代码和停止任务都命中预期会话 |
+| 真实 VS Code 的新聊天编辑器、从 Sessions 打开的编辑器、侧边栏新建和已有会话、双向接管后 | 每个可编辑入口分别验证打字、真实系统剪贴板图片、首次引用、重复引用、编辑器引用。每次 Ctrl+Z 只撤销一步，Ctrl+Y 只重做一步，附件和引用与文本一致 |
 
-沿用 `--vscode-*` 主题变量、现有折叠控件和无边框工具栏。先用 [Sessions 与聊天截图](../screenshots/math-and-sessions.png)、[Diff 截图](../screenshots/response-diff.png)和[引用截图](../screenshots/quotes-and-code.png)对照改动。
-
-## 实施顺序与验收
-
-1. **先验证布局。** 用固定会话数据做 300、360、400 px 三档原型，覆盖长路径、工具执行、等待审批和多行输入。浅色、深色和高对比度下均无页面级横向滚动，键盘能到达所有操作。
-2. **接入只读对话。** 从 [App](../../src/webview/App.tsx)、[SidebarView](../../src/webview/components/SidebarView.tsx) 和 [ThreadList](../../src/webview/components/ThreadList.tsx) 接入，复用 [TranscriptView](../../src/webview/components/TranscriptView.tsx)。返回列表后保留筛选和滚动位置，打开编辑器仍指向同一会话。
-3. **接入交互。** 检查 [宿主视图](../../src/host/editorProvider.ts)和 [ChatView](../../src/webview/components/ChatView.tsx) 对当前会话的假设。复用 [Composer](../../src/webview/components/Composer.tsx) 和 [PendingRequests](../../src/webview/components/PendingRequests.tsx)。验证同一会话两处打开时草稿不会互相覆盖，消息和审批只提交一次，切换会话后停止按钮作用于正确任务。
-4. **回归后再决定默认入口。** 确认新建聊天、Sessions 打开的编辑器标签和新增侧边栏入口都能逐步撤销与重做。分别测试打字、真实系统剪贴板图片、首次及重复引用、编辑器引用。保留现有浏览器检查，并在隔离的真实 VS Code 中运行 `node scripts/verify-edh.mjs --base-dir <isolated-home> --undo-only`。实现时同步更新功能历史，打包前完成独立回归评审。
-
-首轮改动限定在扩展内，沿用现有 T3 服务和通信协议。第一个决策点是窄屏原型能否让用户在不切走代码的情况下读完回复、处理审批并继续追问。
+浏览器和真实 VS Code 检查均须保留，隔离及打包要求见[重构方案的验收与交付](sidebar-refactor.md#验收与交付)。

@@ -1,24 +1,30 @@
-import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
-import { App } from "./App";
-import { installNativeUndo } from "./nativeUndo";
-import "./styles/tokens.css";
+import { StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import { App } from './App'
+import { installNativeUndo } from './nativeUndo'
+import './styles/tokens.css'
+import './styles/sidebar-chat.css'
 
 // Keep portable dark utility classes aligned; colors come from native VS Code variables.
 const syncTheme = () => {
-  const dark = document.body.classList.contains("vscode-dark") || document.body.classList.contains("vscode-high-contrast");
-  document.documentElement.classList.toggle("dark", dark);
-};
-syncTheme();
-new MutationObserver(syncTheme).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+  const dark =
+    document.body.classList.contains('vscode-dark') ||
+    document.body.classList.contains('vscode-high-contrast')
+  document.documentElement.classList.toggle('dark', dark)
+}
+syncTheme()
+new MutationObserver(syncTheme).observe(document.body, {
+  attributes: true,
+  attributeFilter: ['class'],
+})
 
-installNativeUndo(window);
+installNativeUndo(window)
 
-const container = document.getElementById("root");
+const container = document.getElementById('root')
 if (container) {
   createRoot(container).render(
     <StrictMode>
       <App />
     </StrictMode>,
-  );
+  )
 }

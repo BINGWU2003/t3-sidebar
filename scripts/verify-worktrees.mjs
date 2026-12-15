@@ -1,159 +1,1382 @@
 /** Deterministic worktree webview interactions; no provider or live T3 service. */
-import assert from "node:assert/strict";
-import { readFile, mkdir } from "node:fs/promises";
-import { createServer } from "node:http";
-import { chromium } from "playwright-core";
-const now = "2026-10-06T12:00:00.000Z";
-const appearance = { fontSizeInterface: 16, fontSizePrompt: 14, fontSizeCode: 13 };
-const selection = { instanceId: "codex", model: "gpt-6-astra" };
-const capabilities = { optionDescriptors: [{ id: "effort", type: "select", label: "Effort", options: [{ id: "low", label: "Low" }, { id: "max", label: "Max", isDefault: true }] }] };
-const baseItem = { threadId: "thread-one", runId: null, nodeId: null, providerThreadId: null, providerTurnId: null, nativeItemRef: null, parentItemId: null, title: null, startedAt: now, completedAt: now, updatedAt: now, status: "completed" };
-let ordinal = 0;
-const row = (type, fields) => { const id = `${type}-${++ordinal}`; return { key: id, sourceThreadId: "thread-one", toolLabel: null, output: null, needsDetail: false, item: { ...baseItem, id, ordinal, type, ...fields } }; };
-const user = row("user_message", { messageId: "message-one", createdBy: "user", creationSource: "web", inputIntent: "turn", text: "Migrate the T3 chat experience into VS Code.", attachments: [] });
-const assistant = row("assistant_message", { messageId: "message-two", text: "The core chat is ready.\n\n- **Projects and threads** stay in sync.\n- Models come from the server catalog.\n- Approvals and questions appear above the composer.\n\n```ts\nconst client = new T3Client();\nawait client.connect(server, session);\n```\n\nOpen [the client](src/host/t3Client.ts) to inspect the transport.", streaming: false });
-const commandOutput = `Typecheck passed\n${Array.from({ length: 80 }, (_, line) => `Output line ${line}`).join('\n')}`;
-const command = { ...row("command_execution", { input: "pnpm run typecheck", output: commandOutput, exitCode: 0 }), output: commandOutput };
-const diff = row("file_change", { fileName: "src/host/t3Client.ts", additions: 2, deletions: 1, diffStr: "@@ -1,2 +1,3 @@\n-const thread = oldThread;\n+const thread = createdThread;\n+subscribe(thread);" });
-const fixtures = { user, assistant, command, diff };
-const initial = {
-  revision: 1, phase: "ready", home: "/tmp/t3-vscode-fixture", workspaceRoots: [], appearance, environment: { environmentId: "fixture", label: "Local development", serverVersion: "0.0.46" },
-  projects: [{ id: "project-one", title: "t3-vscode", workspaceRoot: "/tmp/t3-vscode" }, { id: "project-two", title: "myt3code", workspaceRoot: "/tmp/myt3code" }],
-  threads: [{ id: "thread-one", projectId: "project-one", title: "Migrate the T3 chat experience", status: "idle", modelSelection: selection, runtimeMode: "auto", interactionMode: "default", updatedAt: now, archived: false, pinned: true, activeRunId: null }, { id: "thread-two", projectId: "project-two", title: "Server integration checks", status: "idle", modelSelection: selection, runtimeMode: "auto", interactionMode: "default", updatedAt: now, archived: false, pinned: false, activeRunId: null }],
-  favoriteModels: [],
-  providers: [{ instanceId: "codex", driver: "codex", displayName: "Codex", auth: { status: "authenticated" }, installed: true, enabled: true, supportedRuntimeModes: ["approval-required", "auto", "full-access"], models: [{ slug: "gpt-6-astra", name: "GPT-6 Astra", isCustom: false, capabilities }] }, { instanceId: "kimi-acp", driver: "acp", displayName: "Kimi via ACP", auth: { status: "authenticated" }, installed: true, enabled: true, models: [{ slug: "kimi-for-coding", name: "Kimi for Coding", isCustom: false, capabilities }] }],
-  draft: { projectId: "project-one", workspaceRoot: "/tmp/t3-vscode", supportsNoProject: true, modelSelection: selection, runtimeMode: "auto", interactionMode: "default" },
-  reader: { mode: "off", sensitivity: 5 }, activeThreadId: "thread-one", transcript: [user, assistant, command, diff], pending: { approvals: [], userInputs: [], secrets: [] }, history: { hasMore: false, loading: false, error: null }, threadLoading: false, sending: false,
-};
-
-const envProfile={enabled:true,autoCleanup:true,location:'directory',directory:'.conda-env',namePrefix:'t3',seed:'file',specification:'environment.yml',cloneFrom:'cvafa',customSetup:'bash ./setup.sh',editable:[],condaExecutable:'conda'};
-const settings={projectId:'project-one',actions:[{id:'setup',name:'Setup',command:'bash setup.sh',icon:'configure',runOnWorktreeCreate:true}],fileActions:[{id:'file-check',name:'File action',command:'python check.py',icon:'test',runOnWorktreeCreate:false}],environment:envProfile,startFromOrigin:false,branchPrefix:'t3',location:'',submodules:'recursive',copyEnv:false,cleanup:{enabled:false,inactiveDays:14,settledDays:7,merged:false,unchanged:false,keepLocalFiles:'any'}};
-initial.projects=[initial.projects[0]]; initial.threads=initial.threads.map((x,i)=>({...x,projectId:'project-one',...(i?{worktreePath:'/tmp/t3-worktree',title:'Independent run',branch:'feature'}:{branch:'main',canChooseWorkspace:true})}));
-initial.worktrees={loading:false,items:[{id:'root',projectId:'project-one',path:'/tmp/t3-vscode',branch:'main',root:true,missing:false,threadIds:['thread-one'],active:true},{id:'feature',projectId:'project-one',path:'/tmp/t3-worktree',branch:'feature',root:false,missing:false,imported:true,threadIds:['thread-two'],active:false}],branches:[{projectId:'project-one',name:'main',path:'/tmp/t3-vscode',remote:false}],settings:[settings],preparations:[]};
-initial.threads.push({...initial.threads[1],id:'thread-three',worktreePath:'/tmp/t3-worktree-two',title:'Alternative run',modelSelection:{instanceId:'kimi-acp',model:'kimi-for-coding'}});
-initial.worktrees.items.push({id:'feature-two',projectId:'project-one',path:'/tmp/t3-worktree-two',branch:'feature-two',root:false,missing:false,threadIds:['thread-three'],active:false});
-initial.worktrees.preparations=[{id:'run-a',groupId:'parallel',title:'Improve training',projectId:'project-one',path:'/tmp/t3-worktree',branch:'feature',threadId:'thread-two',phase:'ready',stage:'Ready',log:''},{id:'run-b',groupId:'parallel',title:'Improve training',projectId:'project-one',path:'/tmp/t3-worktree-two',branch:'feature-two',threadId:'thread-three',phase:'ready',stage:'Ready',log:''}];
-function mock(){window.__requests=[]; window.__replace=patch=>{window.__state={...window.__state,...patch,revision:window.__state.revision+1};window.postMessage({event:'stateChanged',data:window.__state},'*')};window.acquireVsCodeApi=()=>({getState:()=>JSON.parse(sessionStorage.getItem("fixture-view-state")??"null"),setState:state=>sessionStorage.setItem("fixture-view-state",JSON.stringify(state)),postMessage:req=>{window.__requests.push(req);if(req.method==='restoreComposerDraft'){window.postMessage({id:req.id,result:{draft:{text:'',contexts:[]}}},'*');return}if(req.method==='saveComposerDraft'){window.postMessage({id:req.id,result:true},'*');return}if(req.method==='configureWorktree'){window.__replace({draft:{...window.__state.draft,workspace:req.params.choice}})}if(req.method==='worktreeReview'){window.postMessage({id:req.id,result:{projectId:'project-one',path:req.params.path,branch:'feature',baseRef:'main',files:[{path:'src/change.ts',additions:3,deletions:1}]}},'*');return}window.postMessage({id:req.id,result:window.__state},'*')}})}
-const js=await readFile(new URL('../dist/webview.js', import.meta.url));
-const server=createServer((req,res)=>{if(req.url==='/webview.js'){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'});res.end(js);return}const surface=req.url==='/sidebar'?'sidebar':'panel';res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body data-surface="${surface}" class="vscode-dark"><div id="root"></div><script>window.__state=${JSON.stringify(initial)};(${mock.toString()})()</script><script src="/webview.js"></script></body></html>`)});
-await new Promise(r=>server.listen(0,'127.0.0.1',r));
-const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH ?? '/usr/bin/chromium',headless:true,args:['--no-sandbox']});
-const errors=[]; await mkdir('/tmp/t3-worktree-ui',{recursive:true});
-try{const page=await browser.newPage({viewport:{width:360,height:850}});page.on('pageerror',e=>{errors.push(e.message);console.log('ERROR',e.name,e.message,e.stack)});const url=`http://127.0.0.1:${server.address().port}`;
-await page.goto(url+'/sidebar');await page.getByRole('tab',{name:'Sessions',exact:true}).waitFor();assert.equal(await page.locator('.dedicated-sessions').count(),1);assert.equal(await page.evaluate(()=>window.__requests.filter(x=>x.method==='refreshWorktrees').length),0);await page.getByRole('tab',{name:'Worktrees',exact:true}).click({timeout:3000});await page.waitForFunction(()=>window.__requests.some(x=>x.method==='refreshWorktrees'));assert.equal(await page.evaluate(()=>window.__requests.find(x=>x.method==='refreshWorktrees').params.cleanupEnvironments),true);await page.getByRole('button',{name:'Refresh worktrees',exact:true}).click();assert.equal(await page.evaluate(()=>window.__requests.filter(x=>x.method==='refreshWorktrees').at(-1).params.cleanupEnvironments),true);await page.getByText('Main checkout · main',{exact:true}).click();await page.locator('#worktrees-manager').getByText('Migrate the T3 chat experience',{exact:true}).waitFor();await page.screenshot({path:'/tmp/t3-worktree-ui/sidebar.png'});
-await page.evaluate(()=>window.__replace({worktrees:{...window.__state.worktrees,preparations:[...window.__state.worktrees.preparations,{id:'later-unrelated',projectId:'project-one',path:'/tmp/t3-worktree',threadId:'thread-two',phase:'ready',stage:'Ready',log:''}]}}));await page.getByRole('button',{name:'Compare runs',exact:true}).click();await page.getByRole('heading',{name:'Compare runs · 2',exact:true}).waitFor();await page.getByText('1 changed file · +3 −1',{exact:true}).first().waitFor();assert.equal(await page.getByText('1 changed file · +3 −1',{exact:true}).count(),2);assert.equal(await page.getByLabel('Run comparison base branch',{exact:true}).inputValue(),'main');await page.getByLabel('Run comparison base branch',{exact:true}).fill('dev');await page.waitForFunction(()=>window.__requests.filter(x=>x.method==='worktreeReview'&&x.params.baseRef==='dev').length>=2);await page.getByRole('button',{name:'Open chat',exact:true}).first().click();assert.equal(await page.evaluate(()=>window.__requests.some(x=>x.method==='openSessionTab'&&x.params.threadId==='thread-two')),true);await page.getByRole('button',{name:'Review changes',exact:true}).nth(1).click();assert.equal(await page.evaluate(()=>window.__requests.some(x=>x.method==='worktreeAction'&&x.params.path==='/tmp/t3-worktree-two'&&x.params.action==='review'&&x.params.baseRef==='dev')),true);await page.screenshot({path:'/tmp/t3-worktree-ui/comparison.png'});await page.getByRole('button',{name:'Worktrees',exact:true}).click();
-await page.getByRole('button',{name:'Worktree settings for Local development'}).click();await page.getByLabel('Environment location',{exact:true}).waitFor();assert.equal(await page.getByRole('checkbox',{name:'Wait for completion before the agent starts',exact:true}).isChecked(),false);await page.getByRole('checkbox',{name:'Wait for completion before the agent starts',exact:true}).check();assert.equal(await page.getByRole('checkbox',{name:'Wait for completion before the agent starts',exact:true}).isChecked(),true);await page.getByText('Environment cleanup · extension only',{exact:true}).click();const autoCleanup=page.getByRole('checkbox',{name:'Clean up environments of deleted worktrees',exact:true});assert.equal(await autoCleanup.isChecked(),true);await autoCleanup.uncheck();await page.getByText('Session branches · extension only',{exact:true}).click();assert.equal(await page.getByLabel('Default session branch policy',{exact:true}).inputValue(),'follow');await page.getByLabel('Default session branch policy',{exact:true}).selectOption('pinned');await page.screenshot({path:'/tmp/t3-worktree-ui/settings.png'});await page.getByRole('button',{name:'Save settings',exact:true}).click();await page.waitForFunction(()=>window.__requests.some(x=>x.method==='saveWorktreeSettings'));assert.equal(await page.evaluate(()=>window.__requests.find(x=>x.method==='saveWorktreeSettings').params.settings.actions[0].async),false);assert.equal(await page.evaluate(()=>window.__requests.find(x=>x.method==='saveWorktreeSettings').params.settings.environment.autoCleanup),false);assert.equal(await page.evaluate(()=>window.__requests.find(x=>x.method==='saveWorktreeSettings').params.settings.branchPolicy),'pinned');
-await page.locator('#worktrees-manager').getByText('Main checkout · main',{exact:true}).click();await page.getByRole('button',{name:'Manage main checkout',exact:true}).click();assert.equal(await page.getByRole('button',{name:'Prepare environment',exact:true}).count(),0);assert.equal(await page.getByRole('button',{name:'Run File action',exact:true}).count(),0);await page.getByText('Import t3.json actions in Worktree settings before running them.',{exact:true}).waitFor();await page.getByText('Project actions',{exact:true}).click();await page.getByText('Setup · setup in background',{exact:true}).waitFor();await page.getByText('Review, apply and Git actions',{exact:true}).click();await page.getByLabel('Apply destination',{exact:true}).waitFor();await page.getByRole('checkbox').first().check();await page.getByLabel('Apply destination',{exact:true}).selectOption('/tmp/t3-worktree');await page.getByRole('button',{name:'Apply 1 files…',exact:true}).click();assert.equal(await page.evaluate(()=>window.__requests.some(x=>x.method==='worktreeAction'&&x.params.action==='apply'&&x.params.files[0]==='src/change.ts')),true);
-await page.setViewportSize({width:280,height:850});await page.goto(url);await page.getByRole('textbox',{name:'Message',exact:true}).waitFor();await page.evaluate(()=>window.postMessage({event:'insertReference',data:{draftKey:'thread-one',reference:{type:'file',uri:'file:///tmp/t3-vscode/src/train.py',path:'src/train.py',label:'src/train.py',text:'original unsaved source',range:{start:{line:2,column:1},end:{line:3,column:1}}}}},'*'));await page.waitForFunction(()=>document.querySelector('textarea[aria-label=Message]').value.includes('@src/train.py:2'));await page.getByLabel('Permissions and worktree',{exact:true}).click();await page.getByRole('button',{name:'Worktree: Root',exact:true}).click();await page.getByLabel('Worktree checkout',{exact:true}).selectOption('new');await page.getByLabel('Worktree base branch',{exact:true}).fill('main');await page.getByText('Parallel runs · 1 of 4',{exact:true}).click();await page.getByRole('button',{name:'Choose models and run counts',exact:true}).click();await page.getByLabel('Run count for model 1',{exact:true}).fill('3');await page.getByRole('button',{name:'Add model',exact:true}).click();assert.equal(await page.getByRole('button',{name:'Add model',exact:true}).isDisabled(),true);await page.getByRole('button',{name:'Choose worktree run model',exact:true}).nth(1).click();await page.getByRole('button',{name:'All providers',exact:true}).click();await page.locator('.model-choice').filter({hasText:'Kimi for Coding'}).click();assert.ok((await page.getByRole('button',{name:'Choose worktree run model',exact:true}).nth(1).innerText()).includes('Kimi for Coding'));await page.screenshot({path:'/tmp/t3-worktree-ui/picker.png'});await page.getByRole('button',{name:'Use checkout',exact:true}).click();await page.getByRole('dialog',{name:'Choose checkout',exact:true}).waitFor({state:'hidden'});assert.equal(await page.evaluate(()=>window.__requests.find(x=>x.method==='configureWorktree').params.choice.type),'new');assert.equal(await page.evaluate(()=>window.__requests.find(x=>x.method==='configureWorktree').params.choice.runs.reduce((sum,x)=>sum+x.count,0)),4);await page.getByLabel('Permissions and worktree',{exact:true}).click();await page.getByRole('button',{name:'Worktree: New worktree',exact:true}).click();await page.getByText('Parallel runs · 4 of 4',{exact:true}).click();await page.getByRole('button',{name:'Remove run model 2',exact:true}).click();await page.getByRole('button',{name:'Remove run model 1',exact:true}).click();await page.getByText('Parallel runs · 1 of 4',{exact:true}).waitFor();await page.getByRole('button',{name:'Use checkout',exact:true}).click();await page.getByRole('dialog',{name:'Choose checkout',exact:true}).waitFor({state:'hidden'});assert.equal(await page.evaluate(()=>Object.hasOwn(window.__requests.filter(x=>x.method==='configureWorktree').at(-1).params.choice,'runs')),false);await page.evaluate(()=>window.__replace({draft:{...window.__state.draft,workspace:{type:'new',baseRef:'main',runs:[]}}}));await page.getByLabel('Permissions and worktree',{exact:true}).click();await page.getByRole('button',{name:'Worktree: New worktree',exact:true}).click();assert.equal(await page.getByRole('button',{name:'Use checkout',exact:true}).isDisabled(),true);await page.getByRole('button',{name:'Cancel',exact:true}).click();await page.evaluate(()=>window.__replace({draft:{...window.__state.draft,workspace:{type:'new',baseRef:'main'}}}));await page.waitForFunction(()=>document.querySelector('textarea[aria-label=Message]').value.includes('@/tmp/t3-vscode/src/train.py:2'));await page.evaluate(()=>window.__replace({draft:{...window.__state.draft,workspace:{type:'existing',path:'/tmp/t3-worktree'}}}));await page.waitForTimeout(100);assert.ok((await page.getByRole('textbox',{name:'Message',exact:true}).inputValue()).includes('@/tmp/t3-vscode/src/train.py:2'));await page.evaluate(()=>window.__replace({draft:{...window.__state.draft,workspace:{type:'root'}}}));await page.waitForFunction(()=>document.querySelector('textarea[aria-label=Message]').value.includes('@src/train.py:2'));await page.screenshot({path:'/tmp/t3-worktree-ui/composer.png'});
-await page.evaluate(()=>window.__replace({activeThreadId:'thread-two'}));await page.getByLabel('Permissions and worktree',{exact:true}).click();await page.getByRole('button',{name:'Worktree: feature',exact:true}).click();await page.getByText('This session stays bound to its checkout folder.',{exact:false}).waitFor();assert.equal(await page.getByText('Branch · Follows checkout',{exact:true}).count(),1);assert.equal(await page.getByRole('button',{name:'Use feature',exact:true}).count(),0);
-await page.evaluate(()=>window.__replace({threads:window.__state.threads.map(x=>x.id==='thread-two'?{...x,branch:'old-feature'}:x)}));await page.getByText('Branch · Follows checkout · Changed',{exact:true}).waitFor();await page.getByRole('button',{name:'Use feature',exact:true}).click();await page.getByRole('button',{name:'Switch checkout to old-feature…',exact:true}).click();await page.getByLabel('Session branch policy',{exact:true}).selectOption('pinned');await page.waitForFunction(()=>window.__requests.filter(x=>x.method==='sessionBranch').length===3);
-assert.deepEqual(await page.evaluate(()=>window.__requests.filter(x=>x.method==='sessionBranch').map(x=>x.params)),[{threadId:'thread-two',action:'adopt'},{threadId:'thread-two',action:'switch'},{threadId:'thread-two',action:'policy',policy:'pinned'}]);
-await page.evaluate(()=>window.__replace({worktrees:{...window.__state.worktrees,settings:window.__state.worktrees.settings.map(x=>({...x,sessionBranchPolicies:{'thread-two':'pinned'}}))}}));await page.getByText('Branch · Kept · Changed',{exact:true}).waitFor();await mkdir('/tmp/t3-worktree-ui',{recursive:true});await page.screenshot({path:'/tmp/t3-worktree-ui/session-branch.png'});
-await page.evaluate(()=>window.__replace({threads:window.__state.threads.map(x=>x.id==='thread-two'?{...x,branch:'feature'}:x),worktrees:{...window.__state.worktrees,settings:window.__state.worktrees.settings.map(({sessionBranchPolicies:_,...x})=>x)}}));assert.equal(await page.getByLabel('Worktree checkout',{exact:true}).count(),0);await page.getByRole('button',{name:'Close Session checkout',exact:true}).click();
-await page.evaluate(()=>window.__replace({worktrees:{...window.__state.worktrees,preparations:[{id:'prep',projectId:'project-one',path:'/tmp/t3-worktree',threadId:'thread-two',phase:'failed',stage:'Setup',log:'Fixture setup failed',error:'Fixture failure'}]}}));await page.getByRole('button',{name:'Retry setup',exact:true}).click();assert.equal(await page.evaluate(()=>window.__requests.some(x=>x.method==='worktreeAction'&&x.params.action==='retry'&&x.params.preparationId==='prep')),true);await page.getByRole('textbox',{name:'Message',exact:true}).fill('Ready after setup');assert.equal(await page.getByRole('button',{name:'Send message',exact:true}).isDisabled(),true);await page.evaluate(()=>window.__replace({worktrees:{...window.__state.worktrees,preparations:[...window.__state.worktrees.preparations,{...window.__state.worktrees.preparations[0],id:'retry-ready',phase:'ready'}]}}));await page.waitForFunction(()=>!document.querySelector('button[aria-label="Send message"]').disabled);assert.equal(await page.getByRole('button',{name:'Send message',exact:true}).isEnabled(),true);await page.evaluate(()=>window.__replace({worktrees:{...window.__state.worktrees,preparations:[...window.__state.worktrees.preparations,{id:'background-fail',projectId:'project-one',path:'/tmp/t3-worktree',threadId:'thread-two',phase:'failed',stage:'Background setup failed',log:'Optional background failure',background:true}]}}));await page.getByText('Background setup does not block the agent.',{exact:true}).waitFor();await page.waitForFunction(()=>!document.querySelector('button[aria-label="Send message"]').disabled);assert.equal(await page.getByRole('button',{name:'Send message',exact:true}).isEnabled(),true);await page.evaluate(()=>window.__replace({worktrees:{...window.__state.worktrees,preparations:[{id:'latest-ready',projectId:'project-one',path:'/tmp/t3-worktree',threadId:'thread-two',phase:'ready',stage:'Ready',log:'',updatedAt:Date.parse('2026-10-18T12:00:00Z')},{id:'older-failure',projectId:'project-one',path:'/tmp/t3-worktree',threadId:'thread-two',phase:'failed',stage:'Failed',log:'',updatedAt:Date.parse('2026-10-18T11:00:00Z')}]}}));await page.waitForFunction(()=>!document.querySelector('button[aria-label="Send message"]').disabled);assert.equal(await page.getByRole('button',{name:'Send message',exact:true}).isEnabled(),true);await page.evaluate(()=>window.__replace({worktrees:{...window.__state.worktrees,preparations:[{id:'background-running',projectId:'project-one',path:'/tmp/t3-worktree',threadId:'checkout:/tmp/t3-worktree',phase:'ready',stage:'Running tests',log:'Background output',background:true,backgroundRunning:true}]}}));await page.getByText('Background setup · Running tests',{exact:true}).click();assert.equal(await page.getByRole('button',{name:'Open chat',exact:true}).count(),0);await page.getByRole('button',{name:'Cancel setup',exact:true}).click();assert.equal(await page.evaluate(()=>window.__requests.some(x=>x.method==='worktreeAction'&&x.params.action==='cancel'&&x.params.preparationId==='background-running')),true);await page.evaluate(()=>window.__replace({worktrees:{...window.__state.worktrees,preparations:window.__state.worktrees.preparations.map(x=>({...x,backgroundRunning:false,stage:'Ready'}))}}));
-await page.setViewportSize({width:1000,height:850});await page.waitForTimeout(80);assert.equal(await page.locator('.composer-traits').evaluate(node=>node.querySelector('[aria-label="Permission mode"]').nextElementSibling.getAttribute('aria-label')),'Worktree: feature');await page.goto(url+'/sidebar');await page.getByRole('tab',{name:'Worktrees',exact:true}).click();await page.evaluate(()=>window.__replace({worktrees:{...window.__state.worktrees,branches:[],items:window.__state.worktrees.items.map(x=>x.root?{...x,branch:'development'}:x)}}));await page.getByRole('button',{name:'New worktree chat',exact:true}).click();assert.equal(await page.getByLabel('Worktree base branch',{exact:true}).inputValue(),'development');await page.getByLabel('Worktree base branch',{exact:true}).fill('release');assert.equal(await page.getByLabel('Worktree base branch',{exact:true}).inputValue(),'release');await page.setViewportSize({width:1000,height:820});await page.goto(url);await page.getByRole('textbox',{name:'Message',exact:true}).waitFor();await page.evaluate(()=>window.__replace({threads:window.__state.threads.map(thread=>thread.id==='thread-one'?{...thread,canChooseWorkspace:false,providerNativeSubagent:true,relationshipToParent:'subagent',parentThreadId:'thread-two'}:thread)}));await page.getByRole('button',{name:'Checkout main',exact:true}).click();assert.equal(await page.getByText('Continue in a worktree',{exact:true}).count(),0,'Provider-controlled subagents cannot move checkouts');await page.getByRole('button',{name:'Close Checkout and environment',exact:true}).click();await page.evaluate(()=>window.__replace({threads:window.__state.threads.map(thread=>thread.id==='thread-one'?{...thread,providerNativeSubagent:false,relationshipToParent:'fork'}:thread)}));await page.getByRole('button',{name:'Checkout main',exact:true}).click();await page.getByText('Continue in a worktree',{exact:true}).click();assert.equal(await page.getByRole('checkbox',{name:'Copy uncommitted files',exact:true}).isChecked(),false,'User-created forks retain explicit checkout handoff with copying off');await page.getByRole('button',{name:'Close Checkout and environment',exact:true}).click();await page.setViewportSize({width:170,height:820});await page.goto(url);await page.getByRole('textbox',{name:'Message',exact:true}).waitFor();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'Worktree controls must fit a 170px editor');await page.evaluate(()=>window.__replace({worktrees:undefined}));await page.waitForFunction(()=>!document.querySelector('.worktree-control'));assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'Legacy snapshots must fit without worktree controls');// Repository groups retain the existing sidebar bands and correctly scope merged service records.
-await page.setViewportSize({width:280,height:850});await page.goto(url+'/sidebar');await page.getByRole('tab',{name:'Worktrees',exact:true}).click();
-await page.evaluate(()=>{
-  const state=window.__state; const repositoryId='/tmp/t3-vscode/.git';
-  const linked={id:'project-linked',title:'Linked service project',workspaceRoot:'/tmp/t3-worktree'};
-  const base=state.threads[1];
-  const extra=[{...base,id:'linked-root',projectId:linked.id,worktreePath:undefined,title:'Linked root session'},
-    {...base,id:'child',title:'Worker child',worktreePath:'/tmp/t3-vscode',parentThreadId:'thread-two',relationshipToParent:'subagent',providerNativeSubagent:true},
-    {...base,id:'grandchild',title:'Nested worker target',worktreePath:'/tmp/t3-worktree-two',parentThreadId:'child',relationshipToParent:'subagent',providerNativeSubagent:true},
-    {...base,id:'settled-parent',title:'Finished session',settled:true},
-    {...base,id:'settled-child',title:'Finished worker',worktreePath:'/tmp/t3-vscode',parentThreadId:'settled-parent',relationshipToParent:'subagent',settled:true},
-    {...base,id:'archived-parent',title:'Archived session',archived:true},
-    {...base,id:'archived-child',title:'Archived worker',worktreePath:'/tmp/t3-worktree-two',parentThreadId:'archived-parent',relationshipToParent:'subagent',archived:true}];
-  const items=state.worktrees.items.map(item=>({...item,repositoryId,projectRoot:'/tmp/t3-vscode',active:item.path==='/tmp/t3-vscode'}));
-  const duplicates=items.map(item=>({...item,id:'linked:'+item.id,projectId:linked.id,projectRoot:linked.workspaceRoot,threadIds:['linked-root']}));
-  const detached=['a','b'].map(suffix=>({id:'detached-'+suffix,projectId:'project-one',repositoryId,projectRoot:'/tmp/t3-vscode',path:'/tmp/detached-'+suffix,branch:'',head:suffix.repeat(40),root:false,missing:false,active:false,threadIds:[]}));
-  window.__groupFixture={workspaceRoots:['/tmp/t3-worktree'],projects:[...state.projects,linked],threads:[...state.threads,...extra],worktrees:{...state.worktrees,items:[...items,...duplicates,...detached],settings:[...state.worktrees.settings,{...state.worktrees.settings[0],projectId:linked.id}]}};
-  window.__replace(window.__groupFixture);
-});
-await page.waitForFunction(()=>document.querySelectorAll('.worktree-checkout').length===5);
-// The Tasks list is grouped by machine with the same class (v0.3.10); count the Worktrees list only.
-assert.equal(await page.locator('.worktree-repository:not(.scheduled-task-scroll .worktree-repository)').count(),1,'Shared repository has one group');
-assert.equal(await page.locator('.worktree-checkout').count(),5,'Each checkout appears once');
-assert.equal(await page.locator('.worktree-checkout > summary').filter({hasText:'Detached checkout'}).count(),2);
-await page.getByText('Main checkout · main',{exact:true}).click();
-assert.equal(await page.locator('[data-checkout-path="/tmp/t3-vscode"] [data-thread-id="linked-root"]').count(),0,'Linked-root sessions cannot leak into main checkout');
-const feature=page.locator('[data-checkout-path="/tmp/t3-worktree"]');await feature.locator(':scope > summary').click();
-assert.equal(await feature.locator(':scope > summary .shelf-count').innerText(),'Open · Imported · 4','Checkout counts exclude subagent descendants; Open follows the current window, even without an active run');
-assert.equal(await page.locator('[data-checkout-path="/tmp/t3-vscode"] > summary .shelf-count').innerText(),'1','Active runs in another checkout must not mark it open in this window');
-assert.equal(await feature.locator('[data-thread-id="linked-root"]').count(),1);
-assert.equal(await feature.locator('[data-thread-id="child"]').count(),0,'Subagents begin collapsed');
-await feature.getByRole('button',{name:'Expand session of Independent run',exact:true}).click();
-assert.equal(await feature.locator('[data-thread-id="child"]').isVisible(),false,'Subagents group starts collapsed');
-await feature.locator('.session-task-group > summary').first().click();
-await feature.getByRole('button',{name:'Worker child',exact:true}).waitFor({state:'visible'});
-await feature.getByRole('button',{name:'Expand session of Worker child',exact:true}).click();
-await feature.locator('[data-session-depth="1"] .session-task-group > summary').click();
-await feature.getByRole('button',{name:'Nested worker target',exact:true}).waitFor({state:'visible'});
-assert.equal(await feature.locator('[data-session-depth="2"] [data-thread-id="grandchild"]').count(),1,'Nested descendants keep their hierarchy across checkouts');
-assert.equal(await feature.getByRole('button',{name:'Worker child',exact:true}).getAttribute('title'),'Checkout: /tmp/t3-vscode');
-assert.equal(await feature.getByRole('button',{name:'Nested worker target',exact:true}).getAttribute('title'),'Checkout: /tmp/t3-worktree-two');
-assert.equal(await page.locator('[data-checkout-path="/tmp/t3-vscode"] [data-thread-id="child"]').count(),0,'Cross-checkout children stay beneath their parent exactly once');
-await page.getByRole('textbox',{name:'Search worktrees and sessions',exact:true}).fill('Nested worker target');
-await feature.getByRole('button',{name:'Nested worker target',exact:true}).waitFor({state:'visible'});
-await feature.getByRole('button',{name:'Independent run',exact:true}).waitFor({state:'visible'});
-assert.equal(await page.locator('[data-thread-id="grandchild"]').count(),1,'Search retains ancestors without duplicating children');
-await feature.getByRole('button',{name:'Nested worker target',exact:true}).click();
-assert.equal(await page.evaluate(()=>window.__requests.filter(request=>request.method==='openSessionTab').at(-1).params.threadId),'grandchild','Opening a grouped child preserves its own session binding');
-await page.screenshot({path:'/tmp/t3-worktree-ui/repository-subagents.png'});
-await page.getByRole('button',{name:'Clear worktree search',exact:true}).click();
-for(const [child,parent] of [['Finished worker','Finished session'],['Archived worker','Archived session']]) {
-  await page.getByRole('textbox',{name:'Search worktrees and sessions',exact:true}).fill(child);
-  await feature.getByRole('button',{name:child,exact:true}).waitFor({state:'visible'});
-  await feature.getByRole('button',{name:parent,exact:true}).waitFor({state:'visible'});
-  assert.equal(await page.locator('#worktrees-manager').getByRole('button',{name:child,exact:true}).count(),1,'Settled/archive cross-checkout children retain one ancestor hierarchy');
-  await page.getByRole('button',{name:'Clear worktree search',exact:true}).click();
+import assert from 'node:assert/strict'
+import { readFile, mkdir } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { chromium } from 'playwright-core'
+const now = '2026-10-06T12:00:00.000Z'
+const appearance = { fontSizeInterface: 16, fontSizePrompt: 14, fontSizeCode: 13 }
+const selection = { instanceId: 'codex', model: 'gpt-6-astra' }
+const capabilities = {
+  optionDescriptors: [
+    {
+      id: 'effort',
+      type: 'select',
+      label: 'Effort',
+      options: [
+        { id: 'low', label: 'Low' },
+        { id: 'max', label: 'Max', isDefault: true },
+      ],
+    },
+  ],
 }
-await page.getByRole('textbox',{name:'Search worktrees and sessions',exact:true}).fill('detached checkout');
-assert.equal(await page.locator('.worktree-checkout').count(),2,'Detached checkout labels are searchable');
-assert.equal(await page.getByText('No matching worktrees or sessions.',{exact:true}).count(),0);
-await page.getByRole('button',{name:'Clear worktree search',exact:true}).click();
-await page.getByRole('button',{name:'Worktree settings for Local development',exact:true}).click();
-const settingsChoice=page.getByRole('dialog',{name:'Project worktree settings',exact:true});
-await settingsChoice.getByRole('button',{name:'Linked service project /tmp/t3-worktree',exact:true}).click();
-await page.getByRole('button',{name:'Save settings',exact:true}).click();
-assert.equal(await page.evaluate(()=>window.__requests.filter(request=>request.method==='saveWorktreeSettings').at(-1).params.settings.projectId),'project-linked','Settings preserve their service owner');
-await feature.locator(':scope > summary').click();
-await feature.getByRole('button',{name:'Manage feature',exact:true}).click();
-await page.getByRole('combobox',{name:'Checkout action project',exact:true}).selectOption('project-linked');
-await page.getByRole('button',{name:'New chat',exact:true}).click();
-assert.equal(await page.evaluate(()=>window.__requests.filter(request=>request.method==='newWorktreeChat').at(-1).params.projectId),'project-linked');
-assert.equal(await page.evaluate(()=>window.__requests.filter(request=>request.method==='newWorktreeChat').at(-1).params.choice.type),'root','Linked service roots use their own root binding');
-await page.getByRole('button',{name:'Close Checkout',exact:true}).click();
-const beforeRefresh=await page.locator('.worktree-list').boundingBox();
-await page.evaluate(()=>window.__replace({worktrees:{...window.__state.worktrees,loading:true}}));
-await page.getByRole('button',{name:'Refresh worktrees',exact:true}).locator('svg.animate-spin').waitFor();
-assert.equal(await page.getByText('Loading worktrees…',{exact:true}).count(),0,'Populated refresh adds no loading row');
-assert.equal(await page.getByRole('button',{name:'Refresh worktrees',exact:true}).locator('svg.animate-spin').count(),1);
-assert.deepEqual(await page.locator('.worktree-list').boundingBox(),beforeRefresh,'Refreshing must not shift populated tree');
-await page.evaluate(()=>window.__replace({worktrees:{...window.__state.worktrees,loading:false}}));
-assert.equal(await page.getByRole('button',{name:'Visible machines',exact:true}).innerText(),'Machines');
-await page.getByRole('button',{name:'Visible machines',exact:true}).click();
-await page.screenshot({path:'/tmp/t3-worktree-ui/group-visibility.png'});
-await page.getByRole('dialog',{name:'Visible machines',exact:true}).getByRole('checkbox').uncheck();
-await page.getByText('All machines are hidden.',{exact:true}).waitFor();
-await page.getByRole('button',{name:'Close Visible machines',exact:true}).click();
-assert.equal(await page.getByRole('button',{name:'Visible machines',exact:true}).isVisible(),true,'Visibility footer survives all hidden');
-assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'Repository controls fit narrow sidebar');
-await page.screenshot({path:'/tmp/t3-worktree-ui/hidden-groups.png'});
-await page.reload();await page.getByRole('tab',{name:'Worktrees',exact:true}).click();
-assert.equal(await page.locator('.worktree-repository:not(.scheduled-task-scroll .worktree-repository)').count(),1,'An unknown hidden repository does not hide new legacy groups');
-await page.evaluate(()=>window.__replace({workspaceRoots:['/tmp/t3-worktree'],worktrees:{...window.__state.worktrees,items:window.__state.worktrees.items.map(item=>({...item,repositoryId:'/tmp/t3-vscode/.git',projectRoot:'/tmp/t3-vscode'}))}}));
-await page.getByText('All machines are hidden.',{exact:true}).waitFor();
-await page.evaluate(()=>window.__replace({environment:{...window.__state.environment,environmentId:'different-server'}}));
-await page.getByRole('tab',{name:'Worktrees',exact:true}).click();
-await page.waitForFunction(()=>document.querySelectorAll('.worktree-repository:not(.scheduled-task-scroll .worktree-repository)').length===1);
-assert.equal(await page.locator('.worktree-repository:not(.scheduled-task-scroll .worktree-repository)').count(),1,'Visibility is isolated by server');
-await page.evaluate(()=>window.__replace({environment:{...window.__state.environment,environmentId:'fixture'}}));
-await page.getByRole('tab',{name:'Worktrees',exact:true}).click();
-await page.getByText('All machines are hidden.',{exact:true}).waitFor();
-await page.getByRole('button',{name:'Visible machines',exact:true}).click();
-await page.getByRole('dialog',{name:'Visible machines',exact:true}).getByRole('checkbox').check();
-await page.getByRole('button',{name:'Close Visible machines',exact:true}).click();
-await page.locator('.worktree-repository:not(.scheduled-task-scroll .worktree-repository) > summary').click();
-assert.equal(await page.locator('.worktree-repository:not(.scheduled-task-scroll .worktree-repository)').getAttribute('open'),null,'Repository headings collapse');
-assert.deepEqual(errors,[]);console.log('Worktree UI checks passed: repository grouping, merged ownership/settings, linked-root membership, detached labels, nested collapsed subagents and search ancestors, ordinary session counts, footer visibility persistence/scope/all-hidden recovery, narrow sidebar, quiet populated refresh;  checkout tree, environment settings, selected-file apply, narrow composer picker, empty-thread configuration, immutable existing bindings, setup retry/send gating, worktree position after permissions, external-file labels across new/existing/root checkout changes, historical failed retry readiness, per-model parallel run counts and model catalog selection (max 4), grouped comparison counts/chat/review/manual base, local main/root-branch defaults, import-only file actions, root environment guard, nonblocking background failure, native omitted-async default, lazy worktree loading, stable comparison groups, last-model removal, preparation timestamps/background cancellation, provider-subagent read-only guard, retained user-fork handoff, page-open/refresh cleanup triggers and extension-only cleanup toggle.');}catch(error){console.log("Browser errors:",errors);for(const page of browser.contexts().flatMap(c=>c.pages())){console.log("Page:",page.url(),await page.locator("body").innerText());await page.screenshot({path:"/tmp/t3-worktree-ui/failure.png"});}throw error;}finally{await browser.close();await new Promise(r=>server.close(r));}
+const baseItem = {
+  threadId: 'thread-one',
+  runId: null,
+  nodeId: null,
+  providerThreadId: null,
+  providerTurnId: null,
+  nativeItemRef: null,
+  parentItemId: null,
+  title: null,
+  startedAt: now,
+  completedAt: now,
+  updatedAt: now,
+  status: 'completed',
+}
+let ordinal = 0
+const row = (type, fields) => {
+  const id = `${type}-${++ordinal}`
+  return {
+    key: id,
+    sourceThreadId: 'thread-one',
+    toolLabel: null,
+    output: null,
+    needsDetail: false,
+    item: { ...baseItem, id, ordinal, type, ...fields },
+  }
+}
+const user = row('user_message', {
+  messageId: 'message-one',
+  createdBy: 'user',
+  creationSource: 'web',
+  inputIntent: 'turn',
+  text: 'Migrate the T3 chat experience into VS Code.',
+  attachments: [],
+})
+const assistant = row('assistant_message', {
+  messageId: 'message-two',
+  text: 'The core chat is ready.\n\n- **Projects and threads** stay in sync.\n- Models come from the server catalog.\n- Approvals and questions appear above the composer.\n\n```ts\nconst client = new T3Client();\nawait client.connect(server, session);\n```\n\nOpen [the client](src/host/t3Client.ts) to inspect the transport.',
+  streaming: false,
+})
+const commandOutput = `Typecheck passed\n${Array.from({ length: 80 }, (_, line) => `Output line ${line}`).join('\n')}`
+const command = {
+  ...row('command_execution', { input: 'pnpm run typecheck', output: commandOutput, exitCode: 0 }),
+  output: commandOutput,
+}
+const diff = row('file_change', {
+  fileName: 'src/host/t3Client.ts',
+  additions: 2,
+  deletions: 1,
+  diffStr:
+    '@@ -1,2 +1,3 @@\n-const thread = oldThread;\n+const thread = createdThread;\n+subscribe(thread);',
+})
+const initial = {
+  revision: 1,
+  phase: 'ready',
+  home: '/tmp/t3-sidebar-fixture',
+  workspaceRoots: [],
+  appearance,
+  environment: { environmentId: 'fixture', label: 'Local development', serverVersion: '0.0.46' },
+  projects: [
+    { id: 'project-one', title: 't3-sidebar', workspaceRoot: '/tmp/t3-sidebar' },
+    { id: 'project-two', title: 'myt3code', workspaceRoot: '/tmp/myt3code' },
+  ],
+  threads: [
+    {
+      id: 'thread-one',
+      projectId: 'project-one',
+      title: 'Migrate the T3 chat experience',
+      status: 'idle',
+      modelSelection: selection,
+      runtimeMode: 'auto',
+      interactionMode: 'default',
+      updatedAt: now,
+      archived: false,
+      pinned: true,
+      activeRunId: null,
+    },
+    {
+      id: 'thread-two',
+      projectId: 'project-two',
+      title: 'Server integration checks',
+      status: 'idle',
+      modelSelection: selection,
+      runtimeMode: 'auto',
+      interactionMode: 'default',
+      updatedAt: now,
+      archived: false,
+      pinned: false,
+      activeRunId: null,
+    },
+  ],
+  favoriteModels: [],
+  providers: [
+    {
+      instanceId: 'codex',
+      driver: 'codex',
+      displayName: 'Codex',
+      auth: { status: 'authenticated' },
+      installed: true,
+      enabled: true,
+      supportedRuntimeModes: ['approval-required', 'auto', 'full-access'],
+      models: [{ slug: 'gpt-6-astra', name: 'GPT-6 Astra', isCustom: false, capabilities }],
+    },
+    {
+      instanceId: 'kimi-acp',
+      driver: 'acp',
+      displayName: 'Kimi via ACP',
+      auth: { status: 'authenticated' },
+      installed: true,
+      enabled: true,
+      models: [{ slug: 'kimi-for-coding', name: 'Kimi for Coding', isCustom: false, capabilities }],
+    },
+  ],
+  draft: {
+    projectId: 'project-one',
+    workspaceRoot: '/tmp/t3-sidebar',
+    supportsNoProject: true,
+    modelSelection: selection,
+    runtimeMode: 'auto',
+    interactionMode: 'default',
+  },
+  reader: { mode: 'off', sensitivity: 5 },
+  activeThreadId: 'thread-one',
+  transcript: [user, assistant, command, diff],
+  pending: { approvals: [], userInputs: [], secrets: [] },
+  history: { hasMore: false, loading: false, error: null },
+  threadLoading: false,
+  sending: false,
+}
+
+const envProfile = {
+  enabled: true,
+  autoCleanup: true,
+  location: 'directory',
+  directory: '.conda-env',
+  namePrefix: 't3',
+  seed: 'file',
+  specification: 'environment.yml',
+  cloneFrom: 'cvafa',
+  customSetup: 'bash ./setup.sh',
+  editable: [],
+  condaExecutable: 'conda',
+}
+const settings = {
+  projectId: 'project-one',
+  actions: [
+    {
+      id: 'setup',
+      name: 'Setup',
+      command: 'bash setup.sh',
+      icon: 'configure',
+      runOnWorktreeCreate: true,
+    },
+  ],
+  fileActions: [
+    {
+      id: 'file-check',
+      name: 'File action',
+      command: 'python check.py',
+      icon: 'test',
+      runOnWorktreeCreate: false,
+    },
+  ],
+  environment: envProfile,
+  startFromOrigin: false,
+  branchPrefix: 't3',
+  location: '',
+  submodules: 'recursive',
+  copyEnv: false,
+  cleanup: {
+    enabled: false,
+    inactiveDays: 14,
+    settledDays: 7,
+    merged: false,
+    unchanged: false,
+    keepLocalFiles: 'any',
+  },
+}
+initial.projects = [initial.projects[0]]
+initial.threads = initial.threads.map((x, i) => ({
+  ...x,
+  projectId: 'project-one',
+  ...(i
+    ? { worktreePath: '/tmp/t3-worktree', title: 'Independent run', branch: 'feature' }
+    : { branch: 'main', canChooseWorkspace: true }),
+}))
+initial.worktrees = {
+  loading: false,
+  items: [
+    {
+      id: 'root',
+      projectId: 'project-one',
+      path: '/tmp/t3-sidebar',
+      branch: 'main',
+      root: true,
+      missing: false,
+      threadIds: ['thread-one'],
+      active: true,
+    },
+    {
+      id: 'feature',
+      projectId: 'project-one',
+      path: '/tmp/t3-worktree',
+      branch: 'feature',
+      root: false,
+      missing: false,
+      imported: true,
+      threadIds: ['thread-two'],
+      active: false,
+    },
+  ],
+  branches: [{ projectId: 'project-one', name: 'main', path: '/tmp/t3-sidebar', remote: false }],
+  settings: [settings],
+  preparations: [],
+}
+initial.threads.push({
+  ...initial.threads[1],
+  id: 'thread-three',
+  worktreePath: '/tmp/t3-worktree-two',
+  title: 'Alternative run',
+  modelSelection: { instanceId: 'kimi-acp', model: 'kimi-for-coding' },
+})
+initial.worktrees.items.push({
+  id: 'feature-two',
+  projectId: 'project-one',
+  path: '/tmp/t3-worktree-two',
+  branch: 'feature-two',
+  root: false,
+  missing: false,
+  threadIds: ['thread-three'],
+  active: false,
+})
+initial.worktrees.preparations = [
+  {
+    id: 'run-a',
+    groupId: 'parallel',
+    title: 'Improve training',
+    projectId: 'project-one',
+    path: '/tmp/t3-worktree',
+    branch: 'feature',
+    threadId: 'thread-two',
+    phase: 'ready',
+    stage: 'Ready',
+    log: '',
+  },
+  {
+    id: 'run-b',
+    groupId: 'parallel',
+    title: 'Improve training',
+    projectId: 'project-one',
+    path: '/tmp/t3-worktree-two',
+    branch: 'feature-two',
+    threadId: 'thread-three',
+    phase: 'ready',
+    stage: 'Ready',
+    log: '',
+  },
+]
+function mock() {
+  window.t3Requests = []
+  window.t3Replace = (patch) => {
+    window.t3State = { ...window.t3State, ...patch, revision: window.t3State.revision + 1 }
+    window.postMessage({ event: 'stateChanged', data: window.t3State }, '*')
+  }
+  window.acquireVsCodeApi = () => ({
+    getState: () => JSON.parse(sessionStorage.getItem('fixture-view-state') ?? 'null'),
+    setState: (state) => sessionStorage.setItem('fixture-view-state', JSON.stringify(state)),
+    postMessage: (req) => {
+      window.t3Requests.push(req)
+      if (req.method === 'restoreComposerDraft') {
+        window.postMessage({ id: req.id, result: { draft: { text: '', contexts: [] } } }, '*')
+        return
+      }
+      if (req.method === 'saveComposerDraft') {
+        window.postMessage({ id: req.id, result: true }, '*')
+        return
+      }
+      if (req.method === 'configureWorktree') {
+        window.t3Replace({ draft: { ...window.t3State.draft, workspace: req.params.choice } })
+      }
+      if (req.method === 'worktreeReview') {
+        window.postMessage(
+          {
+            id: req.id,
+            result: {
+              projectId: 'project-one',
+              path: req.params.path,
+              branch: 'feature',
+              baseRef: 'main',
+              files: [{ path: 'src/change.ts', additions: 3, deletions: 1 }],
+            },
+          },
+          '*',
+        )
+        return
+      }
+      window.postMessage({ id: req.id, result: window.t3State }, '*')
+    },
+  })
+}
+const js = await readFile(new URL('../dist/webview.js', import.meta.url))
+const server = createServer((req, res) => {
+  if (req.url === '/webview.js') {
+    res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' })
+    res.end(js)
+    return
+  }
+  const surface = req.url === '/sidebar' ? 'sidebar' : 'panel'
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+  res.end(
+    `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body data-surface="${surface}" class="vscode-dark"><div id="root"></div><script>window.t3State=${JSON.stringify(initial)};(${mock.toString()})()</script><script src="/webview.js"></script></body></html>`,
+  )
+})
+await new Promise((r) => server.listen(0, '127.0.0.1', r))
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_PATH ?? '/usr/bin/chromium',
+  headless: true,
+  args: ['--no-sandbox'],
+})
+const errors = []
+await mkdir('/tmp/t3-worktree-ui', { recursive: true })
+try {
+  const page = await browser.newPage({ viewport: { width: 360, height: 850 } })
+  page.on('pageerror', (e) => {
+    errors.push(e.message)
+    console.log('ERROR', e.name, e.message, e.stack)
+  })
+  const url = `http://127.0.0.1:${server.address().port}`
+  await page.goto(url + '/sidebar')
+  await page.getByRole('tab', { name: 'Sessions', exact: true }).waitFor()
+  assert.equal(await page.locator('.dedicated-sessions').count(), 1)
+  assert.equal(
+    await page.evaluate(
+      () => window.t3Requests.filter((x) => x.method === 'refreshWorktrees').length,
+    ),
+    0,
+  )
+  await page.getByRole('tab', { name: 'Worktrees', exact: true }).click({ timeout: 3000 })
+  await page.waitForFunction(() => window.t3Requests.some((x) => x.method === 'refreshWorktrees'))
+  assert.equal(
+    await page.evaluate(
+      () =>
+        window.t3Requests.find((x) => x.method === 'refreshWorktrees').params.cleanupEnvironments,
+    ),
+    true,
+  )
+  await page.getByRole('button', { name: 'Refresh worktrees', exact: true }).click()
+  assert.equal(
+    await page.evaluate(
+      () =>
+        window.t3Requests.findLast((x) => x.method === 'refreshWorktrees').params
+          .cleanupEnvironments,
+    ),
+    true,
+  )
+  await page.getByText('Main checkout · main', { exact: true }).click()
+  await page
+    .locator('#worktrees-manager')
+    .getByText('Migrate the T3 chat experience', { exact: true })
+    .waitFor()
+  await page.screenshot({ path: '/tmp/t3-worktree-ui/sidebar.png' })
+  await page.evaluate(() =>
+    window.t3Replace({
+      worktrees: {
+        ...window.t3State.worktrees,
+        preparations: [
+          ...window.t3State.worktrees.preparations,
+          {
+            id: 'later-unrelated',
+            projectId: 'project-one',
+            path: '/tmp/t3-worktree',
+            threadId: 'thread-two',
+            phase: 'ready',
+            stage: 'Ready',
+            log: '',
+          },
+        ],
+      },
+    }),
+  )
+  await page.getByRole('button', { name: 'Compare runs', exact: true }).click()
+  await page.getByRole('heading', { name: 'Compare runs · 2', exact: true }).waitFor()
+  await page.getByText('1 changed file · +3 −1', { exact: true }).first().waitFor()
+  assert.equal(await page.getByText('1 changed file · +3 −1', { exact: true }).count(), 2)
+  assert.equal(
+    await page.getByLabel('Run comparison base branch', { exact: true }).inputValue(),
+    'main',
+  )
+  await page.getByLabel('Run comparison base branch', { exact: true }).fill('dev')
+  await page.waitForFunction(
+    () =>
+      window.t3Requests.filter((x) => x.method === 'worktreeReview' && x.params.baseRef === 'dev')
+        .length >= 2,
+  )
+  await page.getByRole('button', { name: 'Open chat', exact: true }).first().click()
+  assert.equal(
+    await page.evaluate(() =>
+      window.t3Requests.some(
+        (x) => x.method === 'openSessionTab' && x.params.threadId === 'thread-two',
+      ),
+    ),
+    true,
+  )
+  await page.getByRole('button', { name: 'Review changes', exact: true }).nth(1).click()
+  assert.equal(
+    await page.evaluate(() =>
+      window.t3Requests.some(
+        (x) =>
+          x.method === 'worktreeAction' &&
+          x.params.path === '/tmp/t3-worktree-two' &&
+          x.params.action === 'review' &&
+          x.params.baseRef === 'dev',
+      ),
+    ),
+    true,
+  )
+  await page.screenshot({ path: '/tmp/t3-worktree-ui/comparison.png' })
+  await page.getByRole('button', { name: 'Worktrees', exact: true }).click()
+  await page.getByRole('button', { name: 'Worktree settings for Local development' }).click()
+  await page.getByLabel('Environment location', { exact: true }).waitFor()
+  assert.equal(
+    await page
+      .getByRole('checkbox', { name: 'Wait for completion before the agent starts', exact: true })
+      .isChecked(),
+    false,
+  )
+  await page
+    .getByRole('checkbox', { name: 'Wait for completion before the agent starts', exact: true })
+    .check()
+  assert.equal(
+    await page
+      .getByRole('checkbox', { name: 'Wait for completion before the agent starts', exact: true })
+      .isChecked(),
+    true,
+  )
+  await page.getByText('Environment cleanup · extension only', { exact: true }).click()
+  const autoCleanup = page.getByRole('checkbox', {
+    name: 'Clean up environments of deleted worktrees',
+    exact: true,
+  })
+  assert.equal(await autoCleanup.isChecked(), true)
+  await autoCleanup.uncheck()
+  await page.getByText('Session branches · extension only', { exact: true }).click()
+  assert.equal(
+    await page.getByLabel('Default session branch policy', { exact: true }).inputValue(),
+    'follow',
+  )
+  await page.getByLabel('Default session branch policy', { exact: true }).selectOption('pinned')
+  await page.screenshot({ path: '/tmp/t3-worktree-ui/settings.png' })
+  await page.getByRole('button', { name: 'Save settings', exact: true }).click()
+  await page.waitForFunction(() =>
+    window.t3Requests.some((x) => x.method === 'saveWorktreeSettings'),
+  )
+  assert.equal(
+    await page.evaluate(
+      () =>
+        window.t3Requests.find((x) => x.method === 'saveWorktreeSettings').params.settings
+          .actions[0].async,
+    ),
+    false,
+  )
+  assert.equal(
+    await page.evaluate(
+      () =>
+        window.t3Requests.find((x) => x.method === 'saveWorktreeSettings').params.settings
+          .environment.autoCleanup,
+    ),
+    false,
+  )
+  assert.equal(
+    await page.evaluate(
+      () =>
+        window.t3Requests.find((x) => x.method === 'saveWorktreeSettings').params.settings
+          .branchPolicy,
+    ),
+    'pinned',
+  )
+  await page
+    .locator('#worktrees-manager')
+    .getByText('Main checkout · main', { exact: true })
+    .click()
+  await page.getByRole('button', { name: 'Manage main checkout', exact: true }).click()
+  assert.equal(
+    await page.getByRole('button', { name: 'Prepare environment', exact: true }).count(),
+    0,
+  )
+  assert.equal(await page.getByRole('button', { name: 'Run File action', exact: true }).count(), 0)
+  await page
+    .getByText('Import t3.json actions in Worktree settings before running them.', { exact: true })
+    .waitFor()
+  await page.getByText('Project actions', { exact: true }).click()
+  await page.getByText('Setup · setup in background', { exact: true }).waitFor()
+  await page.getByText('Review, apply and Git actions', { exact: true }).click()
+  await page.getByLabel('Apply destination', { exact: true }).waitFor()
+  await page.getByRole('checkbox').first().check()
+  await page.getByLabel('Apply destination', { exact: true }).selectOption('/tmp/t3-worktree')
+  await page.getByRole('button', { name: 'Apply 1 files…', exact: true }).click()
+  assert.equal(
+    await page.evaluate(() =>
+      window.t3Requests.some(
+        (x) =>
+          x.method === 'worktreeAction' &&
+          x.params.action === 'apply' &&
+          x.params.files[0] === 'src/change.ts',
+      ),
+    ),
+    true,
+  )
+  await page.setViewportSize({ width: 280, height: 850 })
+  await page.goto(url)
+  await page.getByRole('textbox', { name: 'Message', exact: true }).waitFor()
+  await page.evaluate(() =>
+    window.postMessage(
+      {
+        event: 'insertReference',
+        data: {
+          draftKey: 'thread-one',
+          reference: {
+            type: 'file',
+            uri: 'file:///tmp/t3-sidebar/src/train.py',
+            path: 'src/train.py',
+            label: 'src/train.py',
+            text: 'original unsaved source',
+            range: { start: { line: 2, column: 1 }, end: { line: 3, column: 1 } },
+          },
+        },
+      },
+      '*',
+    ),
+  )
+  await page.waitForFunction(() =>
+    document.querySelector('textarea[aria-label=Message]').value.includes('@src/train.py:2'),
+  )
+  await page.getByLabel('Permissions and worktree', { exact: true }).click()
+  await page.getByRole('button', { name: 'Worktree: Root', exact: true }).click()
+  await page.getByLabel('Worktree checkout', { exact: true }).selectOption('new')
+  await page.getByLabel('Worktree base branch', { exact: true }).fill('main')
+  await page.getByText('Parallel runs · 1 of 4', { exact: true }).click()
+  await page.getByRole('button', { name: 'Choose models and run counts', exact: true }).click()
+  await page.getByLabel('Run count for model 1', { exact: true }).fill('3')
+  await page.getByRole('button', { name: 'Add model', exact: true }).click()
+  assert.equal(
+    await page.getByRole('button', { name: 'Add model', exact: true }).isDisabled(),
+    true,
+  )
+  await page.getByRole('button', { name: 'Choose worktree run model', exact: true }).nth(1).click()
+  await page.getByRole('button', { name: 'All providers', exact: true }).click()
+  await page.locator('.model-choice').filter({ hasText: 'Kimi for Coding' }).click()
+  assert.ok(
+    (
+      await page
+        .getByRole('button', { name: 'Choose worktree run model', exact: true })
+        .nth(1)
+        .innerText()
+    ).includes('Kimi for Coding'),
+  )
+  await page.screenshot({ path: '/tmp/t3-worktree-ui/picker.png' })
+  await page.getByRole('button', { name: 'Use checkout', exact: true }).click()
+  await page
+    .getByRole('dialog', { name: 'Choose checkout', exact: true })
+    .waitFor({ state: 'hidden' })
+  assert.equal(
+    await page.evaluate(
+      () => window.t3Requests.find((x) => x.method === 'configureWorktree').params.choice.type,
+    ),
+    'new',
+  )
+  assert.equal(
+    await page.evaluate(() =>
+      window.t3Requests
+        .find((x) => x.method === 'configureWorktree')
+        .params.choice.runs.reduce((sum, x) => sum + x.count, 0),
+    ),
+    4,
+  )
+  await page.getByLabel('Permissions and worktree', { exact: true }).click()
+  await page.getByRole('button', { name: 'Worktree: New worktree', exact: true }).click()
+  await page.getByText('Parallel runs · 4 of 4', { exact: true }).click()
+  await page.getByRole('button', { name: 'Remove run model 2', exact: true }).click()
+  await page.getByRole('button', { name: 'Remove run model 1', exact: true }).click()
+  await page.getByText('Parallel runs · 1 of 4', { exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Use checkout', exact: true }).click()
+  await page
+    .getByRole('dialog', { name: 'Choose checkout', exact: true })
+    .waitFor({ state: 'hidden' })
+  assert.equal(
+    await page.evaluate(() =>
+      Object.hasOwn(
+        window.t3Requests.findLast((x) => x.method === 'configureWorktree').params.choice,
+        'runs',
+      ),
+    ),
+    false,
+  )
+  await page.evaluate(() =>
+    window.t3Replace({
+      draft: { ...window.t3State.draft, workspace: { type: 'new', baseRef: 'main', runs: [] } },
+    }),
+  )
+  await page.getByLabel('Permissions and worktree', { exact: true }).click()
+  await page.getByRole('button', { name: 'Worktree: New worktree', exact: true }).click()
+  assert.equal(
+    await page.getByRole('button', { name: 'Use checkout', exact: true }).isDisabled(),
+    true,
+  )
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await page.evaluate(() =>
+    window.t3Replace({
+      draft: { ...window.t3State.draft, workspace: { type: 'new', baseRef: 'main' } },
+    }),
+  )
+  await page.waitForFunction(() =>
+    document
+      .querySelector('textarea[aria-label=Message]')
+      .value.includes('@/tmp/t3-sidebar/src/train.py:2'),
+  )
+  await page.evaluate(() =>
+    window.t3Replace({
+      draft: { ...window.t3State.draft, workspace: { type: 'existing', path: '/tmp/t3-worktree' } },
+    }),
+  )
+  await page.waitForTimeout(100)
+  assert.ok(
+    (await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue()).includes(
+      '@/tmp/t3-sidebar/src/train.py:2',
+    ),
+  )
+  await page.evaluate(() =>
+    window.t3Replace({ draft: { ...window.t3State.draft, workspace: { type: 'root' } } }),
+  )
+  await page.waitForFunction(() =>
+    document.querySelector('textarea[aria-label=Message]').value.includes('@src/train.py:2'),
+  )
+  await page.screenshot({ path: '/tmp/t3-worktree-ui/composer.png' })
+  await page.evaluate(() => window.t3Replace({ activeThreadId: 'thread-two' }))
+  await page.getByLabel('Permissions and worktree', { exact: true }).click()
+  await page.getByRole('button', { name: 'Worktree: feature', exact: true }).click()
+  await page
+    .getByText('This session stays bound to its checkout folder.', { exact: false })
+    .waitFor()
+  assert.equal(await page.getByText('Branch · Follows checkout', { exact: true }).count(), 1)
+  assert.equal(await page.getByRole('button', { name: 'Use feature', exact: true }).count(), 0)
+  await page.evaluate(() =>
+    window.t3Replace({
+      threads: Array.from(window.t3State.threads, (x) =>
+        x.id === 'thread-two' ? { ...x, branch: 'old-feature' } : x,
+      ),
+    }),
+  )
+  await page.getByText('Branch · Follows checkout · Changed', { exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Use feature', exact: true }).click()
+  await page.getByRole('button', { name: 'Switch checkout to old-feature…', exact: true }).click()
+  await page.getByLabel('Session branch policy', { exact: true }).selectOption('pinned')
+  await page.waitForFunction(
+    () => window.t3Requests.filter((x) => x.method === 'sessionBranch').length === 3,
+  )
+  assert.deepEqual(
+    await page.evaluate(() =>
+      window.t3Requests.filter((x) => x.method === 'sessionBranch').map((x) => x.params),
+    ),
+    [
+      { threadId: 'thread-two', action: 'adopt' },
+      { threadId: 'thread-two', action: 'switch' },
+      { threadId: 'thread-two', action: 'policy', policy: 'pinned' },
+    ],
+  )
+  await page.evaluate(() =>
+    window.t3Replace({
+      worktrees: {
+        ...window.t3State.worktrees,
+        settings: Array.from(window.t3State.worktrees.settings, (x) => ({
+          ...x,
+          sessionBranchPolicies: { 'thread-two': 'pinned' },
+        })),
+      },
+    }),
+  )
+  await page.getByText('Branch · Kept · Changed', { exact: true }).waitFor()
+  await mkdir('/tmp/t3-worktree-ui', { recursive: true })
+  await page.screenshot({ path: '/tmp/t3-worktree-ui/session-branch.png' })
+  await page.evaluate(() =>
+    window.t3Replace({
+      threads: Array.from(window.t3State.threads, (x) =>
+        x.id === 'thread-two' ? { ...x, branch: 'feature' } : x,
+      ),
+      worktrees: {
+        ...window.t3State.worktrees,
+        settings: window.t3State.worktrees.settings.map(
+          ({ sessionBranchPolicies: _policies, ...x }) => x,
+        ),
+      },
+    }),
+  )
+  assert.equal(await page.getByLabel('Worktree checkout', { exact: true }).count(), 0)
+  await page.getByRole('button', { name: 'Close Session checkout', exact: true }).click()
+  await page.evaluate(() =>
+    window.t3Replace({
+      worktrees: {
+        ...window.t3State.worktrees,
+        preparations: [
+          {
+            id: 'prep',
+            projectId: 'project-one',
+            path: '/tmp/t3-worktree',
+            threadId: 'thread-two',
+            phase: 'failed',
+            stage: 'Setup',
+            log: 'Fixture setup failed',
+            error: 'Fixture failure',
+          },
+        ],
+      },
+    }),
+  )
+  await page.getByRole('button', { name: 'Retry setup', exact: true }).click()
+  assert.equal(
+    await page.evaluate(() =>
+      window.t3Requests.some(
+        (x) =>
+          x.method === 'worktreeAction' &&
+          x.params.action === 'retry' &&
+          x.params.preparationId === 'prep',
+      ),
+    ),
+    true,
+  )
+  await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Ready after setup')
+  assert.equal(
+    await page.getByRole('button', { name: 'Send message', exact: true }).isDisabled(),
+    true,
+  )
+  await page.evaluate(() =>
+    window.t3Replace({
+      worktrees: {
+        ...window.t3State.worktrees,
+        preparations: [
+          ...window.t3State.worktrees.preparations,
+          { ...window.t3State.worktrees.preparations[0], id: 'retry-ready', phase: 'ready' },
+        ],
+      },
+    }),
+  )
+  await page.waitForFunction(
+    () => !document.querySelector('button[aria-label="Send message"]').disabled,
+  )
+  assert.equal(
+    await page.getByRole('button', { name: 'Send message', exact: true }).isEnabled(),
+    true,
+  )
+  await page.evaluate(() =>
+    window.t3Replace({
+      worktrees: {
+        ...window.t3State.worktrees,
+        preparations: [
+          ...window.t3State.worktrees.preparations,
+          {
+            id: 'background-fail',
+            projectId: 'project-one',
+            path: '/tmp/t3-worktree',
+            threadId: 'thread-two',
+            phase: 'failed',
+            stage: 'Background setup failed',
+            log: 'Optional background failure',
+            background: true,
+          },
+        ],
+      },
+    }),
+  )
+  await page.getByText('Background setup does not block the agent.', { exact: true }).waitFor()
+  await page.waitForFunction(
+    () => !document.querySelector('button[aria-label="Send message"]').disabled,
+  )
+  assert.equal(
+    await page.getByRole('button', { name: 'Send message', exact: true }).isEnabled(),
+    true,
+  )
+  await page.evaluate(() =>
+    window.t3Replace({
+      worktrees: {
+        ...window.t3State.worktrees,
+        preparations: [
+          {
+            id: 'latest-ready',
+            projectId: 'project-one',
+            path: '/tmp/t3-worktree',
+            threadId: 'thread-two',
+            phase: 'ready',
+            stage: 'Ready',
+            log: '',
+            updatedAt: Date.parse('2026-10-18T12:00:00Z'),
+          },
+          {
+            id: 'older-failure',
+            projectId: 'project-one',
+            path: '/tmp/t3-worktree',
+            threadId: 'thread-two',
+            phase: 'failed',
+            stage: 'Failed',
+            log: '',
+            updatedAt: Date.parse('2026-10-18T11:00:00Z'),
+          },
+        ],
+      },
+    }),
+  )
+  await page.waitForFunction(
+    () => !document.querySelector('button[aria-label="Send message"]').disabled,
+  )
+  assert.equal(
+    await page.getByRole('button', { name: 'Send message', exact: true }).isEnabled(),
+    true,
+  )
+  await page.evaluate(() =>
+    window.t3Replace({
+      worktrees: {
+        ...window.t3State.worktrees,
+        preparations: [
+          {
+            id: 'background-running',
+            projectId: 'project-one',
+            path: '/tmp/t3-worktree',
+            threadId: 'checkout:/tmp/t3-worktree',
+            phase: 'ready',
+            stage: 'Running tests',
+            log: 'Background output',
+            background: true,
+            backgroundRunning: true,
+          },
+        ],
+      },
+    }),
+  )
+  await page.getByText('Background setup · Running tests', { exact: true }).click()
+  assert.equal(await page.getByRole('button', { name: 'Open chat', exact: true }).count(), 0)
+  await page.getByRole('button', { name: 'Cancel setup', exact: true }).click()
+  assert.equal(
+    await page.evaluate(() =>
+      window.t3Requests.some(
+        (x) =>
+          x.method === 'worktreeAction' &&
+          x.params.action === 'cancel' &&
+          x.params.preparationId === 'background-running',
+      ),
+    ),
+    true,
+  )
+  await page.evaluate(() =>
+    window.t3Replace({
+      worktrees: {
+        ...window.t3State.worktrees,
+        preparations: Array.from(window.t3State.worktrees.preparations, (x) => ({
+          ...x,
+          backgroundRunning: false,
+          stage: 'Ready',
+        })),
+      },
+    }),
+  )
+  await page.setViewportSize({ width: 1000, height: 850 })
+  await page.waitForTimeout(80)
+  assert.equal(
+    await page
+      .locator('.composer-traits')
+      .evaluate((node) =>
+        node
+          .querySelector('[aria-label="Permission mode"]')
+          .nextElementSibling.getAttribute('aria-label'),
+      ),
+    'Worktree: feature',
+  )
+  await page.goto(url + '/sidebar')
+  await page.getByRole('tab', { name: 'Worktrees', exact: true }).click()
+  await page.evaluate(() =>
+    window.t3Replace({
+      worktrees: {
+        ...window.t3State.worktrees,
+        branches: [],
+        items: Array.from(window.t3State.worktrees.items, (x) =>
+          x.root ? { ...x, branch: 'development' } : x,
+        ),
+      },
+    }),
+  )
+  await page.getByRole('button', { name: 'New worktree chat', exact: true }).click()
+  assert.equal(
+    await page.getByLabel('Worktree base branch', { exact: true }).inputValue(),
+    'development',
+  )
+  await page.getByLabel('Worktree base branch', { exact: true }).fill('release')
+  assert.equal(
+    await page.getByLabel('Worktree base branch', { exact: true }).inputValue(),
+    'release',
+  )
+  await page.setViewportSize({ width: 1000, height: 820 })
+  await page.goto(url)
+  await page.getByRole('textbox', { name: 'Message', exact: true }).waitFor()
+  await page.evaluate(() =>
+    window.t3Replace({
+      threads: Array.from(window.t3State.threads, (thread) =>
+        thread.id === 'thread-one'
+          ? {
+              ...thread,
+              canChooseWorkspace: false,
+              providerNativeSubagent: true,
+              relationshipToParent: 'subagent',
+              parentThreadId: 'thread-two',
+            }
+          : thread,
+      ),
+    }),
+  )
+  await page.getByRole('button', { name: 'Checkout main', exact: true }).click()
+  assert.equal(
+    await page.getByText('Continue in a worktree', { exact: true }).count(),
+    0,
+    'Provider-controlled subagents cannot move checkouts',
+  )
+  await page.getByRole('button', { name: 'Close Checkout and environment', exact: true }).click()
+  await page.evaluate(() =>
+    window.t3Replace({
+      threads: Array.from(window.t3State.threads, (thread) =>
+        thread.id === 'thread-one'
+          ? { ...thread, providerNativeSubagent: false, relationshipToParent: 'fork' }
+          : thread,
+      ),
+    }),
+  )
+  await page.getByRole('button', { name: 'Checkout main', exact: true }).click()
+  await page.getByText('Continue in a worktree', { exact: true }).click()
+  assert.equal(
+    await page.getByRole('checkbox', { name: 'Copy uncommitted files', exact: true }).isChecked(),
+    false,
+    'User-created forks retain explicit checkout handoff with copying off',
+  )
+  await page.getByRole('button', { name: 'Close Checkout and environment', exact: true }).click()
+  await page.setViewportSize({ width: 170, height: 820 })
+  await page.goto(url)
+  await page.getByRole('textbox', { name: 'Message', exact: true }).waitFor()
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
+    false,
+    'Worktree controls must fit a 170px editor',
+  )
+  await page.evaluate(() => window.t3Replace({ worktrees: undefined }))
+  await page.waitForFunction(() => !document.querySelector('.worktree-control'))
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
+    false,
+    'Legacy snapshots must fit without worktree controls',
+  ) // Repository groups retain the existing sidebar bands and correctly scope merged service records.
+  await page.setViewportSize({ width: 280, height: 850 })
+  await page.goto(url + '/sidebar')
+  await page.getByRole('tab', { name: 'Worktrees', exact: true }).click()
+  await page.evaluate(() => {
+    const state = window.t3State
+    const repositoryId = '/tmp/t3-sidebar/.git'
+    const linked = {
+      id: 'project-linked',
+      title: 'Linked service project',
+      workspaceRoot: '/tmp/t3-worktree',
+    }
+    const base = state.threads[1]
+    const extra = [
+      {
+        ...base,
+        id: 'linked-root',
+        projectId: linked.id,
+        worktreePath: undefined,
+        title: 'Linked root session',
+      },
+      {
+        ...base,
+        id: 'child',
+        title: 'Worker child',
+        worktreePath: '/tmp/t3-sidebar',
+        parentThreadId: 'thread-two',
+        relationshipToParent: 'subagent',
+        providerNativeSubagent: true,
+      },
+      {
+        ...base,
+        id: 'grandchild',
+        title: 'Nested worker target',
+        worktreePath: '/tmp/t3-worktree-two',
+        parentThreadId: 'child',
+        relationshipToParent: 'subagent',
+        providerNativeSubagent: true,
+      },
+      { ...base, id: 'settled-parent', title: 'Finished session', settled: true },
+      {
+        ...base,
+        id: 'settled-child',
+        title: 'Finished worker',
+        worktreePath: '/tmp/t3-sidebar',
+        parentThreadId: 'settled-parent',
+        relationshipToParent: 'subagent',
+        settled: true,
+      },
+      { ...base, id: 'archived-parent', title: 'Archived session', archived: true },
+      {
+        ...base,
+        id: 'archived-child',
+        title: 'Archived worker',
+        worktreePath: '/tmp/t3-worktree-two',
+        parentThreadId: 'archived-parent',
+        relationshipToParent: 'subagent',
+        archived: true,
+      },
+    ]
+    const items = state.worktrees.items.map((item) => ({
+      ...item,
+      repositoryId,
+      projectRoot: '/tmp/t3-sidebar',
+      active: item.path === '/tmp/t3-sidebar',
+    }))
+    const duplicates = items.map((item) => ({
+      ...item,
+      id: 'linked:' + item.id,
+      projectId: linked.id,
+      projectRoot: linked.workspaceRoot,
+      threadIds: ['linked-root'],
+    }))
+    const detached = ['a', 'b'].map((suffix) => ({
+      id: 'detached-' + suffix,
+      projectId: 'project-one',
+      repositoryId,
+      projectRoot: '/tmp/t3-sidebar',
+      path: '/tmp/detached-' + suffix,
+      branch: '',
+      head: suffix.repeat(40),
+      root: false,
+      missing: false,
+      active: false,
+      threadIds: [],
+    }))
+    window.t3GroupFixture = {
+      workspaceRoots: ['/tmp/t3-worktree'],
+      projects: [...state.projects, linked],
+      threads: [...state.threads, ...extra],
+      worktrees: {
+        ...state.worktrees,
+        items: [...items, ...duplicates, ...detached],
+        settings: [
+          ...state.worktrees.settings,
+          { ...state.worktrees.settings[0], projectId: linked.id },
+        ],
+      },
+    }
+    window.t3Replace(window.t3GroupFixture)
+  })
+  await page.waitForFunction(() => document.querySelectorAll('.worktree-checkout').length === 5)
+  // The Tasks list is grouped by machine with the same class (v0.3.10); count the Worktrees list only.
+  assert.equal(
+    await page
+      .locator('.worktree-repository:not(.scheduled-task-scroll .worktree-repository)')
+      .count(),
+    1,
+    'Shared repository has one group',
+  )
+  assert.equal(await page.locator('.worktree-checkout').count(), 5, 'Each checkout appears once')
+  assert.equal(
+    await page
+      .locator('.worktree-checkout > summary')
+      .filter({ hasText: 'Detached checkout' })
+      .count(),
+    2,
+  )
+  await page.getByText('Main checkout · main', { exact: true }).click()
+  assert.equal(
+    await page
+      .locator('[data-checkout-path="/tmp/t3-sidebar"] [data-thread-id="linked-root"]')
+      .count(),
+    0,
+    'Linked-root sessions cannot leak into main checkout',
+  )
+  const feature = page.locator('[data-checkout-path="/tmp/t3-worktree"]')
+  await feature.locator(':scope > summary').click()
+  assert.equal(
+    await feature.locator(':scope > summary .shelf-count').innerText(),
+    'Open · Imported · 4',
+    'Checkout counts exclude subagent descendants; Open follows the current window, even without an active run',
+  )
+  assert.equal(
+    await page.locator('[data-checkout-path="/tmp/t3-sidebar"] > summary .shelf-count').innerText(),
+    '1',
+    'Active runs in another checkout must not mark it open in this window',
+  )
+  assert.equal(await feature.locator('[data-thread-id="linked-root"]').count(), 1)
+  assert.equal(
+    await feature.locator('[data-thread-id="child"]').count(),
+    0,
+    'Subagents begin collapsed',
+  )
+  await feature
+    .getByRole('button', { name: 'Expand session of Independent run', exact: true })
+    .click()
+  assert.equal(
+    await feature.locator('[data-thread-id="child"]').isVisible(),
+    false,
+    'Subagents group starts collapsed',
+  )
+  await feature.locator('.session-task-group > summary').first().click()
+  await feature
+    .getByRole('button', { name: 'Worker child', exact: true })
+    .waitFor({ state: 'visible' })
+  await feature.getByRole('button', { name: 'Expand session of Worker child', exact: true }).click()
+  await feature.locator('[data-session-depth="1"] .session-task-group > summary').click()
+  await feature
+    .getByRole('button', { name: 'Nested worker target', exact: true })
+    .waitFor({ state: 'visible' })
+  assert.equal(
+    await feature.locator('[data-session-depth="2"] [data-thread-id="grandchild"]').count(),
+    1,
+    'Nested descendants keep their hierarchy across checkouts',
+  )
+  assert.equal(
+    await feature.getByRole('button', { name: 'Worker child', exact: true }).getAttribute('title'),
+    'Checkout: /tmp/t3-sidebar',
+  )
+  assert.equal(
+    await feature
+      .getByRole('button', { name: 'Nested worker target', exact: true })
+      .getAttribute('title'),
+    'Checkout: /tmp/t3-worktree-two',
+  )
+  assert.equal(
+    await page.locator('[data-checkout-path="/tmp/t3-sidebar"] [data-thread-id="child"]').count(),
+    0,
+    'Cross-checkout children stay beneath their parent exactly once',
+  )
+  await page
+    .getByRole('textbox', { name: 'Search worktrees and sessions', exact: true })
+    .fill('Nested worker target')
+  await feature
+    .getByRole('button', { name: 'Nested worker target', exact: true })
+    .waitFor({ state: 'visible' })
+  await feature
+    .getByRole('button', { name: 'Independent run', exact: true })
+    .waitFor({ state: 'visible' })
+  assert.equal(
+    await page.locator('[data-thread-id="grandchild"]').count(),
+    1,
+    'Search retains ancestors without duplicating children',
+  )
+  await feature.getByRole('button', { name: 'Nested worker target', exact: true }).click()
+  assert.equal(
+    await page.evaluate(
+      () =>
+        window.t3Requests.findLast((request) => request.method === 'openSessionTab').params
+          .threadId,
+    ),
+    'grandchild',
+    'Opening a grouped child preserves its own session binding',
+  )
+  await page.screenshot({ path: '/tmp/t3-worktree-ui/repository-subagents.png' })
+  await page.getByRole('button', { name: 'Clear worktree search', exact: true }).click()
+  for (const [child, parent] of [
+    ['Finished worker', 'Finished session'],
+    ['Archived worker', 'Archived session'],
+  ]) {
+    await page
+      .getByRole('textbox', { name: 'Search worktrees and sessions', exact: true })
+      .fill(child)
+    await feature.getByRole('button', { name: child, exact: true }).waitFor({ state: 'visible' })
+    await feature.getByRole('button', { name: parent, exact: true }).waitFor({ state: 'visible' })
+    assert.equal(
+      await page
+        .locator('#worktrees-manager')
+        .getByRole('button', { name: child, exact: true })
+        .count(),
+      1,
+      'Settled/archive cross-checkout children retain one ancestor hierarchy',
+    )
+    await page.getByRole('button', { name: 'Clear worktree search', exact: true }).click()
+  }
+  await page
+    .getByRole('textbox', { name: 'Search worktrees and sessions', exact: true })
+    .fill('detached checkout')
+  assert.equal(
+    await page.locator('.worktree-checkout').count(),
+    2,
+    'Detached checkout labels are searchable',
+  )
+  assert.equal(
+    await page.getByText('No matching worktrees or sessions.', { exact: true }).count(),
+    0,
+  )
+  await page.getByRole('button', { name: 'Clear worktree search', exact: true }).click()
+  await page
+    .getByRole('button', { name: 'Worktree settings for Local development', exact: true })
+    .click()
+  const settingsChoice = page.getByRole('dialog', {
+    name: 'Project worktree settings',
+    exact: true,
+  })
+  await settingsChoice
+    .getByRole('button', { name: 'Linked service project /tmp/t3-worktree', exact: true })
+    .click()
+  await page.getByRole('button', { name: 'Save settings', exact: true }).click()
+  assert.equal(
+    await page.evaluate(
+      () =>
+        window.t3Requests.findLast((request) => request.method === 'saveWorktreeSettings').params
+          .settings.projectId,
+    ),
+    'project-linked',
+    'Settings preserve their service owner',
+  )
+  await feature.locator(':scope > summary').click()
+  await feature.getByRole('button', { name: 'Manage feature', exact: true }).click()
+  await page
+    .getByRole('combobox', { name: 'Checkout action project', exact: true })
+    .selectOption('project-linked')
+  await page.getByRole('button', { name: 'New chat', exact: true }).click()
+  assert.equal(
+    await page.evaluate(
+      () =>
+        window.t3Requests.findLast((request) => request.method === 'newWorktreeChat').params
+          .projectId,
+    ),
+    'project-linked',
+  )
+  assert.equal(
+    await page.evaluate(
+      () =>
+        window.t3Requests.findLast((request) => request.method === 'newWorktreeChat').params.choice
+          .type,
+    ),
+    'root',
+    'Linked service roots use their own root binding',
+  )
+  await page.getByRole('button', { name: 'Close Checkout', exact: true }).click()
+  const beforeRefresh = await page.locator('.worktree-list').boundingBox()
+  await page.evaluate(() =>
+    window.t3Replace({ worktrees: { ...window.t3State.worktrees, loading: true } }),
+  )
+  await page
+    .getByRole('button', { name: 'Refresh worktrees', exact: true })
+    .locator('svg.animate-spin')
+    .waitFor()
+  assert.equal(
+    await page.getByText('Loading worktrees…', { exact: true }).count(),
+    0,
+    'Populated refresh adds no loading row',
+  )
+  assert.equal(
+    await page
+      .getByRole('button', { name: 'Refresh worktrees', exact: true })
+      .locator('svg.animate-spin')
+      .count(),
+    1,
+  )
+  assert.deepEqual(
+    await page.locator('.worktree-list').boundingBox(),
+    beforeRefresh,
+    'Refreshing must not shift populated tree',
+  )
+  await page.evaluate(() =>
+    window.t3Replace({ worktrees: { ...window.t3State.worktrees, loading: false } }),
+  )
+  assert.equal(
+    await page.getByRole('button', { name: 'Visible machines', exact: true }).innerText(),
+    'Machines',
+  )
+  await page.getByRole('button', { name: 'Visible machines', exact: true }).click()
+  await page.screenshot({ path: '/tmp/t3-worktree-ui/group-visibility.png' })
+  await page
+    .getByRole('dialog', { name: 'Visible machines', exact: true })
+    .getByRole('checkbox')
+    .uncheck()
+  await page.getByText('All machines are hidden.', { exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Close Visible machines', exact: true }).click()
+  assert.equal(
+    await page.getByRole('button', { name: 'Visible machines', exact: true }).isVisible(),
+    true,
+    'Visibility footer survives all hidden',
+  )
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
+    false,
+    'Repository controls fit narrow sidebar',
+  )
+  await page.screenshot({ path: '/tmp/t3-worktree-ui/hidden-groups.png' })
+  await page.reload()
+  await page.getByRole('tab', { name: 'Worktrees', exact: true }).click()
+  assert.equal(
+    await page
+      .locator('.worktree-repository:not(.scheduled-task-scroll .worktree-repository)')
+      .count(),
+    1,
+    'An unknown hidden repository does not hide new legacy groups',
+  )
+  await page.evaluate(() =>
+    window.t3Replace({
+      workspaceRoots: ['/tmp/t3-worktree'],
+      worktrees: {
+        ...window.t3State.worktrees,
+        items: Array.from(window.t3State.worktrees.items, (item) => ({
+          ...item,
+          repositoryId: '/tmp/t3-sidebar/.git',
+          projectRoot: '/tmp/t3-sidebar',
+        })),
+      },
+    }),
+  )
+  await page.getByText('All machines are hidden.', { exact: true }).waitFor()
+  await page.evaluate(() =>
+    window.t3Replace({
+      environment: { ...window.t3State.environment, environmentId: 'different-server' },
+    }),
+  )
+  await page.getByRole('tab', { name: 'Worktrees', exact: true }).click()
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll(
+        '.worktree-repository:not(.scheduled-task-scroll .worktree-repository)',
+      ).length === 1,
+  )
+  assert.equal(
+    await page
+      .locator('.worktree-repository:not(.scheduled-task-scroll .worktree-repository)')
+      .count(),
+    1,
+    'Visibility is isolated by server',
+  )
+  await page.evaluate(() =>
+    window.t3Replace({ environment: { ...window.t3State.environment, environmentId: 'fixture' } }),
+  )
+  await page.getByRole('tab', { name: 'Worktrees', exact: true }).click()
+  await page.getByText('All machines are hidden.', { exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Visible machines', exact: true }).click()
+  await page
+    .getByRole('dialog', { name: 'Visible machines', exact: true })
+    .getByRole('checkbox')
+    .check()
+  await page.getByRole('button', { name: 'Close Visible machines', exact: true }).click()
+  await page
+    .locator('.worktree-repository:not(.scheduled-task-scroll .worktree-repository) > summary')
+    .click()
+  assert.equal(
+    await page
+      .locator('.worktree-repository:not(.scheduled-task-scroll .worktree-repository)')
+      .getAttribute('open'),
+    null,
+    'Repository headings collapse',
+  )
+  assert.deepEqual(errors, [])
+  console.log(
+    'Worktree UI checks passed: repository grouping, merged ownership/settings, linked-root membership, detached labels, nested collapsed subagents and search ancestors, ordinary session counts, footer visibility persistence/scope/all-hidden recovery, narrow sidebar, quiet populated refresh;  checkout tree, environment settings, selected-file apply, narrow composer picker, empty-thread configuration, immutable existing bindings, setup retry/send gating, worktree position after permissions, external-file labels across new/existing/root checkout changes, historical failed retry readiness, per-model parallel run counts and model catalog selection (max 4), grouped comparison counts/chat/review/manual base, local main/root-branch defaults, import-only file actions, root environment guard, nonblocking background failure, native omitted-async default, lazy worktree loading, stable comparison groups, last-model removal, preparation timestamps/background cancellation, provider-subagent read-only guard, retained user-fork handoff, page-open/refresh cleanup triggers and extension-only cleanup toggle.',
+  )
+} catch (error) {
+  console.log('Browser errors:', errors)
+  for (const page of browser.contexts().flatMap((c) => c.pages())) {
+    console.log('Page:', page.url(), await page.locator('body').innerText())
+    await page.screenshot({ path: '/tmp/t3-worktree-ui/failure.png' })
+  }
+  throw error
+} finally {
+  await browser.close()
+  await new Promise((r) => server.close(r))
+}

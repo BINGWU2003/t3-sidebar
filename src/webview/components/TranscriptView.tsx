@@ -1,552 +1,2005 @@
-import { LinkRequestCard } from "./LinkRequestCard";
-import { mcpAppFromToolItem } from "@t3tools/shared/toolOutput";
-import { McpAppFrame } from "./McpAppFrame";
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { LegendList, type LegendListRef, type OnViewableItemsChangedInfo } from "@legendapp/list/react";
-import type { AssistantCitation } from "../../shared/messageCitations.js";
-import { BrainIcon, CheckIcon, ChevronRightIcon, CopyIcon, FileIcon, PencilIcon, GitForkIcon, GlobeIcon, SearchIcon, TerminalIcon, Undo2Icon, WrenchIcon, ArrowRightLeftIcon, KeyRoundIcon, MinusIcon, XIcon, ReplyIcon } from "lucide-react";
-import type { HostStateSnapshot, TranscriptItem, WireTurnItem } from "../../shared/bridge";
-import { RestorePreview } from "./RestorePreview";
-import { RemoteSessionContext, useRemoteSession } from "../remoteSession";
-import { useActions } from "../actions";
-import { ModelNamesContext, useModelName } from "../modelNames";
-import { describeModelSwitch } from "../../shared/modelSwitch";
-import { toolOutputImages } from "@t3tools/shared/toolOutput";
-import { getQuestionAnswerText } from "@t3tools/client-runtime/work-log/user-input";
-import { ChatMarkdown } from "./ChatMarkdown";
-import { shouldFocusCitedSource } from "../citationFocus";
-import { WorkLogBlock, WorkLogButton, WorkLogDetails } from "./t3/WorkLog";
-import { TimelineSystemDivider } from "./t3/TimelineSystemDivider";
-import { T3Wordmark } from "./t3/T3Wordmark";
-import { T3VSCodeIcon } from "./T3VSCodeIcon";
-import { captureAssistantMessageOpening, findAssistantCitationSourceAnchor } from "./t3/assistantTextSelection";
-import { responseContextRecord } from "../../shared/composerContext";
-import { responseSubagents } from "../../shared/responseSubagents";
-import { responseRepliesSupported } from "../../shared/serverVersion";
-import { addResponseReply } from "../composerDrafts";
-import { TurnChanges } from "./TurnChanges";
-import { MessageNavigator, type RailFrame } from "./MessageNavigator";
-import { messageExchanges } from "../../shared/messageNavigation";
-import { runStatusLabel } from "../../shared/waitingOnSubagents";
-import { finalResponseCheckpoints, foldSettledRounds, foldSideChatHistory, transcriptRows, workSummary, workElapsed, responseBoundaries, isWorkItem, type DisplayRow, type AssistantActions } from "../../shared/transcriptRows";
-import { renderedMessageText, stripRenderedAssistantQuotes } from "../../shared/assistantQuoteText";
-import { splitMessageReferences } from "../../shared/messageReferences";
-import { MessageReferences } from "./MessageReferences";
-import { htmlVisual } from "../../shared/chatVisuals";
-import { HtmlVisual } from "./HtmlVisual";
-import { ChatMedia } from "./ChatMedia";
-import { SubagentCard, SubagentState } from "./SubagentCard";
-import { createContext, useContext } from "react";
-import { SearchTargetContext, type SearchTarget } from "./SessionFind";
-import { MessageTimestamp } from "./MessageTimestamp";
-import type { SessionSearchOptions } from "../../shared/sessionSearch";
-import { highlightSearchResult, observeSearchHighlights } from "../searchHighlight";
+import { keyedRows } from '../rowKeys'
+import { LinkRequestCard } from './LinkRequestCard'
+import { mcpAppFromToolItem } from 't3-sdk/shared/toolOutput'
+import { McpAppFrame } from './McpAppFrame'
+import {
+  useEffectEvent,
+  Fragment,
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
+import {
+  LegendList,
+  type LegendListRef,
+  type OnViewableItemsChangedInfo,
+} from '@legendapp/list/react'
+import type { AssistantCitation } from '../../shared/messageCitations.js'
+import {
+  BrainIcon,
+  CheckIcon,
+  ChevronRightIcon,
+  CopyIcon,
+  FileIcon,
+  PencilIcon,
+  GitForkIcon,
+  GlobeIcon,
+  SearchIcon,
+  TerminalIcon,
+  Undo2Icon,
+  WrenchIcon,
+  ArrowRightLeftIcon,
+  KeyRoundIcon,
+  MinusIcon,
+  XIcon,
+  ReplyIcon,
+} from 'lucide-react'
+import type { HostStateSnapshot, TranscriptItem, WireTurnItem } from '../../shared/bridge'
+import { RestorePreview } from './RestorePreview'
+import { RemoteSessionContext, useRemoteSession } from '../remoteSession'
+import { useActions } from '../actions'
+import { ModelNamesContext, useModelName } from '../modelNames'
+import { describeModelSwitch } from '../../shared/modelSwitch'
+import { toolOutputImages } from 't3-sdk/shared/toolOutput'
+import { getQuestionAnswerText } from 't3-sdk/client-runtime/work-log/user-input'
+import { ChatMarkdown } from './ChatMarkdown'
+import { shouldFocusCitedSource } from '../citationFocus'
+import { WorkLogBlock, WorkLogButton, WorkLogDetails } from './t3/WorkLog'
+import { TimelineSystemDivider } from './t3/TimelineSystemDivider'
+import { T3Wordmark } from './t3/T3Wordmark'
+import { T3VSCodeIcon } from './T3VSCodeIcon'
+import {
+  captureAssistantMessageOpening,
+  findAssistantCitationSourceAnchor,
+} from './t3/assistantTextSelection'
+import { responseContextRecord } from '../../shared/composerContext'
+import { responseSubagents } from '../../shared/responseSubagents'
+import { responseRepliesSupported } from '../../shared/serverVersion'
+import { addResponseReply } from '../composerDrafts'
+import { TurnChanges } from './TurnChanges'
+import { MessageNavigator, type RailFrame } from './MessageNavigator'
+import { messageExchanges } from '../../shared/messageNavigation'
+import { runStatusLabel } from '../../shared/waitingOnSubagents'
+import {
+  finalResponseCheckpoints,
+  foldSettledRounds,
+  foldSideChatHistory,
+  transcriptRows,
+  workSummary,
+  workElapsed,
+  responseBoundaries,
+  isWorkItem,
+  type DisplayRow,
+  type AssistantActions,
+} from '../../shared/transcriptRows'
+import { renderedMessageText, stripRenderedAssistantQuotes } from '../../shared/assistantQuoteText'
+import { splitMessageReferences } from '../../shared/messageReferences'
+import { MessageReferences } from './MessageReferences'
+import { htmlVisual } from '../../shared/chatVisuals'
+import { HtmlVisual } from './HtmlVisual'
+import { ChatMedia } from './ChatMedia'
+import { SubagentCard, SubagentState } from './SubagentCard'
+import { createContext, useContext } from 'react'
+import { SearchTargetContext, type SearchTarget } from './SessionFind'
+import { MessageTimestamp } from './MessageTimestamp'
+import type { SessionSearchOptions } from '../../shared/sessionSearch'
+import { highlightSearchResult, observeSearchHighlights } from '../searchHighlight'
 
 function CopyButton({ text }: { text: string }) {
-  const run = useActions(); const [copied, setCopied] = useState(false);
-  return <button className="icon-button copy-button" title="Copy message" aria-label="Copy message" onClick={() => { void run("copyText", { text }).then(setCopied); }}>{copied ? <CheckIcon size={13} /> : <CopyIcon size={13} />}</button>;
+  const run = useActions()
+  const [copied, setCopied] = useState(false)
+  return (
+    <button
+      className="icon-button copy-button"
+      title="Copy message"
+      aria-label="Copy message"
+      onClick={() => {
+        void run('copyText', { text }).then(setCopied)
+      }}
+    >
+      {copied ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
+    </button>
+  )
 }
 function ForkButton({ row, threadId }: { row: TranscriptItem; threadId: string }) {
-  const run = useActions(); const [busy, setBusy] = useState(false);
-  if (!row.canFork) return null;
-  return <button className="icon-button fork-button" title="Fork from this response" aria-label="Fork from this response" disabled={busy} onClick={() => {
-    setBusy(true); void run("forkFromResponse", { threadId, sourceThreadId: row.sourceThreadId, itemId: row.sourceItemId ?? row.item.id }).finally(() => setBusy(false));
-  }}><GitForkIcon size={13} /></button>;
+  const run = useActions()
+  const [busy, setBusy] = useState(false)
+  if (!row.canFork) return null
+  return (
+    <button
+      className="icon-button fork-button"
+      title="Fork from this response"
+      aria-label="Fork from this response"
+      disabled={busy}
+      onClick={() => {
+        setBusy(true)
+        void run('forkFromResponse', {
+          threadId,
+          sourceThreadId: row.sourceThreadId,
+          itemId: row.sourceItemId ?? row.item.id,
+        }).finally(() => setBusy(false))
+      }}
+    >
+      <GitForkIcon size={13} />
+    </button>
+  )
 }
 /** Set when the conversation's machine keeps reply records (T3 Code 0.1.10 or later); absent hides Reply. */
-const ReplyContext = createContext<((row: TranscriptItem) => void) | null>(null);
+const ReplyContext = createContext<((row: TranscriptItem) => void) | null>(null)
 /** Ported from T3 Code 0.1.10 `AssistantReplyButton`: attaches this response to the composer as what the next message replies to. */
 function ReplyButton({ row }: { row: TranscriptItem }) {
-  const reply = useContext(ReplyContext);
-  if (!reply || row.item.type !== "assistant_message" || row.item.streaming || !row.item.text.trim()) return null;
-  return <button className="icon-button reply-button" title="Reply to this response" aria-label="Reply to this response" onClick={() => reply(row)}><ReplyIcon size={13} /></button>;
+  const reply = useContext(ReplyContext)
+  if (
+    !reply ||
+    row.item.type !== 'assistant_message' ||
+    row.item.streaming ||
+    !row.item.text.trim()
+  )
+    return null
+  return (
+    <button
+      className="icon-button reply-button"
+      title="Reply to this response"
+      aria-label="Reply to this response"
+      onClick={() => reply(row)}
+    >
+      <ReplyIcon size={13} />
+    </button>
+  )
 }
 /** "Edit from here" (conversation-only rewind) and "Restore files to this point" (extension-owned git restore) on a user message. */
-function RevertActions({ row, threadId, timestamp, copyText }: { row: TranscriptItem; threadId: string; timestamp: string | null; copyText: string }) {
-  const run = useActions();
-  const remote = useRemoteSession();
-  const [confirming, setConfirming] = useState(false);
-  const [restoring, setRestoring] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+function RevertActions({
+  row,
+  threadId,
+  timestamp,
+  copyText,
+}: {
+  row: TranscriptItem
+  threadId: string
+  timestamp: string | null
+  copyText: string
+}) {
+  const run = useActions()
+  const remote = useRemoteSession()
+  const [confirming, setConfirming] = useState(false)
+  const [restoring, setRestoring] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   // The footer always carries the timestamp and copy; the pencil and return icons only join it when a checkpoint exists.
-  const footer = (actions: ReactNode) => <div className="response-actions user-message-footer"><MessageTimestamp value={timestamp} />{actions}<CopyButton text={copyText} /></div>;
-  if (row.revertTurnCount === undefined) return footer(null);
-  const itemId = row.sourceItemId ?? row.item.id;
+  const footer = (actions: ReactNode) => (
+    <div className="response-actions user-message-footer">
+      <MessageTimestamp value={timestamp} />
+      {actions}
+      <CopyButton text={copyText} />
+    </div>
+  )
+  if (row.revertTurnCount === undefined) return footer(null)
+  const itemId = row.sourceItemId ?? row.item.id
   const rewind = () => {
-    setBusy(true); setError(null);
-    void run("revertConversation", { threadId, sourceThreadId: row.sourceThreadId, itemId })
-      .then((ok) => { if (ok) setConfirming(false); else setError("This message could not be rewound."); })
-      .finally(() => setBusy(false));
-  };
-  return <>
-    {footer(<>
-      {row.canRevert ? <button className="icon-button revert-icon" title="Edit from here" aria-label="Edit from here" aria-expanded={confirming} onClick={() => setConfirming(!confirming)}><PencilIcon size={13} /></button> : null}
-      {remote ? null : <button className="icon-button revert-icon" title="Restore files to this point" aria-label="Restore files to this point" aria-expanded={restoring} onClick={() => setRestoring(!restoring)}><Undo2Icon size={13} /></button>}
-    </>)}
-    {confirming ? <div className="revert-confirm">
-      <strong>Edit from here?</strong>
-      <p>Rewind the chat to before this message. Your prompt returns to the composer. Files are not changed.</p>
-      {error ? <p className="turn-error">{error}</p> : null}
-      <div className="revert-confirm-actions"><button className="btn primary" disabled={busy} onClick={rewind}>Rewind</button><button className="btn ghost" disabled={busy} onClick={() => setConfirming(false)}>Cancel</button></div>
-    </div> : null}
-    {restoring && !remote ? <RestorePreview threadId={threadId} sourceThreadId={row.sourceThreadId} locator={{ itemId }} turnNumber={row.revertTurnCount} onClose={() => setRestoring(false)} /> : null}
-  </>;
+    setBusy(true)
+    setError(null)
+    void run('revertConversation', { threadId, sourceThreadId: row.sourceThreadId, itemId })
+      .then((ok) => {
+        if (ok) setConfirming(false)
+        else setError('This message could not be rewound.')
+      })
+      .finally(() => setBusy(false))
+  }
+  return (
+    <>
+      {footer(
+        <>
+          {row.canRevert ? (
+            <button
+              className="icon-button revert-icon"
+              title="Edit from here"
+              aria-label="Edit from here"
+              aria-expanded={confirming}
+              onClick={() => setConfirming(!confirming)}
+            >
+              <PencilIcon size={13} />
+            </button>
+          ) : null}
+          {remote ? null : (
+            <button
+              className="icon-button revert-icon"
+              title="Restore files to this point"
+              aria-label="Restore files to this point"
+              aria-expanded={restoring}
+              onClick={() => setRestoring(!restoring)}
+            >
+              <Undo2Icon size={13} />
+            </button>
+          )}
+        </>,
+      )}
+      {confirming ? (
+        <div className="revert-confirm">
+          <strong>Edit from here?</strong>
+          <p>
+            Rewind the chat to before this message. Your prompt returns to the composer. Files are
+            not changed.
+          </p>
+          {error ? <p className="turn-error">{error}</p> : null}
+          <div className="revert-confirm-actions">
+            <button className="btn primary" disabled={busy} onClick={rewind}>
+              Rewind
+            </button>
+            <button className="btn ghost" disabled={busy} onClick={() => setConfirming(false)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {restoring && !remote ? (
+        <RestorePreview
+          threadId={threadId}
+          sourceThreadId={row.sourceThreadId}
+          locator={{ itemId }}
+          turnNumber={row.revertTurnCount}
+          onClose={() => setRestoring(false)}
+        />
+      ) : null}
+    </>
+  )
 }
-function Disclosure({ label, icon, children, row, threadId }: { label: string; icon: ReactNode; children: ReactNode; row: TranscriptItem; threadId: string }) {
-  const [open, setOpen] = useState(false); const [loading, setLoading] = useState(false);
-  const target = useContext(SearchTargetContext);
-  useEffect(() => { if (target?.rowKey === row.key) setOpen(true); }, [target, row.key]);
-  const run = useActions();
+/** Open on a new navigation request, while allowing the user to collapse it again. */
+function useRevealed(request: unknown) {
+  const [previous, setPrevious] = useState<unknown>(() => request)
+  const [open, setOpen] = useState(Boolean(request))
+  if (previous !== request) {
+    setPrevious(() => request)
+    if (request) setOpen(true)
+  }
+  return [open, setOpen] as const
+}
+function Disclosure({
+  label,
+  icon,
+  children,
+  row,
+  threadId,
+}: {
+  label: string
+  icon: ReactNode
+  children: ReactNode
+  row: TranscriptItem
+  threadId: string
+}) {
+  const [loading, setLoading] = useState(false)
+  const target = useContext(SearchTargetContext)
+  const [open, setOpen] = useRevealed(target?.rowKey === row.key ? target : null)
+  const run = useActions()
   // An open row loads its full detail whenever it starts needing one, such as a thought trimmed once it settles;
   // once per revision, and opening it again retries.
-  const detailKey = `${row.key}:${row.item.updatedAt}`;
-  const fetched = useRef<string | null>(null);
+  const detailKey = `${row.key}:${row.item.updatedAt}`
+  const fetched = useRef<string | null>(null)
   useEffect(() => {
     // Full detail clears the guard, so a later snapshot that trims the body again loads it again.
-    if (!row.needsDetail) { fetched.current = null; return; }
-    if (!open || loading || fetched.current === detailKey) return;
-    fetched.current = detailKey; setLoading(true);
-    void run("loadItemDetail", { threadId, sourceThreadId: row.sourceThreadId, itemId: row.item.id }).finally(() => setLoading(false));
-  }, [open, row.needsDetail, loading, detailKey, run, threadId, row.sourceThreadId, row.item.id]);
-  const toggle = () => { if (!open) fetched.current = null; setOpen(!open); };
-  return <WorkLogBlock><div className={`work-entry ${row.item.status}`}>
-    <WorkLogButton icon={icon} label={label} aria-expanded={open} onClick={toggle}
-      trailing={<><span className="work-status">{row.item.status === "running" ? "Running" : row.item.status === "failed" ? "Failed" : row.item.status === "cancelled" || row.item.status === "interrupted" ? "Stopped" : row.item.status === "completed" ? "Completed" : ""}</span><ChevronRightIcon size={13} className={open ? "rotate-90" : ""} /></>} />
-    {open ? <WorkLogDetails>{loading ? <span>Loading details…</span> : children}</WorkLogDetails> : null}
-  </div></WorkLogBlock>;
+    if (!row.needsDetail) {
+      fetched.current = null
+      return
+    }
+    if (!open || loading || fetched.current === detailKey) return
+    fetched.current = detailKey
+    setLoading(true)
+    void run('loadItemDetail', {
+      threadId,
+      sourceThreadId: row.sourceThreadId,
+      itemId: row.item.id,
+    }).finally(() => setLoading(false))
+  }, [open, row.needsDetail, loading, detailKey, run, threadId, row.sourceThreadId, row.item.id])
+  const toggle = () => {
+    if (!open) fetched.current = null
+    setOpen(!open)
+  }
+  return (
+    <WorkLogBlock>
+      <div className={`work-entry ${row.item.status}`}>
+        <WorkLogButton
+          icon={icon}
+          label={label}
+          aria-expanded={open}
+          onClick={toggle}
+          trailing={
+            <>
+              <span className="work-status">
+                {row.item.status === 'running'
+                  ? 'Running'
+                  : row.item.status === 'failed'
+                    ? 'Failed'
+                    : row.item.status === 'cancelled' || row.item.status === 'interrupted'
+                      ? 'Stopped'
+                      : row.item.status === 'completed'
+                        ? 'Completed'
+                        : ''}
+              </span>
+              <ChevronRightIcon size={13} className={open ? 'rotate-90' : ''} />
+            </>
+          }
+        />
+        {open ? (
+          <WorkLogDetails>{loading ? <span>Loading details…</span> : children}</WorkLogDetails>
+        ) : null}
+      </div>
+    </WorkLogBlock>
+  )
 }
 function Diff({ text }: { text: string }) {
-  return <pre className="diff"><code>{text.split("\n").map((line, index) => <span key={index} className={line.startsWith("+") ? "diff-add" : line.startsWith("-") ? "diff-remove" : line.startsWith("@@") ? "diff-hunk" : ""}>{line}{"\n"}</span>)}</code></pre>;
+  return (
+    <pre className="diff">
+      <code>
+        {text.split('\n').map((line, index) => (
+          <span
+            // oxlint-disable-next-line react/no-array-index-key -- A diff line is a stateless position in immutable text.
+            key={index}
+            className={
+              line.startsWith('+')
+                ? 'diff-add'
+                : line.startsWith('-')
+                  ? 'diff-remove'
+                  : line.startsWith('@@')
+                    ? 'diff-hunk'
+                    : ''
+            }
+          >
+            {line}
+            {'\n'}
+          </span>
+        ))}
+      </code>
+    </pre>
+  )
 }
-function FileChange({ item, threadId }: { item: Extract<WireTurnItem, { type: "file_change" }>; threadId: string }) {
-  const run = useActions();
-  return <div className="file-change"><div className="file-change-heading"><FileIcon size={13} /><button className="text-button" onClick={() => { void run("openLink", { href: item.fileName, threadId }); }}>{item.fileName}</button>
-    <span className="file-counts"><span className="addition">+{item.additions ?? 0}</span><span className="deletion">−{item.deletions ?? 0}</span></span></div>
-    {item.diffStr ? <Diff text={item.diffStr} /> : item.oldStr !== undefined || item.newStr !== undefined ? <Diff text={[...(item.oldStr?.split("\n").map((line) => `-${line}`) ?? []), ...(item.newStr?.split("\n").map((line) => `+${line}`) ?? [])].join("\n")} /> : <p className="subtle">File change recorded.</p>}
-  </div>;
+function FileChange({
+  item,
+  threadId,
+}: {
+  item: Extract<WireTurnItem, { type: 'file_change' }>
+  threadId: string
+}) {
+  const run = useActions()
+  return (
+    <div className="file-change">
+      <div className="file-change-heading">
+        <FileIcon size={13} />
+        <button
+          className="text-button"
+          onClick={() => {
+            void run('openLink', { href: item.fileName, threadId })
+          }}
+        >
+          {item.fileName}
+        </button>
+        <span className="file-counts">
+          <span className="addition">+{item.additions ?? 0}</span>
+          <span className="deletion">−{item.deletions ?? 0}</span>
+        </span>
+      </div>
+      {item.diffStr ? (
+        <Diff text={item.diffStr} />
+      ) : item.oldStr !== undefined || item.newStr !== undefined ? (
+        <Diff
+          text={[
+            ...(item.oldStr?.split('\n').map((line) => `-${line}`) ?? []),
+            ...(item.newStr?.split('\n').map((line) => `+${line}`) ?? []),
+          ].join('\n')}
+        />
+      ) : (
+        <p className="subtle">File change recorded.</p>
+      )}
+    </div>
+  )
 }
 /** The file name alone; a mid-run image chip names what was read, not where it lives. */
-const imageChipLabel = (path: string): string => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+const imageChipLabel = (path: string): string => path.split(/[\\/]/).findLast(Boolean) ?? path
 
 function DynamicTool({ row, threadId }: { row: TranscriptItem; threadId: string }) {
-  const run = useActions(); const [busy, setBusy] = useState(false); const [failed, setFailed] = useState(false);
+  const run = useActions()
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
   const load = useCallback(() => {
-    setBusy(true); setFailed(false);
-    void run("loadItemDetail", { threadId, sourceThreadId: row.sourceThreadId, itemId: row.sourceItemId ?? row.item.id }).then((ok) => setFailed(!ok)).finally(() => setBusy(false));
-  }, [run, threadId, row.sourceThreadId, row.sourceItemId, row.item.id]);
-  const knownVisual = row.item.type === "dynamic_tool" && row.item.status === "completed" && /(?:^|[._])html_render$/.test(row.item.toolName ?? "");
-  useEffect(() => { if (knownVisual && row.needsDetail) load(); }, [knownVisual, row.needsDetail, load]);
-  if (row.item.type !== "dynamic_tool") return null;
-  const visual = htmlVisual(row.item);
-  if (visual) return <HtmlVisual visual={visual} threadId={threadId} source={{ sourceThreadId: row.sourceThreadId, itemId: row.sourceItemId ?? row.item.id }} />;
-  if (knownVisual && row.needsDetail) return <div className="visual-loading" role="status">{busy ? "Loading visualization…" : "Visualization is unavailable."}{!busy ? <button className="text-button" onClick={load}>{failed ? "Retry" : "Load visualization"}</button> : null}</div>;
+    setBusy(true)
+    setFailed(false)
+    void run('loadItemDetail', {
+      threadId,
+      sourceThreadId: row.sourceThreadId,
+      itemId: row.sourceItemId ?? row.item.id,
+    })
+      .then((ok) => setFailed(!ok))
+      .finally(() => setBusy(false))
+  }, [run, threadId, row.sourceThreadId, row.sourceItemId, row.item.id])
+  const knownVisual =
+    row.item.type === 'dynamic_tool' &&
+    row.item.status === 'completed' &&
+    /(?:^|[._])html_render$/.test(row.item.toolName ?? '')
+  useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- Start the host request and show its busy state together.
+    if (knownVisual && row.needsDetail) load()
+  }, [knownVisual, row.needsDetail, load])
+  if (row.item.type !== 'dynamic_tool') return null
+  const visual = htmlVisual(row.item)
+  if (visual)
+    return (
+      <HtmlVisual
+        visual={visual}
+        threadId={threadId}
+        source={{ sourceThreadId: row.sourceThreadId, itemId: row.sourceItemId ?? row.item.id }}
+      />
+    )
+  if (knownVisual && row.needsDetail)
+    return (
+      <div className="visual-loading" role="status">
+        {busy ? 'Loading visualization…' : 'Visualization is unavailable.'}
+        {!busy ? (
+          <button className="text-button" onClick={load}>
+            {failed ? 'Retry' : 'Load visualization'}
+          </button>
+        ) : null}
+      </div>
+    )
   // An image the agent read is a step, not an answer: it shows as a chip naming the file and opens
   // in the overlay, rather than taking a full-width preview in the middle of the round.
-  if (row.item.viewedImagePath) return <ChatMedia display="chip" src={row.item.viewedImagePath} alt={imageChipLabel(row.item.viewedImagePath)} threadId={threadId} source={{ sourceThreadId: row.sourceThreadId, itemId: row.sourceItemId ?? row.item.id }} />;
+  if (row.item.viewedImagePath)
+    return (
+      <ChatMedia
+        display="chip"
+        src={row.item.viewedImagePath}
+        alt={imageChipLabel(row.item.viewedImagePath)}
+        threadId={threadId}
+        source={{ sourceThreadId: row.sourceThreadId, itemId: row.sourceItemId ?? row.item.id }}
+      />
+    )
   // MCP and OpenCode tools return image blocks in their own output (T3 0.1.8). They lead the
   // details, ahead of the inputs, because a screenshot says more than the arguments that made it.
   // The host resolves each image by position; the renderer only needs to know how many there are.
   // An item whose output was trimmed from the wire has none until its detail is loaded.
-  const outputImages = row.item.outputOmitted === true ? [] : toolOutputImages(row.item.output);
-  const source = { sourceThreadId: row.sourceThreadId, itemId: row.sourceItemId ?? row.item.id };
-  const fallback = <Disclosure label={row.toolLabel ?? row.item.title ?? row.item.toolName ?? "Tool"} icon={<WrenchIcon size={14} />} row={row} threadId={threadId}>{outputImages.length ? <div className="tool-output-images">{outputImages.map((_, index) => <ChatMedia display="chip" key={index} src={`tool-output-${index}`} alt={outputImages.length > 1 ? `Image ${index + 1}` : "Image"} kind="image" threadId={threadId} source={source} reference={{ kind: "tool-output-image", index }} />)}</div> : null}<pre className="command-input">{typeof row.item.input === "string" ? row.item.input : JSON.stringify(row.item.input, null, 2)}</pre>{row.output ? <pre className="tool-output">{row.output}</pre> : <span className="subtle">{row.needsDetail ? "Expand again to retry loading output." : outputImages.length ? "No text output." : "No output."}</span>}</Disclosure>;
-  const app = mcpAppFromToolItem(row.item);
-  return app ? <McpAppFrame key={app.attachmentId} app={app} threadId={threadId} source={{ sourceThreadId: row.sourceThreadId, itemId: row.sourceItemId ?? row.item.id }} revision={row.item.updatedAt} fallback={fallback} /> : fallback;
+  const outputImages = row.item.outputOmitted === true ? [] : toolOutputImages(row.item.output)
+  const source = { sourceThreadId: row.sourceThreadId, itemId: row.sourceItemId ?? row.item.id }
+  const fallback = (
+    <Disclosure
+      label={row.toolLabel ?? row.item.title ?? row.item.toolName ?? 'Tool'}
+      icon={<WrenchIcon size={14} />}
+      row={row}
+      threadId={threadId}
+    >
+      {outputImages.length ? (
+        <div className="tool-output-images">
+          {outputImages.map((_, index) => (
+            <ChatMedia
+              display="chip"
+              // oxlint-disable-next-line react/no-array-index-key -- The SDK addresses tool output images by this index.
+              key={index}
+              src={`tool-output-${index}`}
+              alt={outputImages.length > 1 ? `Image ${index + 1}` : 'Image'}
+              kind="image"
+              threadId={threadId}
+              source={source}
+              reference={{ kind: 'tool-output-image', index }}
+            />
+          ))}
+        </div>
+      ) : null}
+      <pre className="command-input">
+        {typeof row.item.input === 'string'
+          ? row.item.input
+          : JSON.stringify(row.item.input, null, 2)}
+      </pre>
+      {row.output ? (
+        <pre className="tool-output">{row.output}</pre>
+      ) : (
+        <span className="subtle">
+          {row.needsDetail
+            ? 'Expand again to retry loading output.'
+            : outputImages.length
+              ? 'No text output.'
+              : 'No output.'}
+        </span>
+      )}
+    </Disclosure>
+  )
+  const app = mcpAppFromToolItem(row.item)
+  return app ? (
+    <McpAppFrame
+      key={app.attachmentId}
+      app={app}
+      threadId={threadId}
+      source={{ sourceThreadId: row.sourceThreadId, itemId: row.sourceItemId ?? row.item.id }}
+      revision={row.item.updatedAt}
+      fallback={fallback}
+    />
+  ) : (
+    fallback
+  )
 }
-const WorkGroup = memo(function WorkGroup({ rows, threadId, environmentId }: { rows: ReadonlyArray<TranscriptItem>; threadId: string; environmentId: string }) {
-  const [open, setOpen] = useState(false), [now, setNow] = useState(Date.now);
-  const running = rows.filter(row => row.item.status === "running" || row.item.status === "pending").length;
-  useEffect(() => { if (!running) return; const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, [running]);
-  const label = workElapsed(rows, now), description = workSummary(rows);
-  const target = useContext(SearchTargetContext);
-  useEffect(() => { if (target && rows.some((row) => row.key === target.rowKey)) setOpen(true); }, [target, rows]);
-  const failures = rows.filter((row) => row.item.status === "failed").length;
-  return <section className="work-group"><button className="work-group-toggle" aria-label={`${label} · ${description}`} title={description} aria-expanded={open} onClick={() => setOpen(!open)}><ChevronRightIcon size={13} className={open ? "rotate-90" : ""} /><span>{label}</span>{running ? <span className="work-running">{running} running</span> : null}{failures ? <span className="work-group-failures">{failures} failed</span> : null}</button>
-    {open ? <div className="work-group-items">{rows.map((row) => <TurnItem key={row.key} row={row} threadId={threadId} environmentId={environmentId} />)}</div> : null}
-  </section>;
-});
+const WorkGroup = memo(function WorkGroup({
+  rows,
+  threadId,
+  environmentId,
+}: {
+  rows: ReadonlyArray<TranscriptItem>
+  threadId: string
+  environmentId: string
+}) {
+  const [now, setNow] = useState(Date.now)
+  const running = rows.filter(
+    (row) => row.item.status === 'running' || row.item.status === 'pending',
+  ).length
+  useEffect(() => {
+    if (!running) return undefined
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [running])
+  const label = workElapsed(rows, now),
+    description = workSummary(rows)
+  const target = useContext(SearchTargetContext)
+  const [open, setOpen] = useRevealed(
+    target && rows.some((row) => row.key === target.rowKey) ? target : null,
+  )
+  return (
+    <section className="work-group">
+      <button
+        className="work-group-toggle"
+        aria-label={`${label} · ${description}`}
+        title={description}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <ChevronRightIcon size={13} className={open ? 'rotate-90' : ''} />
+        <span>{label}</span>
+        {running ? <span className="work-running">{running} running</span> : null}
+      </button>
+      {open ? (
+        <div className="work-group-items">
+          {rows.map((row) => (
+            <TurnItem key={row.key} row={row} threadId={threadId} environmentId={environmentId} />
+          ))}
+        </div>
+      ) : null}
+    </section>
+  )
+})
 /** Whether a fold holds the row a search or a quote is opening, so it opens to show it. */
-const RevealContext = createContext<(rows: ReadonlyArray<TranscriptItem>) => boolean>(() => false);
+const RevealContext = createContext<(rows: ReadonlyArray<TranscriptItem>) => boolean>(() => false)
 /**
  * A settled round's working steps behind one toggle in the existing work-group style. Opening it shows
  * the steps exactly as they render unfolded, with their own work groups still collapsed, so nothing is
  * lost: text inside can be selected and quoted once it is open.
  */
-const RoundFold = memo(function RoundFold({ steps, rows, threadId, environmentId }: { steps: ReadonlyArray<DisplayRow>; rows: ReadonlyArray<TranscriptItem>; threadId: string; environmentId: string }) {
-  const [open, setOpen] = useState(false);
-  const reveal = useContext(RevealContext);
-  useEffect(() => { if (reveal(rows)) setOpen(true); }, [reveal, rows]);
-  const label = workElapsed(rows), count = `${steps.length} steps`;
-  return <section className="work-group round-fold"><button className="work-group-toggle" aria-label={`${label} · ${count}`} aria-expanded={open} onClick={() => setOpen(!open)}><ChevronRightIcon size={13} className={open ? "rotate-90" : ""} /><span>{label}</span><span className="work-group-meta">{count}</span></button>
-    {open ? <div className="work-group-items">{steps.map((step) => isWorkItem(step.rows[0]!)
-      ? <WorkGroup key={step.key} rows={step.rows} threadId={threadId} environmentId={environmentId} />
-      : <TurnItem key={step.key} row={step.rows[0]!} assistantActions={step.assistantActions} threadId={threadId} environmentId={environmentId} />)}</div> : null}
-  </section>;
-});
-const TurnItem = memo(function TurnItem(props: { row: TranscriptItem; threadId: string; environmentId: string; assistantActions?: AssistantActions | undefined }) {
-  const target = useContext(SearchTargetContext);
-  return <div data-search-row={props.row.key} className={target?.rowKey === props.row.key ? "session-match-row" : undefined}><TurnContent {...props} /></div>;
-});
+const RoundFold = memo(function RoundFold({
+  steps,
+  rows,
+  threadId,
+  environmentId,
+}: {
+  steps: ReadonlyArray<DisplayRow>
+  rows: ReadonlyArray<TranscriptItem>
+  threadId: string
+  environmentId: string
+}) {
+  const reveal = useContext(RevealContext)
+  const [open, setOpen] = useRevealed(reveal(rows) ? reveal : null)
+  const label = workElapsed(rows),
+    count = `${steps.length} steps`
+  return (
+    <section className="work-group round-fold">
+      <button
+        className="work-group-toggle"
+        aria-label={`${label} · ${count}`}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <ChevronRightIcon size={13} className={open ? 'rotate-90' : ''} />
+        <span>{label}</span>
+        <span className="work-group-meta">{count}</span>
+      </button>
+      {open ? (
+        <div className="work-group-items">
+          {steps.map((step) =>
+            isWorkItem(step.rows[0]!) ? (
+              <WorkGroup
+                key={step.key}
+                rows={step.rows}
+                threadId={threadId}
+                environmentId={environmentId}
+              />
+            ) : (
+              <TurnItem
+                key={step.key}
+                row={step.rows[0]!}
+                assistantActions={step.assistantActions}
+                threadId={threadId}
+                environmentId={environmentId}
+              />
+            ),
+          )}
+        </div>
+      ) : null}
+    </section>
+  )
+})
+const TurnItem = memo(function TurnItem(props: {
+  row: TranscriptItem
+  threadId: string
+  environmentId: string
+  assistantActions?: AssistantActions | undefined
+}) {
+  const target = useContext(SearchTargetContext)
+  return (
+    <div
+      data-search-row={props.row.key}
+      className={target?.rowKey === props.row.key ? 'session-match-row' : undefined}
+    >
+      <TurnContent {...props} />
+    </div>
+  )
+})
 /** T3 0.1.7 records the model/effort in force when a message was sent, if it had just changed. */
-function ModelSwitchRow({ item }: { item: Extract<TranscriptItem["item"], { type: "user_message" }> }) {
-  const name = useModelName();
-  const change = item.modelSwitch ? describeModelSwitch(item.modelSwitch.from, item.modelSwitch.to, name) : null;
-  if (!change) return null;
-  const what = change.changed === "effort" ? "Effort" : "Model";
-  return <div className="model-switch-row" role="note" aria-label={`${what} changed from ${change.from} to ${change.to}`}>
-    <span className="model-switch-what">{what}</span>
-    <span className="model-switch-from">{change.from}</span>
-    <span className="model-switch-arrow" aria-hidden="true">→</span>
-    <span className="model-switch-to">{change.to}</span>
-  </div>;
+function ModelSwitchRow({
+  item,
+}: {
+  item: Extract<TranscriptItem['item'], { type: 'user_message' }>
+}) {
+  const name = useModelName()
+  const change = item.modelSwitch
+    ? describeModelSwitch(item.modelSwitch.from, item.modelSwitch.to, name)
+    : null
+  if (!change) return null
+  const what = change.changed === 'effort' ? 'Effort' : 'Model'
+  return (
+    <div
+      className="model-switch-row"
+      role="note"
+      aria-label={`${what} changed from ${change.from} to ${change.to}`}
+    >
+      <span className="model-switch-what">{what}</span>
+      <span className="model-switch-from">{change.from}</span>
+      <span className="model-switch-arrow" aria-hidden="true">
+        →
+      </span>
+      <span className="model-switch-to">{change.to}</span>
+    </div>
+  )
 }
-const TurnContent = memo(function TurnContent({ row, threadId, environmentId, assistantActions }: { row: TranscriptItem; threadId: string; environmentId: string; assistantActions?: AssistantActions | undefined }) {
-  const { item } = row; const run = useActions();
+const TurnContent = memo(function TurnContent({
+  row,
+  threadId,
+  environmentId,
+  assistantActions,
+}: {
+  row: TranscriptItem
+  threadId: string
+  environmentId: string
+  assistantActions?: AssistantActions | undefined
+}) {
+  const { item } = row
+  const run = useActions()
   // References come out before quotes are stripped: the stripper matches `> ` lines anywhere, so running it
   // first can rewrite a snapshot that repeats a quote, and the section then stops being attributable.
-  const sent = useMemo(() => splitMessageReferences(item.type === "user_message" ? item.text : ""), [item]);
-  const assetSource = useMemo(() => ({ sourceThreadId: row.sourceThreadId, itemId: row.sourceItemId ?? row.item.id }), [row.sourceThreadId, row.sourceItemId, row.item.id]);
-  const markdown = (text: string) => <ChatMarkdown text={text} threadId={threadId} assetSource={assetSource} {...(item.type === "user_message" ? { context: item.context, attachments: item.attachments, source: { environmentId, threadId: row.sourceThreadId, messageId: item.messageId, author: "user" as const } } : {})} />;
-  const openThread = (id: string) => { void run("selectThread", { threadId: id }); };
-  switch (item.type) {
-    case "user_message": return <article className="message user-message" data-item-type={item.type}><ModelSwitchRow item={item} /><div className="user-bubble">{item.inputIntent === "steer" ? <span className="steer-label">↪ Steer</span> : null}{item.attachments.length ? <div className="attachments">{item.attachments.map((attachment, index) => /^(image|video|audio)\//.test(attachment.mimeType) ? <div className="attachment-thumbnail" key={attachment.id}><ChatMedia src={attachment.name} alt={attachment.name} threadId={threadId} source={assetSource} attachmentId={attachment.id} kind={attachment.mimeType.startsWith("video/") ? "video" : attachment.mimeType.startsWith("audio/") ? "audio" : "image"} /><span>{attachment.name}</span></div> : <span key={index}><FileIcon size={12} />{attachment.name}</span>)}</div> : null}{sent.text || !sent.references.length ? markdown(stripRenderedAssistantQuotes(sent.text)) : null}<MessageReferences references={sent.references} scope={row.key} threadId={threadId} /></div>{/* Copy and search keep the sent payload: a row hides the snapshot from the page, not from the user. */}<RevertActions row={row} threadId={threadId} timestamp={item.startedAt} copyText={renderedMessageText(item.text)} /></article>;
-    case "assistant_message": return <article className="message assistant-message" data-item-type={item.type}>
-      {!item.runId ? <AssistantHeader /> : null}
-      <ChatMarkdown text={item.text} threadId={threadId} source={{ environmentId, threadId: row.sourceThreadId, messageId: item.messageId }} assetSource={assetSource} streaming={item.streaming} />
-      {assistantActions ? <div className={`response-actions ${assistantActions === "message" ? "message-footer" : "message-part-actions"}`}><CopyButton text={item.text} /><ReplyButton row={row} />{assistantActions === "message" ? <MessageTimestamp value={item.startedAt} /> : null}</div> : null}
-    </article>;
-    case "reasoning": return <Disclosure label={item.streaming ? "Thinking…" : "Thought process"} icon={<BrainIcon size={14} />} row={row} threadId={threadId}>{markdown(item.text)}</Disclosure>;
-    case "proposed_plan": return <section className="plan-card"><header><span className="plan-badge">Plan</span><strong>Proposed plan</strong><CopyButton text={item.markdown} /></header>{markdown(item.markdown)}</section>;
-    case "todo_list": return <section className="todo-card">{item.explanation ? <p>{item.explanation}</p> : null}{item.steps.map((step, index) => <div key={index} className={`todo-step ${step.status}`}><span>{step.status === "completed" ? "✓" : step.status === "running" ? "◉" : "○"}</span><span>{step.text}</span></div>)}</section>;
-    case "command_execution": return <Disclosure label={item.title ?? item.input.split("\n")[0] ?? "Command"} icon={<TerminalIcon size={14} />} row={row} threadId={threadId}><pre className="command-input">{item.input}</pre>{row.output ? <pre className="tool-output">{row.output}</pre> : <span className="subtle">{row.needsDetail ? "Expand again to retry loading output." : "No output."}</span>}{item.exitCode !== undefined ? <span className="subtle">Exit code {item.exitCode}</span> : null}</Disclosure>;
-    case "dynamic_tool": return <DynamicTool row={row} threadId={threadId} />;
-    case "file_change": return <Disclosure label={item.title ?? `Edited ${item.fileName}`} icon={<FileIcon size={14} />} row={row} threadId={threadId}><FileChange item={item} threadId={threadId} /></Disclosure>;
-    case "file_search": return <Disclosure label={item.title ?? `Searched files${item.pattern ? `: ${item.pattern}` : ""}`} icon={<SearchIcon size={14} />} row={row} threadId={threadId}>{item.results?.map((result, index) => <div className="search-result" key={index}><button className="text-button" onClick={() => { void run("openLink", { href: `${result.fileName}${result.line ? `:${result.line}` : ""}`, threadId }); }}>{result.fileName}{result.line ? `:${result.line}` : ""}</button>{result.preview ? <pre>{result.preview}</pre> : null}</div>)}</Disclosure>;
-    case "web_search": return <Disclosure label={item.title ?? `Searched the web${item.patterns?.length ? `: ${item.patterns.join(", ")}` : ""}`} icon={<GlobeIcon size={14} />} row={row} threadId={threadId}>{item.results?.map((result, index) => <div className="search-result" key={index}><button className="text-button" onClick={() => { if (result.url) void run("openLink", { href: result.url }); }}>{result.title ?? result.url ?? "Search result"}</button>{result.snippet ? <p>{result.snippet}</p> : null}</div>)}</Disclosure>;
-    case "approval_request": return <TimelineSystemDivider label={item.status === "waiting" || item.status === "pending" ? "Approval requested" : "Approval handled"} detail={item.prompt} />;
-    case "user_input_request": return <section className="question-history">{item.questions.map((question) => <div key={question.id}><strong>{question.question}</strong>{item.questionAnswer?.answers[question.id] !== undefined ? <p>{getQuestionAnswerText(item.questionAnswer.answers[question.id])}</p> : <p className="subtle">{item.status === "pending" || item.status === "waiting" ? "Answer below to continue." : item.status}</p>}</div>)}</section>;
-    case "link_request": return <LinkRequestCard key={item.id} item={item} visibility={row.visibility ?? (row.sourceThreadId === threadId ? "local" : "inherited")} />;
-    case "secret_request": return <TimelineSystemDivider icon={KeyRoundIcon} label={item.label} detail={
-      item.secretStatus === "saved" ? item.delivery === "file" ? "Saved to a private file" : "Saved securely and kept private" : item.secretStatus === "declined" ? "Declined" : item.secretStatus === "cancelled" ? "Request ended"
-        : row.sourceThreadId === threadId ? "Waiting for your answer" : "Waiting for an answer in the original thread"} />;
-    case "checkpoint": return <TurnChanges row={row} threadId={threadId} />;
-    case "run_interrupt_request": return <TimelineSystemDivider label="Interrupt requested" detail={item.message} tone="danger" icon={XIcon} />;
-    case "run_interrupt_result": return <TimelineSystemDivider label="Run interrupted" detail={item.message} tone="danger" icon={XIcon} />;
-    case "system_notice": return <TimelineSystemDivider label={item.message} />;
-    case "error": return <div className="turn-error" role="status">{item.failure.message}</div>;
-    case "compaction": return <TimelineSystemDivider label={item.status === "running" ? "Compacting context" : "Context compacted"} detail={item.summary} icon={MinusIcon} />;
-    case "handoff": return <TimelineSystemDivider label="Context handoff" detail={item.summary ?? item.toProviderInstanceId} icon={ArrowRightLeftIcon} />;
-    case "fork": return <TimelineSystemDivider label="Conversation fork" icon={GitForkIcon} actionLabel="Open related thread" onAction={() => openThread(item.source.type === "run" ? item.source.threadId : item.targetThreadId)} />;
-    case "thread_created": return <TimelineSystemDivider label={item.title ?? "Created thread"} actionLabel="Open thread" onAction={() => openThread(item.targetThreadId)} />;
-    case "subagent": return <SubagentCard row={{ ...row, item }} />;
-    case "notification": return <section className="notification">{markdown(item.detail ? `${item.summary}\n\n${item.detail}` : item.summary)}</section>;
+  const sent = useMemo(
+    () => splitMessageReferences(item.type === 'user_message' ? item.text : ''),
+    [item],
+  )
+  const assetSource = useMemo(
+    () => ({ sourceThreadId: row.sourceThreadId, itemId: row.sourceItemId ?? row.item.id }),
+    [row.sourceThreadId, row.sourceItemId, row.item.id],
+  )
+  const markdown = (text: string) => (
+    <ChatMarkdown
+      text={text}
+      threadId={threadId}
+      assetSource={assetSource}
+      {...(item.type === 'user_message'
+        ? {
+            context: item.context,
+            attachments: item.attachments,
+            source: {
+              environmentId,
+              threadId: row.sourceThreadId,
+              messageId: item.messageId,
+              author: 'user' as const,
+            },
+          }
+        : {})}
+    />
+  )
+  const openThread = (id: string) => {
+    void run('selectThread', { threadId: id })
   }
-});
+  switch (item.type) {
+    case 'user_message':
+      return (
+        <article className="message user-message" data-item-type={item.type}>
+          <ModelSwitchRow item={item} />
+          <div className="user-bubble">
+            {item.inputIntent === 'steer' ? <span className="steer-label">↪ Steer</span> : null}
+            {item.attachments.length ? (
+              <div className="attachments">
+                {item.attachments.map((attachment) =>
+                  /^(image|video|audio)\//.test(attachment.mimeType) ? (
+                    <div className="attachment-thumbnail" key={attachment.id}>
+                      <ChatMedia
+                        src={attachment.name}
+                        alt={attachment.name}
+                        threadId={threadId}
+                        source={assetSource}
+                        attachmentId={attachment.id}
+                        kind={
+                          attachment.mimeType.startsWith('video/')
+                            ? 'video'
+                            : attachment.mimeType.startsWith('audio/')
+                              ? 'audio'
+                              : 'image'
+                        }
+                      />
+                      <span>{attachment.name}</span>
+                    </div>
+                  ) : (
+                    <span key={attachment.id}>
+                      <FileIcon size={12} />
+                      {attachment.name}
+                    </span>
+                  ),
+                )}
+              </div>
+            ) : null}
+            {sent.text || !sent.references.length
+              ? markdown(stripRenderedAssistantQuotes(sent.text))
+              : null}
+            <MessageReferences references={sent.references} scope={row.key} threadId={threadId} />
+          </div>
+          {/* Copy and search keep the sent payload: a row hides the snapshot from the page, not from the user. */}
+          <RevertActions
+            row={row}
+            threadId={threadId}
+            timestamp={item.startedAt}
+            copyText={renderedMessageText(item.text)}
+          />
+        </article>
+      )
+    case 'assistant_message':
+      return (
+        <article className="message assistant-message" data-item-type={item.type}>
+          {!item.runId ? <AssistantHeader /> : null}
+          <ChatMarkdown
+            text={item.text}
+            threadId={threadId}
+            source={{ environmentId, threadId: row.sourceThreadId, messageId: item.messageId }}
+            assetSource={assetSource}
+            streaming={item.streaming}
+          />
+          {assistantActions ? (
+            <div
+              className={`response-actions ${assistantActions === 'message' ? 'message-footer' : 'message-part-actions'}`}
+            >
+              <CopyButton text={item.text} />
+              <ReplyButton row={row} />
+              {assistantActions === 'message' ? <MessageTimestamp value={item.startedAt} /> : null}
+            </div>
+          ) : null}
+        </article>
+      )
+    case 'reasoning':
+      return (
+        <Disclosure
+          label={item.streaming ? 'Thinking…' : 'Thought process'}
+          icon={<BrainIcon size={14} />}
+          row={row}
+          threadId={threadId}
+        >
+          {markdown(item.text)}
+        </Disclosure>
+      )
+    case 'proposed_plan':
+      return (
+        <section className="plan-card">
+          <header>
+            <span className="plan-badge">Plan</span>
+            <strong>Proposed plan</strong>
+            <CopyButton text={item.markdown} />
+          </header>
+          {markdown(item.markdown)}
+        </section>
+      )
+    case 'todo_list':
+      return (
+        <section className="todo-card">
+          {item.explanation ? <p>{item.explanation}</p> : null}
+          {keyedRows(item.steps, (step) => step.text).map(({ item: step, key }) => (
+            <div key={key} className={`todo-step ${step.status}`}>
+              <span>
+                {step.status === 'completed' ? '✓' : step.status === 'running' ? '◉' : '○'}
+              </span>
+              <span>{step.text}</span>
+            </div>
+          ))}
+        </section>
+      )
+    case 'command_execution':
+      return (
+        <Disclosure
+          label={item.title ?? item.input.split('\n')[0] ?? 'Command'}
+          icon={<TerminalIcon size={14} />}
+          row={row}
+          threadId={threadId}
+        >
+          <pre className="command-input">{item.input}</pre>
+          {row.output ? (
+            <pre className="tool-output">{row.output}</pre>
+          ) : (
+            <span className="subtle">
+              {row.needsDetail ? 'Expand again to retry loading output.' : 'No output.'}
+            </span>
+          )}
+          {item.exitCode !== undefined ? (
+            <span className="subtle">Exit code {item.exitCode}</span>
+          ) : null}
+        </Disclosure>
+      )
+    case 'dynamic_tool':
+      return <DynamicTool row={row} threadId={threadId} />
+    case 'file_change':
+      return (
+        <Disclosure
+          label={item.title ?? `Edited ${item.fileName}`}
+          icon={<FileIcon size={14} />}
+          row={row}
+          threadId={threadId}
+        >
+          <FileChange item={item} threadId={threadId} />
+        </Disclosure>
+      )
+    case 'file_search':
+      return (
+        <Disclosure
+          label={item.title ?? `Searched files${item.pattern ? `: ${item.pattern}` : ''}`}
+          icon={<SearchIcon size={14} />}
+          row={row}
+          threadId={threadId}
+        >
+          {keyedRows(item.results ?? [], (result) =>
+            JSON.stringify([result.fileName, result.line]),
+          ).map(({ item: result, key }) => (
+            <div className="search-result" key={key}>
+              <button
+                className="text-button"
+                onClick={() => {
+                  void run('openLink', {
+                    href: `${result.fileName}${result.line ? `:${result.line}` : ''}`,
+                    threadId,
+                  })
+                }}
+              >
+                {result.fileName}
+                {result.line ? `:${result.line}` : ''}
+              </button>
+              {result.preview ? <pre>{result.preview}</pre> : null}
+            </div>
+          ))}
+        </Disclosure>
+      )
+    case 'web_search':
+      return (
+        <Disclosure
+          label={
+            item.title ??
+            `Searched the web${item.patterns?.length ? `: ${item.patterns.join(', ')}` : ''}`
+          }
+          icon={<GlobeIcon size={14} />}
+          row={row}
+          threadId={threadId}
+        >
+          {keyedRows(item.results ?? [], (result) => result.url ?? result.title ?? '').map(
+            ({ item: result, key }) => (
+              <div className="search-result" key={key}>
+                <button
+                  className="text-button"
+                  onClick={() => {
+                    if (result.url) void run('openLink', { href: result.url })
+                  }}
+                >
+                  {result.title ?? result.url ?? 'Search result'}
+                </button>
+                {result.snippet ? <p>{result.snippet}</p> : null}
+              </div>
+            ),
+          )}
+        </Disclosure>
+      )
+    case 'approval_request':
+      return (
+        <TimelineSystemDivider
+          label={
+            item.status === 'waiting' || item.status === 'pending'
+              ? 'Approval requested'
+              : 'Approval handled'
+          }
+          detail={item.prompt}
+        />
+      )
+    case 'user_input_request':
+      return (
+        <section className="question-history">
+          {item.questions.map((question) => (
+            <div key={question.id}>
+              <strong>{question.question}</strong>
+              {item.questionAnswer?.answers[question.id] !== undefined ? (
+                <p>{getQuestionAnswerText(item.questionAnswer.answers[question.id])}</p>
+              ) : (
+                <p className="subtle">
+                  {item.status === 'pending' || item.status === 'waiting'
+                    ? 'Answer below to continue.'
+                    : item.status}
+                </p>
+              )}
+            </div>
+          ))}
+        </section>
+      )
+    case 'link_request':
+      return (
+        <LinkRequestCard
+          key={item.id}
+          item={item}
+          visibility={row.visibility ?? (row.sourceThreadId === threadId ? 'local' : 'inherited')}
+        />
+      )
+    case 'secret_request':
+      return (
+        <TimelineSystemDivider
+          icon={KeyRoundIcon}
+          label={item.label}
+          detail={
+            item.secretStatus === 'saved'
+              ? item.delivery === 'file'
+                ? 'Saved to a private file'
+                : 'Saved securely and kept private'
+              : item.secretStatus === 'declined'
+                ? 'Declined'
+                : item.secretStatus === 'cancelled'
+                  ? 'Request ended'
+                  : row.sourceThreadId === threadId
+                    ? 'Waiting for your answer'
+                    : 'Waiting for an answer in the original thread'
+          }
+        />
+      )
+    case 'checkpoint':
+      return <TurnChanges row={row} threadId={threadId} />
+    case 'run_interrupt_request':
+      return (
+        <TimelineSystemDivider
+          label="Interrupt requested"
+          detail={item.message}
+          tone="danger"
+          icon={XIcon}
+        />
+      )
+    case 'run_interrupt_result':
+      return (
+        <TimelineSystemDivider
+          label="Run interrupted"
+          detail={item.message}
+          tone="danger"
+          icon={XIcon}
+        />
+      )
+    case 'system_notice':
+      return <TimelineSystemDivider label={item.message} />
+    case 'error':
+      return (
+        <div className="turn-error" role="status">
+          {item.failure.message}
+        </div>
+      )
+    case 'compaction':
+      return (
+        <TimelineSystemDivider
+          label={item.status === 'running' ? 'Compacting context' : 'Context compacted'}
+          detail={item.summary}
+          icon={MinusIcon}
+        />
+      )
+    case 'handoff':
+      return (
+        <TimelineSystemDivider
+          label="Context handoff"
+          detail={item.summary ?? item.toProviderInstanceId}
+          icon={ArrowRightLeftIcon}
+        />
+      )
+    case 'fork':
+      return (
+        <TimelineSystemDivider
+          label="Conversation fork"
+          icon={GitForkIcon}
+          actionLabel="Open related thread"
+          onAction={() =>
+            openThread(item.source.type === 'run' ? item.source.threadId : item.targetThreadId)
+          }
+        />
+      )
+    case 'thread_created':
+      return (
+        <TimelineSystemDivider
+          label={item.title ?? 'Created thread'}
+          actionLabel="Open thread"
+          onAction={() => openThread(item.targetThreadId)}
+        />
+      )
+    case 'subagent':
+      return <SubagentCard row={{ ...row, item }} />
+    case 'notification':
+      return (
+        <section className="notification">
+          {markdown(item.detail ? `${item.summary}\n\n${item.detail}` : item.summary)}
+        </section>
+      )
+  }
 
-function AssistantHeader({ working = false, headerKey, status = "Working" }: { working?: boolean; headerKey?: string; status?: string }) {
-  return <div className="message-author response-header" data-run-header={headerKey}><T3Wordmark className="size-5" /><span>Assistant</span>{working ? <span className="working-label" role="status">· {status}</span> : null}</div>;
+  return null
+})
+
+function AssistantHeader({
+  working = false,
+  headerKey,
+  status = 'Working',
+}: {
+  working?: boolean
+  headerKey?: string
+  status?: string
+}) {
+  return (
+    <div className="message-author response-header" data-run-header={headerKey}>
+      <T3Wordmark className="size-5" />
+      <span>Assistant</span>
+      {working ? (
+        <span className="working-label" role="status">
+          · {status}
+        </span>
+      ) : null}
+    </div>
+  )
 }
 /** The dimmed marker left behind by "Edit from here"; its own "Restore files" link targets the remembered checkpoint directly, since the original message row is gone. */
-function RewindMarkerRow({ threadId, marker }: { threadId: string; marker: NonNullable<HostStateSnapshot["rewindMarker"]> }) {
-  const run = useActions();
-  const remote = useRemoteSession();
-  const [restoring, setRestoring] = useState(false);
-  return <div className="timeline-row">
-    <div className="rewind-marker">
-      <Undo2Icon size={12} /><span>{marker.rewoundMessageCount} message{marker.rewoundMessageCount === 1 ? "" : "s"} rewound</span>{remote ? null : <><span aria-hidden="true">·</span>
-      <button className="text-button" aria-expanded={restoring} onClick={() => setRestoring(!restoring)}>Restore files to this point</button></>}
-      <button className="icon-button" title="Dismiss" aria-label="Dismiss rewind notice" onClick={() => { void run("dismissRewindMarker", { threadId }); }}><XIcon size={12} /></button>
+function RewindMarkerRow({
+  threadId,
+  marker,
+}: {
+  threadId: string
+  marker: NonNullable<HostStateSnapshot['rewindMarker']>
+}) {
+  const run = useActions()
+  const remote = useRemoteSession()
+  const [restoring, setRestoring] = useState(false)
+  return (
+    <div className="timeline-row">
+      <div className="rewind-marker">
+        <Undo2Icon size={12} />
+        <span>
+          {marker.rewoundMessageCount} message{marker.rewoundMessageCount === 1 ? '' : 's'} rewound
+        </span>
+        {remote ? null : (
+          <>
+            <span aria-hidden="true">·</span>
+            <button
+              className="text-button"
+              aria-expanded={restoring}
+              onClick={() => setRestoring(!restoring)}
+            >
+              Restore files to this point
+            </button>
+          </>
+        )}
+        <button
+          className="icon-button"
+          title="Dismiss"
+          aria-label="Dismiss rewind notice"
+          onClick={() => {
+            void run('dismissRewindMarker', { threadId })
+          }}
+        >
+          <XIcon size={12} />
+        </button>
+      </div>
+      {restoring && !remote ? (
+        <RestorePreview
+          threadId={threadId}
+          sourceThreadId={threadId}
+          locator={{ checkpointId: marker.checkpointId, scopeId: marker.scopeId }}
+          {...(marker.turnNumber !== undefined ? { turnNumber: marker.turnNumber } : {})}
+          onClose={() => setRestoring(false)}
+        />
+      ) : null}
     </div>
-    {restoring && !remote ? <RestorePreview threadId={threadId} sourceThreadId={threadId} locator={{ checkpointId: marker.checkpointId, scopeId: marker.scopeId }} {...(marker.turnNumber !== undefined ? { turnNumber: marker.turnNumber } : {})} onClose={() => setRestoring(false)} /> : null}
-  </div>;
+  )
 }
-function RestoreResultRow({ threadId, result }: { threadId: string; result: NonNullable<HostStateSnapshot["restoreResult"]> }) {
-  const run = useActions();
-  return <div className="timeline-row">
-    <div className="restore-result">
-      <span>⎌ Restored files{result.turnNumber !== undefined ? ` to turn ${result.turnNumber}` : ""} · kept {result.keptCount} of your {result.keptCount === 1 ? "file" : "files"}</span>
-      <ul>{result.files.map((file) => <li key={file.path}>
-        {file.outcome === "conflict"
-          ? <>Conflict in <code>{file.path}</code>. Restored version is in place; your version saved as <code>{file.yoursPath}</code>. <button className="text-button" onClick={() => { void run("compareRestoredFile", { threadId, path: file.path, yoursPath: file.yoursPath }); }}>Compare</button></>
-          : file.outcome === "kept-untracked" ? <><code>{file.path}</code> kept.</> : <><code>{file.path}</code>: your edits re-applied.</>}
-      </li>)}</ul>
+function RestoreResultRow({
+  threadId,
+  result,
+}: {
+  threadId: string
+  result: NonNullable<HostStateSnapshot['restoreResult']>
+}) {
+  const run = useActions()
+  return (
+    <div className="timeline-row">
+      <div className="restore-result">
+        <span>
+          ⎌ Restored files{result.turnNumber !== undefined ? ` to turn ${result.turnNumber}` : ''} ·
+          kept {result.keptCount} of your {result.keptCount === 1 ? 'file' : 'files'}
+        </span>
+        <ul>
+          {result.files.map((file) => (
+            <li key={file.path}>
+              {file.outcome === 'conflict' ? (
+                <>
+                  Conflict in <code>{file.path}</code>. Restored version is in place; your version
+                  saved as <code>{file.yoursPath}</code>.{' '}
+                  <button
+                    className="text-button"
+                    onClick={() => {
+                      void run('compareRestoredFile', {
+                        threadId,
+                        path: file.path,
+                        yoursPath: file.yoursPath,
+                      })
+                    }}
+                  >
+                    Compare
+                  </button>
+                </>
+              ) : file.outcome === 'kept-untracked' ? (
+                <>
+                  <code>{file.path}</code> kept.
+                </>
+              ) : (
+                <>
+                  <code>{file.path}</code>: your edits re-applied.
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
     </div>
-  </div>;
+  )
 }
 
-export function TranscriptView({ state, onViewport, citationTarget, searchTarget, searchOptions, onNavigate }: { readonly state: HostStateSnapshot; readonly onViewport?: (element: HTMLDivElement | null) => void; readonly citationTarget?: AssistantCitation | null; readonly searchTarget?: SearchTarget | null; readonly searchOptions?: SessionSearchOptions | null; readonly onNavigate?: () => void }) {
-  const run = useActions();
-  const id = state.activeThreadId;
-  const list = useRef<LegendListRef>(null);
-  const transcript = useMemo(() => finalResponseCheckpoints(state.transcript), [state.transcript]);
-  const boundaries = useMemo(() => responseBoundaries(transcript), [transcript]);
-  const displayCache = useRef(new Map<string, DisplayRow>());
-  const baseRows = useMemo(() => {
-    const next = new Map<string, DisplayRow>();
-    const result = transcriptRows(transcript, boundaries).map(row => {
-      const previous = displayCache.current.get(row.key);
-      const stable = previous && previous.responseFooter === row.responseFooter && previous.assistantActions === row.assistantActions && previous.firstIndex === row.firstIndex && previous.rows.length === row.rows.length && previous.rows.every((item, index) => item === row.rows[index]) ? previous : row;
-      next.set(row.key, stable); return stable;
-    });
-    displayCache.current = next; return result;
-  }, [transcript, boundaries]);
-  const subagentState = useMemo(() => ({ threads: state.threads, providers: state.providers, ...(state.activeThreadId ? { activeThreadId: state.activeThreadId } : {}) }), [state.threads, state.providers, state.activeThreadId]);
+const onRail = (target: EventTarget) =>
+  target instanceof Element && !!target.closest('.message-navigator')
+
+function makeBaseRowsSelector() {
+  let displayCache = new Map<string, DisplayRow>()
+  return (
+    transcript: ReturnType<typeof finalResponseCheckpoints>,
+    boundaries: ReturnType<typeof responseBoundaries>,
+  ) => {
+    const next = new Map<string, DisplayRow>()
+    const result = transcriptRows(transcript, boundaries).map((row) => {
+      const previous = displayCache.get(row.key)
+      const stable =
+        previous &&
+        previous.responseFooter === row.responseFooter &&
+        previous.assistantActions === row.assistantActions &&
+        previous.firstIndex === row.firstIndex &&
+        previous.rows.length === row.rows.length &&
+        previous.rows.every((item, index) => item === row.rows[index])
+          ? previous
+          : row
+      next.set(row.key, stable)
+      return stable
+    })
+    displayCache = next
+    return result
+  }
+}
+
+function makeRowsSelector() {
+  let foldCache = new Map<string, DisplayRow>()
+  return (
+    baseRows: DisplayRow[],
+    activeRun: Parameters<typeof foldSettledRounds>[1],
+    isSideChat: boolean,
+  ) => {
+    const next = new Map<string, DisplayRow>()
+    const folded = foldSettledRounds(baseRows, activeRun)
+    const result = (isSideChat ? foldSideChatHistory(folded) : folded).map((row) => {
+      if (!row.fold) return row
+      const previous = foldCache.get(row.key)
+      const stable =
+        previous?.fold &&
+        previous.fold.length === row.fold.length &&
+        previous.fold.every((step, index) => step === row.fold![index])
+          ? previous
+          : row
+      next.set(row.key, stable)
+      return stable
+    })
+    foldCache = next
+    return result
+  }
+}
+
+export function TranscriptView({
+  state,
+  onViewport,
+  citationTarget,
+  searchTarget,
+  searchOptions,
+  onNavigate,
+}: {
+  readonly state: HostStateSnapshot
+  readonly onViewport?: (element: HTMLDivElement | null) => void
+  readonly citationTarget?: AssistantCitation | null
+  readonly searchTarget?: SearchTarget | null
+  readonly searchOptions?: SessionSearchOptions | null
+  readonly onNavigate?: () => void
+}) {
+  const run = useActions()
+  const id = state.activeThreadId
+  const list = useRef<LegendListRef>(null)
+  const transcript = useMemo(() => finalResponseCheckpoints(state.transcript), [state.transcript])
+  const boundaries = useMemo(() => responseBoundaries(transcript), [transcript])
+  const [selectBaseRows] = useState(makeBaseRowsSelector)
+  const baseRows = useMemo(
+    () => selectBaseRows(transcript, boundaries),
+    [selectBaseRows, transcript, boundaries],
+  )
+  const subagentState = useMemo(
+    () => ({
+      threads: state.threads,
+      providers: state.providers,
+      ...(state.activeThreadId ? { activeThreadId: state.activeThreadId } : {}),
+    }),
+    [state.threads, state.providers, state.activeThreadId],
+  )
   // Slug to display name for recorded model switches, rebuilt only when the catalog itself changes.
   const modelNames = useMemo(() => {
-    const names = new Map<string, string>();
-    for (const provider of state.providers) for (const model of provider.models) if (model.name) names.set(model.slug, model.name);
-    return names;
-  }, [state.providers]);
-  const thread = state.threads.find(thread => thread.id === id);
-  const isSideChat = thread?.relationshipToParent === "side-chat";
-  const [historyOpen, setHistoryOpen] = useState(false);
-  useEffect(() => setHistoryOpen(false), [id]);
-  const activeRun = thread?.activeRunId ?? state.queue?.activeRunId ?? (state.acknowledgedWorking ? state.transcript.find(row => row.item.type === "user_message" && row.item.messageId === state.acknowledgedWorking?.messageId)?.item.runId : null);
-  const working = !!(activeRun || state.acknowledgedWorking);
+    const names = new Map<string, string>()
+    for (const provider of state.providers)
+      for (const model of provider.models) if (model.name) names.set(model.slug, model.name)
+    return names
+  }, [state.providers])
+  const thread = state.threads.find((candidate) => candidate.id === id)
+  const isSideChat = thread?.relationshipToParent === 'side-chat'
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [historyThread, setHistoryThread] = useState(id)
+  const activeRun =
+    thread?.activeRunId ??
+    state.queue?.activeRunId ??
+    (state.acknowledgedWorking
+      ? state.transcript.find(
+          (row) =>
+            row.item.type === 'user_message' &&
+            row.item.messageId === state.acknowledgedWorking?.messageId,
+        )?.item.runId
+      : null)
+  const working = !!(activeRun || state.acknowledgedWorking)
   // Reply attaches a record an older server would drop silently, so it shows only for a machine known to keep it.
-  const environmentId = state.environment?.environmentId;
+  const environmentId = state.environment?.environmentId
   // The conversation's own machine decides, as the host does on send: a paired remote one may run a different version.
-  const canReply = !!id && !!environmentId && responseRepliesSupported(state.conversationServerVersion) && !thread?.providerNativeSubagent;
-  const replySources = useRef({ transcript: state.transcript, threads: state.threads });
-  replySources.current = { transcript: state.transcript, threads: state.threads };
-  const reply = useMemo(() => !canReply || !id || !environmentId ? null : (row: TranscriptItem) => {
-    const { item } = row; if (item.type !== "assistant_message") return;
-    // The footer can outlive its message's rendered text in the virtualized list, so the raw text is the fallback.
-    const source = [...document.querySelectorAll<HTMLElement>("[data-assistant-citation-source]")].find((element) => element.dataset.assistantCitationSource === item.messageId
-      && element.dataset.assistantCitationThread === row.sourceThreadId && element.dataset.assistantCitationEnvironment === environmentId);
-    const opening = captureAssistantMessageOpening(source ?? null, item.text); if (!opening) return;
-    const { transcript: rows, threads } = replySources.current;
-    let record;
-    try {
-      record = responseContextRecord({ citation: { environmentId, threadId: row.sourceThreadId, messageId: item.messageId, ...opening }, itemId: row.sourceItemId ?? item.id,
-        subagents: responseSubagents(rows, row.key, (threadId) => threads.find((entry) => entry.id === threadId)?.title) });
-    } catch (cause) { console.warn("Could not reply to this response.", cause); return; }
-    const cursor = addResponseReply(id, record);
-    window.dispatchEvent(new CustomEvent("t3-focus-composer", { detail: { draftKey: id, cursor } }));
-  }, [canReply, id, environmentId]);
+  const canReply =
+    !state.access?.readOnly &&
+    !!id &&
+    !!environmentId &&
+    responseRepliesSupported(state.conversationServerVersion) &&
+    !thread?.providerNativeSubagent
+  const replySources = useRef({ transcript: state.transcript, threads: state.threads })
+  useLayoutEffect(() => {
+    replySources.current = { transcript: state.transcript, threads: state.threads }
+  })
+  const reply = useMemo(
+    () =>
+      !canReply || !id || !environmentId
+        ? null
+        : (row: TranscriptItem) => {
+            const { item } = row
+            if (item.type !== 'assistant_message') return
+            // The footer can outlive its message's rendered text in the virtualized list, so the raw text is the fallback.
+            const source = [
+              ...document.querySelectorAll<HTMLElement>('[data-assistant-citation-source]'),
+            ].find(
+              (element) =>
+                element.dataset.assistantCitationSource === item.messageId &&
+                element.dataset.assistantCitationThread === row.sourceThreadId &&
+                element.dataset.assistantCitationEnvironment === environmentId,
+            )
+            const opening = captureAssistantMessageOpening(source ?? null, item.text)
+            if (!opening) return
+            const { transcript: rows, threads } = replySources.current
+            let record
+            try {
+              record = responseContextRecord({
+                citation: {
+                  environmentId,
+                  threadId: row.sourceThreadId,
+                  messageId: item.messageId,
+                  ...opening,
+                },
+                itemId: row.sourceItemId ?? item.id,
+                subagents: responseSubagents(
+                  rows,
+                  row.key,
+                  (threadId) => threads.find((entry) => entry.id === threadId)?.title,
+                ),
+              })
+            } catch (cause) {
+              console.warn('Could not reply to this response.', cause)
+              return
+            }
+            const cursor = addResponseReply(id, record)
+            window.dispatchEvent(
+              new CustomEvent('t3-focus-composer', { detail: { draftKey: id, cursor } }),
+            )
+          },
+    [canReply, id, environmentId],
+  )
   // "Waiting on a subagent" while the run has only launched children that still run (T3 0.1.10).
-  const runStatus = runStatusLabel(state.transcript, activeRun);
-  const activeHeader = activeRun ? boundaries.get(`${id}:${activeRun}`)?.first : undefined;
+  const runStatus = runStatusLabel(state.transcript, activeRun)
+  const activeHeader = activeRun ? boundaries.get(`${id}:${activeRun}`)?.first : undefined
   // Settled rounds fold their working steps; a fold keeps its identity while its steps are unchanged
   // so the virtual list does not remeasure it on every snapshot.
-  const foldCache = useRef(new Map<string, DisplayRow>());
-  const rows = useMemo(() => {
-    const next = new Map<string, DisplayRow>();
-    const folded = foldSettledRounds(baseRows, activeRun);
-    const result = (isSideChat ? foldSideChatHistory(folded) : folded).map((row) => {
-      if (!row.fold) return row;
-      const previous = foldCache.current.get(row.key);
-      const stable = previous?.fold && previous.fold.length === row.fold.length && previous.fold.every((step, index) => step === row.fold![index]) ? previous : row;
-      next.set(row.key, stable); return stable;
-    });
-    foldCache.current = next; return result;
-  }, [baseRows, activeRun, isSideChat]);
-  const container = useRef<HTMLDivElement | null>(null), firstVisible = useRef(0);
-  const [sticky, setSticky] = useState(false);
+  const [selectRows] = useState(makeRowsSelector)
+  const rows = useMemo(
+    () => selectRows(baseRows, activeRun, isSideChat),
+    [selectRows, baseRows, activeRun, isSideChat],
+  )
+  const container = useRef<HTMLDivElement | null>(null),
+    firstVisible = useRef(0)
+  const [sticky, setSticky] = useState(false)
   const updateSticky = useCallback(() => {
-    const viewport = container.current;
-    if (!working || !activeHeader || !viewport) { setSticky(false); return; }
-    const heading = viewport.querySelector<HTMLElement>(`[data-run-header="${CSS.escape(activeHeader)}"]`);
-    setSticky(heading ? heading.getBoundingClientRect().bottom <= viewport.getBoundingClientRect().top : rows.findIndex(row => row.rows.some(item => item.key === activeHeader)) < firstVisible.current);
-  }, [working, activeHeader, rows]);
-  useEffect(() => { const frame = requestAnimationFrame(updateSticky); return () => cancelAnimationFrame(frame); }, [updateSticky]);
-  const exchanges = useMemo(() => messageExchanges(transcript, { skipInherited: isSideChat }), [transcript, isSideChat]);
-  const [viewedKey, setViewedKey] = useState<string | null>(null);
-  const [atEnd, setAtEnd] = useState(true); const [followEnd, setFollowEnd] = useState(true);
-  const [navigationNotice, setNavigationNotice] = useState<string | null>(null);
-  const visible = useCallback((info: OnViewableItemsChangedInfo<DisplayRow>) => {
-    const first = info.viewableItems.reduce<DisplayRow | null>((first, entry) => !first || entry.item.firstIndex < first.firstIndex ? entry.item : first, null);
-    if (first) { setViewedKey(first.key); firstVisible.current = rows.findIndex(row => row.key === first.key); }
-    requestAnimationFrame(updateSticky);
-  }, [rows, updateSticky]);
-  useEffect(() => { setViewedKey(null); setAtEnd(true); setFollowEnd(true); setNavigationNotice(null); }, [id]);
+    const viewport = container.current
+    if (!working || !activeHeader || !viewport) {
+      setSticky(false)
+      return
+    }
+    const heading = viewport.querySelector<HTMLElement>(
+      `[data-run-header="${CSS.escape(activeHeader)}"]`,
+    )
+    setSticky(
+      heading
+        ? heading.getBoundingClientRect().bottom <= viewport.getBoundingClientRect().top
+        : rows.findIndex((row) => row.rows.some((item) => item.key === activeHeader)) <
+            firstVisible.current,
+    )
+  }, [working, activeHeader, rows])
+  useEffect(() => {
+    const frame = requestAnimationFrame(updateSticky)
+    return () => cancelAnimationFrame(frame)
+  }, [updateSticky])
+  const exchanges = useMemo(
+    () => messageExchanges(transcript, { skipInherited: isSideChat }),
+    [transcript, isSideChat],
+  )
+  const [viewedKey, setViewedKey] = useState<string | null>(null)
+  const [atEnd, setAtEnd] = useState(true)
+  const [followEnd, setFollowEnd] = useState(true)
+  const [navigationNotice, setNavigationNotice] = useState<string | null>(null)
+  const visible = useCallback(
+    (info: OnViewableItemsChangedInfo<DisplayRow>) => {
+      const first = info.viewableItems.reduce<DisplayRow | null>(
+        (earliest, entry) =>
+          !earliest || entry.item.firstIndex < earliest.firstIndex ? entry.item : earliest,
+        null,
+      )
+      if (first) {
+        setViewedKey(first.key)
+        firstVisible.current = rows.findIndex((row) => row.key === first.key)
+      }
+      requestAnimationFrame(updateSticky)
+    },
+    [rows, updateSticky],
+  )
+  if (historyThread !== id) {
+    setHistoryThread(id)
+    setHistoryOpen(false)
+    setViewedKey(null)
+    setAtEnd(true)
+    setFollowEnd(true)
+    setNavigationNotice(null)
+  }
   // Each navigation (rail jump, Latest, search or citation reveal, wheel or touch scroll) supersedes a jump still re-aiming.
-  const navigation = useRef(0);
+  const navigation = useRef(0)
   // The rail jumps on pointerdown; its own touch (fired after) or wheel bubbling here must not cancel that jump.
-  const onRail = (target: EventTarget) => target instanceof Element && !!target.closest(".message-navigator");
-  const currentRows = useRef(rows); currentRows.current = rows;
-  const jump = useCallback((key: string) => {
-    const index = rows.findIndex((row) => row.key === key); if (index < 0) return;
-    onNavigate?.(); setFollowEnd(false); setNavigationNotice(null); setViewedKey(key);
-    const current = list.current, seq = ++navigation.current;
-    void current?.scrollToIndex({ index, animated: false, viewPosition: 0.08 }).then(() => {
-      // Rows between the old position and the target are still estimated sizes when the list picks its offset, so a long
-      // jump can stop short once they measure. Re-aim until the target row is rendered inside the viewport.
-      let attempts = 0, steady = 0;
-      const verify = () => {
-        if (current !== list.current || seq !== navigation.current) return;
-        const node: unknown = current.getScrollableNode();
-        if (!(node instanceof HTMLElement)) return;
-        const target = [...node.querySelectorAll<HTMLElement>("[data-message-key]")].find((element) => element.dataset.messageKey === key);
-        const frame = node.getBoundingClientRect(), box = target?.getBoundingClientRect();
-        if (box && box.bottom > frame.top && box.top < frame.bottom) { if (++steady >= 3) return; }
-        else if (++attempts > 6) return;
-        else {
-          // Earlier history can load while re-aiming, which shifts every index: look the row up again.
-          const at = currentRows.current.findIndex((row) => row.key === key); if (at < 0) return;
-          steady = 0; void current.scrollToIndex({ index: at, animated: false, viewPosition: 0.08 }).catch(() => {});
-        }
-        requestAnimationFrame(verify);
-      };
-      requestAnimationFrame(verify);
-    }).catch(() => setNavigationNotice("Could not jump to this message. Try again."));
-  }, [rows, onNavigate]);
+
+  const currentRows = useRef(rows)
+  useLayoutEffect(() => {
+    currentRows.current = rows
+  })
+  const jump = useCallback(
+    (key: string) => {
+      const index = rows.findIndex((row) => row.key === key)
+      if (index < 0) return
+      onNavigate?.()
+      setFollowEnd(false)
+      setNavigationNotice(null)
+      setViewedKey(key)
+      const current = list.current,
+        seq = ++navigation.current
+      void current
+        ?.scrollToIndex({ index, animated: false, viewPosition: 0.08 })
+        .then(() => {
+          // Rows between the old position and the target are still estimated sizes when the list picks its offset, so a long
+          // jump can stop short once they measure. Re-aim until the target row is rendered inside the viewport.
+          let attempts = 0,
+            steady = 0
+          const verify = () => {
+            if (current !== list.current || seq !== navigation.current) return
+            const node: unknown = current.getScrollableNode()
+            if (!(node instanceof HTMLElement)) return
+            const target = [...node.querySelectorAll<HTMLElement>('[data-message-key]')].find(
+              (element) => element.dataset.messageKey === key,
+            )
+            const frame = node.getBoundingClientRect(),
+              box = target?.getBoundingClientRect()
+            if (box && box.bottom > frame.top && box.top < frame.bottom) {
+              if (++steady >= 3) return
+            } else if (++attempts > 6) return
+            else {
+              // Earlier history can load while re-aiming, which shifts every index: look the row up again.
+              const at = currentRows.current.findIndex((row) => row.key === key)
+              if (at < 0) return
+              steady = 0
+              void current
+                .scrollToIndex({ index: at, animated: false, viewPosition: 0.08 })
+                .catch(() => {})
+            }
+            requestAnimationFrame(verify)
+          }
+          requestAnimationFrame(verify)
+        })
+        .catch(() => setNavigationNotice('Could not jump to this message. Try again.'))
+    },
+    [rows, onNavigate],
+  )
   const latest = () => {
-    navigation.current += 1;
-    onNavigate?.(); setFollowEnd(true); setNavigationNotice(null);
-    const current = list.current;
-    void current?.scrollToEnd({ animated: false }).then(() => {
-      if (current !== list.current) return;
-      // Rich rows can finish measuring after the virtual list chose its target.
-      // Finish at the actual DOM bottom instead of an earlier estimated offset.
-      const node: unknown = current.getScrollableNode();
-      if (node instanceof HTMLElement) node.scrollTop = node.scrollHeight;
-    }).catch(() => setNavigationNotice("Could not jump to the latest message. Try again."));
-  };
+    navigation.current += 1
+    onNavigate?.()
+    setFollowEnd(true)
+    setNavigationNotice(null)
+    const current = list.current
+    void current
+      ?.scrollToEnd({ animated: false })
+      .then(() => {
+        if (current !== list.current) return
+        // Rich rows can finish measuring after the virtual list chose its target.
+        // Finish at the actual DOM bottom instead of an earlier estimated offset.
+        const node: unknown = current.getScrollableNode()
+        if (node instanceof HTMLElement) node.scrollTop = node.scrollHeight
+      })
+      .catch(() => setNavigationNotice('Could not jump to the latest message. Try again.'))
+  }
   // Earlier pages load on their own once the reader reaches the top; the header button remains for retries.
   // Only the reader's own input arms this, so opening a conversation (scrolled to the top until it lands at the end) loads nothing.
-  const reading = useRef(false), requested = useRef(false);
+  const reading = useRef(false),
+    requested = useRef(false)
   const loadEarlierAtTop = useCallback(() => {
-    const node: unknown = list.current?.getScrollableNode();
-    if (!id || !reading.current || requested.current || !(node instanceof HTMLElement) || !state.history.hasMore || state.history.loading || state.history.error) return;
-    if (node.scrollTop > Math.max(120, node.clientHeight / 2)) return;
-    requested.current = true;
-    void run("loadHistory", { threadId: id }).finally(() => { requested.current = false; });
-  }, [id, run, state.history.hasMore, state.history.loading, state.history.error]);
-  useEffect(() => { reading.current = false; }, [id]);
+    const node: unknown = list.current?.getScrollableNode()
+    if (
+      !id ||
+      !reading.current ||
+      requested.current ||
+      !(node instanceof HTMLElement) ||
+      !state.history.hasMore ||
+      state.history.loading ||
+      state.history.error
+    )
+      return
+    if (node.scrollTop > Math.max(120, node.clientHeight / 2)) return
+    requested.current = true
+    void run('loadHistory', { threadId: id }).finally(() => {
+      requested.current = false
+    })
+  }, [id, run, state.history.hasMore, state.history.loading, state.history.error])
+  useEffect(() => {
+    reading.current = false
+  }, [id])
   // A short page can leave the reader near the top after it arrives, so keep loading until the view can scroll.
-  useEffect(() => { const frame = requestAnimationFrame(loadEarlierAtTop); return () => cancelAnimationFrame(frame); }, [loadEarlierAtTop, state.transcript.length]);
-  const startReading = () => { reading.current = true; };
-  const attempts = useRef<{ target: AssistantCitation | null; pages: number }>({ target: null, pages: 0 });
-  const [citationNotice, setCitationNotice] = useState<string | null>(null);
-  const sourceIndex = citationTarget ? rows.findIndex((group) => group.rows.some((row) => row.sourceThreadId === citationTarget.threadId && (row.item.type === "assistant_message" || row.item.type === "user_message") && row.item.messageId === citationTarget.messageId)) : -1;
-  const matchIndex = searchTarget && searchTarget.threadId === id ? rows.findIndex((group) => group.rows.some((row) => row.key === searchTarget.rowKey)) : -1;
   useEffect(() => {
-    CSS.highlights?.delete("t3-session-match");
-    if (!searchTarget || searchTarget.threadId !== id || matchIndex < 0) return;
-    setFollowEnd(false); setNavigationNotice(null); setViewedKey(rows[matchIndex]!.key);
-    navigation.current += 1;
-    let stopped = false, frame = 0, attempts = 0;
-    void list.current?.scrollToIndex({ index: matchIndex, animated: false, viewPosition: 0.3 }).catch(() => { if (!stopped) setNavigationNotice("Could not open the search result. Select it again to retry."); });
+    const frame = requestAnimationFrame(loadEarlierAtTop)
+    return () => cancelAnimationFrame(frame)
+  }, [loadEarlierAtTop, state.transcript.length])
+  const startReading = () => {
+    reading.current = true
+  }
+  const attempts = useRef<{ target: AssistantCitation | null; pages: number }>({
+    target: null,
+    pages: 0,
+  })
+  const [citationNotice, setCitationNotice] = useState<string | null>(null)
+  const sourceIndex = citationTarget
+    ? rows.findIndex((group) =>
+        group.rows.some(
+          (row) =>
+            row.sourceThreadId === citationTarget.threadId &&
+            (row.item.type === 'assistant_message' || row.item.type === 'user_message') &&
+            row.item.messageId === citationTarget.messageId,
+        ),
+      )
+    : -1
+  const matchIndex =
+    searchTarget && searchTarget.threadId === id
+      ? rows.findIndex((group) => group.rows.some((row) => row.key === searchTarget.rowKey))
+      : -1
+  const matchKey = rows[matchIndex]?.key
+  useEffect(() => {
+    CSS.highlights?.delete('t3-sidebar-session-match')
+    if (!searchTarget || searchTarget.threadId !== id || matchIndex < 0) return undefined
+    // oxlint-disable-next-line react/set-state-in-effect -- Suspend follow mode while the virtual list scrolls to the selected result.
+    setFollowEnd(false)
+    setNavigationNotice(null)
+    setViewedKey(matchKey ?? null)
+    navigation.current += 1
+    let stopped = false,
+      frame = 0,
+      retries = 0
+    void list.current
+      ?.scrollToIndex({ index: matchIndex, animated: false, viewPosition: 0.3 })
+      .catch(() => {
+        if (!stopped)
+          setNavigationNotice('Could not open the search result. Select it again to retry.')
+      })
     const show = () => {
-      if (stopped) return;
-      const element = document.querySelector<HTMLElement>(`[data-search-row="${CSS.escape(searchTarget.rowKey)}"]`);
-      if (element && highlightSearchResult(element, searchTarget)) return;
-      if (++attempts < 25) frame = requestAnimationFrame(show);
-      else if (element) { element.scrollIntoView({ block: "center" }); setNavigationNotice("Match found in recorded text or source; see the search result for the exact text."); }
-    };
-    frame = requestAnimationFrame(show);
-    return () => { stopped = true; cancelAnimationFrame(frame); CSS.highlights?.delete("t3-session-match"); };
-  }, [searchTarget, id, matchIndex]);
-  const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
-  const highlights = useRef<ReturnType<typeof observeSearchHighlights> | null>(null);
-  useEffect(() => {
-    if (!searchOptions?.query || !viewport) return;
-    const observer = observeSearchHighlights(viewport, transcript, searchOptions, searchTarget ?? null);
-    highlights.current = observer;
-    return () => { observer(); highlights.current = null; };
-  }, [searchOptions, searchTarget, id, viewport]);
-  useEffect(() => { highlights.current?.refresh(transcript); }, [transcript]);
-  useEffect(() => {
-    if (!citationTarget || citationTarget.threadId !== id) return;
-    if (attempts.current.target !== citationTarget) { attempts.current = { target: citationTarget, pages: 0 }; setCitationNotice(null); }
-    if (sourceIndex < 0) {
-      if (state.threadLoading) return;
-      if (state.history.hasMore && attempts.current.pages < 20) {
-        if (!state.history.loading) { attempts.current.pages += 1; void run("loadHistory", { threadId: id }); }
-      } else setCitationNotice("The source message is unavailable. Your saved quote is unchanged.");
-      return;
+      if (stopped) return
+      const element = document.querySelector<HTMLElement>(
+        `[data-search-row="${CSS.escape(searchTarget.rowKey)}"]`,
+      )
+      if (element && highlightSearchResult(element, searchTarget)) return
+      if (++retries < 25) frame = requestAnimationFrame(show)
+      else if (element) {
+        element.scrollIntoView({ block: 'center' })
+        setNavigationNotice(
+          'Match found in recorded text or source; see the search result for the exact text.',
+        )
+      }
     }
-    setCitationNotice(null);
-    navigation.current += 1;
-    let stopped = false; let frame = 0;
+    frame = requestAnimationFrame(show)
+    return () => {
+      stopped = true
+      cancelAnimationFrame(frame)
+      CSS.highlights?.delete('t3-sidebar-session-match')
+    }
+  }, [searchTarget, id, matchIndex, matchKey])
+  const [viewport, setViewport] = useState<HTMLDivElement | null>(null)
+  const highlights = useRef<ReturnType<typeof observeSearchHighlights> | null>(null)
+  const latestTranscript = useEffectEvent(() => transcript)
+  useEffect(() => {
+    if (!searchOptions?.query || !viewport) return undefined
+    const observer = observeSearchHighlights(
+      viewport,
+      latestTranscript(),
+      searchOptions,
+      searchTarget ?? null,
+    )
+    highlights.current = observer
+    return () => {
+      observer()
+      highlights.current = null
+    }
+  }, [searchOptions, searchTarget, id, viewport])
+  useEffect(() => {
+    highlights.current?.refresh(transcript)
+  }, [transcript])
+  useEffect(() => {
+    if (!citationTarget || citationTarget.threadId !== id) return undefined
+    if (attempts.current.target !== citationTarget) {
+      attempts.current = { target: citationTarget, pages: 0 }
+      setCitationNotice(null)
+    }
+    if (sourceIndex < 0) {
+      if (state.threadLoading) return undefined
+      if (state.history.hasMore && attempts.current.pages < 20) {
+        if (!state.history.loading) {
+          attempts.current.pages += 1
+          void run('loadHistory', { threadId: id })
+        }
+      } else setCitationNotice('The source message is unavailable. Your saved quote is unchanged.')
+      return undefined
+    }
+    // oxlint-disable-next-line react/set-state-in-effect -- The loaded citation can now be scrolled into view.
+    setCitationNotice(null)
+    navigation.current += 1
+    let stopped = false
+    let frame = 0
     // A new list's initial scroll can supersede scrollToIndex's completion.
     // Source matching uses its rendered DOM instead of waiting on that promise.
-    void list.current?.scrollToIndex({ index: sourceIndex, animated: false, viewPosition: 0.25 }).catch(() => { if (!stopped) setCitationNotice("Could not open the source message. Your saved quote is unchanged."); });
-    let checks = 0;
+    void list.current
+      ?.scrollToIndex({ index: sourceIndex, animated: false, viewPosition: 0.25 })
+      .catch(() => {
+        if (!stopped)
+          setCitationNotice('Could not open the source message. Your saved quote is unchanged.')
+      })
+    let checks = 0
     const show = () => {
-      if (stopped) return;
-      const anchor = findAssistantCitationSourceAnchor(document, citationTarget);
-      if (!anchor && ++checks < 20) { frame = requestAnimationFrame(show); return; }
+      if (stopped) return
+      const anchor = findAssistantCitationSourceAnchor(document, citationTarget)
+      if (!anchor && ++checks < 20) {
+        frame = requestAnimationFrame(show)
+        return
+      }
       if (anchor) {
-        anchor.range.startContainer.parentElement?.scrollIntoView({ block: "center" });
+        anchor.range.startContainer.parentElement?.scrollIntoView({ block: 'center' })
         // Screen readers follow focus, not scroll; leave someone already typing alone (T3 0.1.11).
-        if (shouldFocusCitedSource(document.activeElement)) anchor.range.startContainer.parentElement?.closest<HTMLElement>("[data-assistant-citation-source]")?.focus({ preventScroll: true });
-        if (typeof Highlight !== "undefined" && CSS.highlights) CSS.highlights.set("t3-assistant-citation", new Highlight(anchor.range));
-      } else setCitationNotice("The quoted text has changed. Your saved quote is unchanged.");
-    };
-    frame = requestAnimationFrame(show);
-    return () => { stopped = true; cancelAnimationFrame(frame); CSS.highlights?.delete("t3-assistant-citation"); };
-  }, [citationTarget, id, sourceIndex, state.threadLoading, state.history.hasMore, state.history.loading, state.transcript.length, run]);
+        if (shouldFocusCitedSource(document.activeElement))
+          anchor.range.startContainer.parentElement
+            ?.closest<HTMLElement>('[data-assistant-citation-source]')
+            ?.focus({ preventScroll: true })
+        if (typeof Highlight !== 'undefined' && CSS.highlights)
+          CSS.highlights.set('t3-assistant-citation', new Highlight(anchor.range))
+      } else setCitationNotice('The quoted text has changed. Your saved quote is unchanged.')
+    }
+    frame = requestAnimationFrame(show)
+    return () => {
+      stopped = true
+      cancelAnimationFrame(frame)
+      CSS.highlights?.delete('t3-assistant-citation')
+    }
+  }, [
+    citationTarget,
+    id,
+    sourceIndex,
+    state.threadLoading,
+    state.history.hasMore,
+    state.history.loading,
+    state.transcript.length,
+    run,
+  ])
   // A search result or quoted source inside a fold opens it, as a work group already does for search.
-  const reveal = useCallback((items: ReadonlyArray<TranscriptItem>) => items.some((row) =>
-    (!!searchTarget && searchTarget.threadId === id && row.key === searchTarget.rowKey)
-    || (!!citationTarget && row.sourceThreadId === citationTarget.threadId && (row.item.type === "assistant_message" || row.item.type === "user_message") && row.item.messageId === citationTarget.messageId)), [searchTarget, citationTarget, id]);
-  const viewportRef = useCallback((element: HTMLDivElement | null) => { container.current = element; setViewport(element); onViewport?.(element); }, [onViewport]);
-  const placement = state.messageNavigation ?? "left";
-  const [railFrame, setRailFrame] = useState<RailFrame | null>(null);
+  const reveal = useCallback(
+    (items: ReadonlyArray<TranscriptItem>) =>
+      items.some(
+        (row) =>
+          (!!searchTarget && searchTarget.threadId === id && row.key === searchTarget.rowKey) ||
+          (!!citationTarget &&
+            row.sourceThreadId === citationTarget.threadId &&
+            (row.item.type === 'assistant_message' || row.item.type === 'user_message') &&
+            row.item.messageId === citationTarget.messageId),
+      ),
+    [searchTarget, citationTarget, id],
+  )
+  const viewportRef = useCallback(
+    (element: HTMLDivElement | null) => {
+      container.current = element
+      setViewport(element)
+      onViewport?.(element)
+    },
+    [onViewport],
+  )
+  const placement = state.messageNavigation ?? 'left'
+  const [railFrame, setRailFrame] = useState<RailFrame | null>(null)
   // The rail is centred in the whole conversation. It stops above the composer only where the composer runs underneath it:
   // wide views centre the composer column and leave the rail's strip free down to the bottom edge.
   useLayoutEffect(() => {
-    const conversation = viewport?.parentElement;
-    if (!viewport || !conversation || placement === "off") { setRailFrame(null); return; }
+    const conversation = viewport?.parentElement
+    if (!viewport || !conversation || placement === 'off') return undefined
     // The rail's slot comes first in the conversation, keeping it before the transcript and composer in reading and Tab order.
-    const host = document.createElement("div"); host.className = "message-nav-slot"; conversation.prepend(host);
+    const host = document.createElement('div')
+    host.className = 'message-nav-slot'
+    conversation.prepend(host)
     const measure = () => {
-      const box = viewport.getBoundingClientRect(), outer = conversation.getBoundingClientRect();
-      const composer = conversation.querySelector(".composer-column")?.getBoundingClientRect();
-      const clear = !composer || (placement === "right" ? composer.right <= box.right - 34 : composer.left >= box.left + 28);
-      const next = { host, top: Math.round(box.top - outer.top), bottom: clear ? 0 : Math.round(outer.bottom - box.bottom) };
-      setRailFrame((current) => current?.host === next.host && current.top === next.top && current.bottom === next.bottom ? current : next);
-    };
-    measure();
-    const observer = new ResizeObserver(measure); observer.observe(viewport); observer.observe(conversation);
-    return () => { observer.disconnect(); host.remove(); };
-  }, [viewport, placement]);
-  // Only a side chat's folded history reads the find / citation target, so other rows keep a stable renderer.
-  const revealInherited = useMemo(() => isSideChat && transcript.some(row => row.visibility === "inherited"
-    && ((citationTarget && row.item.type === "assistant_message" && row.item.messageId === citationTarget.messageId) || (searchTarget && row.key === searchTarget.rowKey))),
-  [isSideChat, transcript, citationTarget, searchTarget]);
-  const renderItem = useCallback(function renderRow({ item }: { item: DisplayRow }) {
-    if (item.inheritedHistory) {
-      const open = historyOpen || revealInherited;
-      const count = item.rows.filter(row => row.item.type === "user_message" || row.item.type === "assistant_message").length;
-      return <section className="timeline-row work-group"><button type="button" className="work-group-toggle" aria-expanded={open} onClick={() => setHistoryOpen(open => !open)}>
-        <ChevronRightIcon size={13} className={open ? "rotate-90" : ""} /><span>{count} earlier {count === 1 ? "message" : "messages"} from the main chat</span>
-      </button>{open ? <div className="work-group-items">{item.inheritedHistory.map(row => <Fragment key={row.key}>{renderRow({ item: row })}</Fragment>)}</div> : null}</section>;
+      const box = viewport.getBoundingClientRect(),
+        outer = conversation.getBoundingClientRect()
+      const composer = conversation.querySelector('.composer-column')?.getBoundingClientRect()
+      const clear =
+        !composer ||
+        (placement === 'right' ? composer.right <= box.right - 34 : composer.left >= box.left + 28)
+      const next = {
+        host,
+        top: Math.round(box.top - outer.top),
+        bottom: clear ? 0 : Math.round(outer.bottom - box.bottom),
+      }
+      setRailFrame((current) =>
+        current?.host === next.host && current.top === next.top && current.bottom === next.bottom
+          ? current
+          : next,
+      )
     }
-    const first = item.rows[0]!;
-    const boundary = first.item.runId ? boundaries.get(`${first.sourceThreadId}:${first.item.runId}`) : undefined;
-    const finalAnswer = item.responseFooter;
-    return <div data-message-key={item.key} className={`timeline-row${first.item.type === "checkpoint" ? " checkpoint-row" : ""}`}>
-      {boundary?.first === first.key ? <AssistantHeader working={working && first.item.runId === activeRun} headerKey={first.key} status={runStatus} /> : null}
-      {item.fold ? <RoundFold steps={item.fold} rows={item.rows} threadId={id ?? ""} environmentId={state.environment?.environmentId ?? ""} /> : isWorkItem(first) ? <WorkGroup rows={item.rows} threadId={id ?? ""} environmentId={state.environment?.environmentId ?? ""} /> : <TurnItem row={first} assistantActions={item.assistantActions} threadId={id ?? ""} environmentId={state.environment?.environmentId ?? ""} />}
-      {finalAnswer?.item.type === "assistant_message" ? <div className="response-actions response-end"><CopyButton text={finalAnswer.item.text} /><ForkButton row={finalAnswer} threadId={id ?? ""} /><ReplyButton row={finalAnswer} /><MessageTimestamp value={finalAnswer.item.startedAt} /></div> : null}
-    </div>;
-  }, [id, state.environment?.environmentId, boundaries, working, activeRun, runStatus, historyOpen, revealInherited]);
-  const header = <div className="timeline-header">{state.history.hasMore || state.history.error ? <button className="btn" disabled={state.history.loading} onClick={() => { void run("loadHistory", { threadId: id }); }}>{state.history.loading ? "Loading…" : state.history.error ? "Retry loading earlier messages" : "Load earlier messages"}</button> : null}{state.history.error ? <p className="turn-error">{state.history.error}</p> : null}</div>;
-  if (!state.transcript.length && citationTarget && citationTarget.threadId === id) return <div className="chat-empty"><p role="status">{citationNotice ?? "Opening the source message…"}</p></div>;
-  if (!id || (!state.transcript.length && !state.threadLoading && !working)) return <div className="chat-empty"><T3VSCodeIcon className="empty-wordmark" /><h1>What would you like to build?</h1><p>Start a conversation with an agent, or open a thread from your projects.</p></div>;
-  if (state.threadLoading && !state.transcript.length && !working) return <div className="chat-empty"><p>Loading conversation…</p></div>;
-  return <ModelNamesContext.Provider value={modelNames}><SearchTargetContext.Provider value={searchTarget ?? null}><RevealContext.Provider value={reveal}><RemoteSessionContext.Provider value={state.remoteSession?.label ?? null}><ReplyContext.Provider value={reply}><SubagentState value={subagentState}><div ref={viewportRef} className="transcript-container" data-message-navigation={exchanges.length >= 2 ? state.messageNavigation ?? "left" : "off"} data-assistant-citation-viewport="" aria-label="Conversation"
-    onPointerDown={startReading} onKeyDown={startReading} onTouchStart={(event) => { if (!onRail(event.target)) navigation.current += 1; startReading(); }} onWheel={(event) => { if (!onRail(event.target)) navigation.current += 1; startReading(); if (event.deltaY < 0) loadEarlierAtTop(); }}>
-    {citationTarget && citationTarget.threadId === id && citationNotice ? <div className="citation-source-notice" role="status">{citationNotice}</div> : null}
-    {navigationNotice ? <div className="citation-source-notice" role="status">{navigationNotice}</div> : null}
-    {sticky && working ? <div className="sticky-working"><AssistantHeader working status={runStatus} /></div> : null}
-    <MessageNavigator key={`nav:${id}`} exchanges={exchanges} currentRow={rows.find((row) => row.key === viewedKey)?.firstIndex ?? state.transcript.length - 1} placement={placement} frame={railFrame} atEnd={atEnd} history={state.history} onJump={jump} onLatest={latest} onEarlier={() => { void run("loadHistory", { threadId: id }); }} />
-    <LegendList ref={list} key={id} data={rows} keyExtractor={(row) => row.key} renderItem={renderItem} estimatedItemSize={100}
-      {...(sourceIndex >= 0 || matchIndex >= 0 ? { alwaysRender: { keys: [...new Set([sourceIndex, matchIndex].filter((index) => index >= 0).map((index) => rows[index]!.key))] } } : {})}
-      initialScrollAtEnd={!searchTarget && followEnd && (!citationTarget || citationTarget.threadId !== id)} {...(!followEnd && viewedKey ? { initialScrollIndex: Math.max(0, rows.findIndex((row) => row.key === viewedKey)) } : {})} maintainScrollAtEnd={!searchTarget && followEnd && (!citationTarget || citationTarget.threadId !== id) ? { animated: false } : false} maintainScrollAtEndThreshold={0.15} maintainVisibleContentPosition
-      className="transcript-list" style={{ height: "100%" }} onViewableItemsChanged={visible} viewabilityConfig={{ itemVisiblePercentThreshold: 0 }}
-      onScroll={(event) => { updateSticky(); const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent; const node: unknown = list.current?.getScrollableNode(); const distance = node instanceof HTMLElement ? node.scrollHeight - node.scrollTop - node.clientHeight : contentSize.height - contentOffset.y - layoutMeasurement.height; const end = distance < 40; setAtEnd(end); if (end) setFollowEnd(true); loadEarlierAtTop(); }}
-      ListHeaderComponent={header}
-      ListFooterComponent={<div className="timeline-footer">
-        {working && !activeHeader ? <div className="timeline-row"><AssistantHeader working status={runStatus} /></div> : null}
-        {id && state.rollbackFailure ? <p className="turn-error" role="status">{state.rollbackFailure}</p> : null}
-        {id && state.rewindMarker ? <RewindMarkerRow threadId={id} marker={state.rewindMarker} /> : null}
-        {id && state.restoreResult ? <RestoreResultRow threadId={id} result={state.restoreResult} /> : null}
-      </div>}
-    />
-  </div></SubagentState></ReplyContext.Provider></RemoteSessionContext.Provider></RevealContext.Provider></SearchTargetContext.Provider></ModelNamesContext.Provider>;
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(viewport)
+    observer.observe(conversation)
+    return () => {
+      observer.disconnect()
+      host.remove()
+      setRailFrame(null)
+    }
+  }, [viewport, placement])
+  // Only a side chat's folded history reads the find / citation target, so other rows keep a stable renderer.
+  const revealInherited = useMemo(
+    () =>
+      isSideChat &&
+      transcript.some(
+        (row) =>
+          row.visibility === 'inherited' &&
+          ((citationTarget &&
+            row.item.type === 'assistant_message' &&
+            row.item.messageId === citationTarget.messageId) ||
+            (searchTarget && row.key === searchTarget.rowKey)),
+      ),
+    [isSideChat, transcript, citationTarget, searchTarget],
+  )
+  const renderItem = useCallback(
+    function renderRow({ item }: { item: DisplayRow }) {
+      if (item.inheritedHistory) {
+        const open = historyOpen || revealInherited
+        const count = item.rows.filter(
+          (row) => row.item.type === 'user_message' || row.item.type === 'assistant_message',
+        ).length
+        return (
+          <section className="timeline-row work-group">
+            <button
+              type="button"
+              className="work-group-toggle"
+              aria-expanded={open}
+              onClick={() => setHistoryOpen((wasOpen) => !wasOpen)}
+            >
+              <ChevronRightIcon size={13} className={open ? 'rotate-90' : ''} />
+              <span>
+                {count} earlier {count === 1 ? 'message' : 'messages'} from the main chat
+              </span>
+            </button>
+            {open ? (
+              <div className="work-group-items">
+                {item.inheritedHistory.map((row) => (
+                  <Fragment key={row.key}>{renderRow({ item: row })}</Fragment>
+                ))}
+              </div>
+            ) : null}
+          </section>
+        )
+      }
+      const first = item.rows[0]!
+      const boundary = first.item.runId
+        ? boundaries.get(`${first.sourceThreadId}:${first.item.runId}`)
+        : undefined
+      const finalAnswer = item.responseFooter
+      return (
+        <div
+          data-message-key={item.key}
+          className={`timeline-row${first.item.type === 'checkpoint' ? ' checkpoint-row' : ''}`}
+        >
+          {boundary?.first === first.key ? (
+            <AssistantHeader
+              working={working && first.item.runId === activeRun}
+              headerKey={first.key}
+              status={runStatus}
+            />
+          ) : null}
+          {item.fold ? (
+            <RoundFold
+              steps={item.fold}
+              rows={item.rows}
+              threadId={id ?? ''}
+              environmentId={state.environment?.environmentId ?? ''}
+            />
+          ) : isWorkItem(first) ? (
+            <WorkGroup
+              rows={item.rows}
+              threadId={id ?? ''}
+              environmentId={state.environment?.environmentId ?? ''}
+            />
+          ) : (
+            <TurnItem
+              row={first}
+              assistantActions={item.assistantActions}
+              threadId={id ?? ''}
+              environmentId={state.environment?.environmentId ?? ''}
+            />
+          )}
+          {finalAnswer?.item.type === 'assistant_message' ? (
+            <div className="response-actions response-end">
+              <CopyButton text={finalAnswer.item.text} />
+              <ForkButton row={finalAnswer} threadId={id ?? ''} />
+              <ReplyButton row={finalAnswer} />
+              <MessageTimestamp value={finalAnswer.item.startedAt} />
+            </div>
+          ) : null}
+        </div>
+      )
+    },
+    [
+      id,
+      state.environment?.environmentId,
+      boundaries,
+      working,
+      activeRun,
+      runStatus,
+      historyOpen,
+      revealInherited,
+    ],
+  )
+  const header = (
+    <div className="timeline-header">
+      {state.history.hasMore || state.history.error ? (
+        <button
+          className="btn"
+          disabled={state.history.loading}
+          onClick={() => {
+            void run('loadHistory', { threadId: id })
+          }}
+        >
+          {state.history.loading
+            ? 'Loading…'
+            : state.history.error
+              ? 'Retry loading earlier messages'
+              : 'Load earlier messages'}
+        </button>
+      ) : null}
+      {state.history.error ? <p className="turn-error">{state.history.error}</p> : null}
+    </div>
+  )
+  if (!state.transcript.length && citationTarget && citationTarget.threadId === id)
+    return (
+      <div className="chat-empty">
+        <p role="status">{citationNotice ?? 'Opening the source message…'}</p>
+      </div>
+    )
+  if (!id || (!state.transcript.length && !state.threadLoading && !working))
+    return (
+      <div className="chat-empty">
+        <T3VSCodeIcon className="empty-wordmark" />
+        <h1>What would you like to build?</h1>
+        <p>Start a conversation with an agent, or open a thread from your projects.</p>
+      </div>
+    )
+  if (state.threadLoading && !state.transcript.length && !working)
+    return (
+      <div className="chat-empty">
+        <p>Loading conversation…</p>
+      </div>
+    )
+  return (
+    <ModelNamesContext.Provider value={modelNames}>
+      <SearchTargetContext.Provider value={searchTarget ?? null}>
+        <RevealContext.Provider value={reveal}>
+          <RemoteSessionContext.Provider value={state.remoteSession?.label ?? null}>
+            <ReplyContext.Provider value={reply}>
+              <SubagentState value={subagentState}>
+                <div
+                  ref={viewportRef}
+                  className="transcript-container"
+                  data-message-navigation={
+                    exchanges.length >= 2 ? (state.messageNavigation ?? 'left') : 'off'
+                  }
+                  data-assistant-citation-viewport=""
+                  aria-label="Conversation"
+                  onPointerDown={startReading}
+                  onKeyDown={startReading}
+                  onTouchStart={(event) => {
+                    if (!onRail(event.target)) navigation.current += 1
+                    startReading()
+                  }}
+                  onWheel={(event) => {
+                    if (!onRail(event.target)) navigation.current += 1
+                    startReading()
+                    if (event.deltaY < 0) loadEarlierAtTop()
+                  }}
+                >
+                  {citationTarget && citationTarget.threadId === id && citationNotice ? (
+                    <div className="citation-source-notice" role="status">
+                      {citationNotice}
+                    </div>
+                  ) : null}
+                  {navigationNotice ? (
+                    <div className="citation-source-notice" role="status">
+                      {navigationNotice}
+                    </div>
+                  ) : null}
+                  {sticky && working ? (
+                    <div className="sticky-working">
+                      <AssistantHeader working status={runStatus} />
+                    </div>
+                  ) : null}
+                  <MessageNavigator
+                    key={`nav:${id}`}
+                    exchanges={exchanges}
+                    currentRow={
+                      rows.find((row) => row.key === viewedKey)?.firstIndex ??
+                      state.transcript.length - 1
+                    }
+                    placement={placement}
+                    frame={railFrame}
+                    atEnd={atEnd}
+                    history={state.history}
+                    onJump={jump}
+                    onLatest={latest}
+                    onEarlier={() => {
+                      void run('loadHistory', { threadId: id })
+                    }}
+                  />
+                  <LegendList
+                    ref={list}
+                    key={id}
+                    data={rows}
+                    keyExtractor={(row) => row.key}
+                    renderItem={renderItem}
+                    estimatedItemSize={100}
+                    {...(sourceIndex >= 0 || matchIndex >= 0
+                      ? {
+                          alwaysRender: {
+                            keys: [
+                              ...new Set(
+                                [sourceIndex, matchIndex]
+                                  .filter((index) => index >= 0)
+                                  .map((index) => rows[index]!.key),
+                              ),
+                            ],
+                          },
+                        }
+                      : {})}
+                    initialScrollAtEnd={
+                      !searchTarget &&
+                      followEnd &&
+                      (!citationTarget || citationTarget.threadId !== id)
+                    }
+                    {...(!followEnd && viewedKey
+                      ? {
+                          initialScrollIndex: Math.max(
+                            0,
+                            rows.findIndex((row) => row.key === viewedKey),
+                          ),
+                        }
+                      : {})}
+                    maintainScrollAtEnd={
+                      !searchTarget &&
+                      followEnd &&
+                      (!citationTarget || citationTarget.threadId !== id)
+                        ? { animated: false }
+                        : false
+                    }
+                    maintainScrollAtEndThreshold={0.15}
+                    maintainVisibleContentPosition
+                    className="transcript-list"
+                    style={{ height: '100%' }}
+                    onViewableItemsChanged={visible}
+                    viewabilityConfig={{ itemVisiblePercentThreshold: 0 }}
+                    onScroll={(event) => {
+                      updateSticky()
+                      const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent
+                      const node: unknown = list.current?.getScrollableNode()
+                      const distance =
+                        node instanceof HTMLElement
+                          ? node.scrollHeight - node.scrollTop - node.clientHeight
+                          : contentSize.height - contentOffset.y - layoutMeasurement.height
+                      const end = distance < 40
+                      setAtEnd(end)
+                      if (end) setFollowEnd(true)
+                      loadEarlierAtTop()
+                    }}
+                    ListHeaderComponent={header}
+                    ListFooterComponent={
+                      <div className="timeline-footer">
+                        {working && !activeHeader ? (
+                          <div className="timeline-row">
+                            <AssistantHeader working status={runStatus} />
+                          </div>
+                        ) : null}
+                        {id && state.rollbackFailure ? (
+                          <p className="turn-error" role="status">
+                            {state.rollbackFailure}
+                          </p>
+                        ) : null}
+                        {id && state.rewindMarker ? (
+                          <RewindMarkerRow threadId={id} marker={state.rewindMarker} />
+                        ) : null}
+                        {id && state.restoreResult ? (
+                          <RestoreResultRow threadId={id} result={state.restoreResult} />
+                        ) : null}
+                      </div>
+                    }
+                  />
+                </div>
+              </SubagentState>
+            </ReplyContext.Provider>
+          </RemoteSessionContext.Provider>
+        </RevealContext.Provider>
+      </SearchTargetContext.Provider>
+    </ModelNamesContext.Provider>
+  )
 }

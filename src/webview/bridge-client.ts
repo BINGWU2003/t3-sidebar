@@ -4,34 +4,57 @@
  * request/response correlated by id, events dispatched to handlers.
  */
 
-import { Events, Methods, type BridgeEvent, type RpcMethod, type RpcResult } from "../shared/bridge";
-import { isWireState, TranscriptDecoder, type WireState } from "../shared/transcriptWire";
+import { Events, Methods, type BridgeEvent, type RpcMethod, type RpcResult } from '../shared/bridge'
+import { isWireState, TranscriptDecoder, type WireState } from '../shared/transcriptWire'
 
-const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000;
+const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000
 
+interface EventPayload {
+  editScheduledTask: import('../shared/scheduledTasks').ScheduledTaskEditorRequest
+  stateChanged: import('../shared/bridge').HostStateSnapshot
+  discardSideChatDrafts: readonly string[]
+  insertReference: import('../shared/composerContext').InsertReferenceEvent
+  insertSideChatContext: {
+    draftKey: string
+    record: import('t3-sdk/contracts').ThreadContextRecord
+  }
+  initializeDraft: import('../shared/viewDraft').DraftTransfer
+}
+interface ViewState extends Record<string, unknown> {
+  composer?: Partial<import('./composerPreferences').ComposerPreferences>
+  taskDraft?: import('./components/ScheduledTaskEditor').TaskDraft | null
+}
 interface VsCodeApi {
-  postMessage(message: unknown): void;
-  getState<T>(): T;
-  setState<T>(state: T): void;
+  postMessage(message: unknown): void
+  getState(): ViewState | undefined
+  setState(state: ViewState): void
 }
 
-declare const acquireVsCodeApi: (() => VsCodeApi) | undefined;
+declare const acquireVsCodeApi: (() => VsCodeApi) | undefined
 
 class Bridge {
   private readonly api: VsCodeApi | null =
-    typeof acquireVsCodeApi === "function" ? acquireVsCodeApi() : null;
+    typeof acquireVsCodeApi === 'function' ? acquireVsCodeApi() : null
 
-  private requestId = 0;
+  private requestId = 0
+  private epoch: number | undefined
+  setEpoch(value: number | undefined) {
+    this.epoch = value
+  }
   private readonly pending = new Map<
     string,
-    { resolve: (value: unknown) => void; reject: (error: Error) => void; timeout: ReturnType<typeof setTimeout> }
-  >();
-  private readonly eventHandlers = new Map<string, Set<(data: unknown) => void>>();
-  private readonly transcript = new TranscriptDecoder();
-  private resyncing = false;
+    {
+      resolve(value: unknown): void
+      reject: (error: Error) => void
+      timeout: ReturnType<typeof setTimeout>
+    }
+  >()
+  private readonly eventHandlers = new Map<string, Set<(data: unknown) => void>>()
+  private readonly transcript = new TranscriptDecoder()
+  private resyncing = false
 
   constructor() {
-    window.addEventListener("message", this.handleMessage);
+    window.addEventListener('message', this.handleMessage)
   }
 
   private handleMessage = (event: MessageEvent): void => {
@@ -44,72 +67,97 @@ class Bridge {
     // accepted. Graphics and MCP apps are framed without `allow-same-origin`, so their opaque
     // origin fails here whether or not their window survived long enough to be identified.
     if (event.source !== window) {
-      if (event.origin === "null" || event.origin !== window.location.origin) return;
+      if (event.origin === 'null' || event.origin !== window.location.origin) return
       // Child graphics are never bridge senders, including same-origin fixtures.
-      if (event.source && [...document.querySelectorAll("iframe")].some((frame) => frame.contentWindow === event.source)) return;
+      if (
+        event.source &&
+        [...document.querySelectorAll('iframe')].some(
+          (frame) => frame.contentWindow === event.source,
+        )
+      )
+        return
     }
-    let msg = event.data as RpcResult & { event?: BridgeEvent; data?: unknown };
+    let msg: RpcResult & { event?: BridgeEvent; data?: unknown } = event.data
     // Decoded on arrival, including late or ignored replies, so the row cache mirrors the host's.
-    if (msg && typeof msg === "object") {
-      if (isWireState(msg.result)) msg = { ...msg, result: this.decodeState(msg.result) };
-      else if (isWireState(msg.data)) msg = { ...msg, data: this.decodeState(msg.data) };
+    if (msg && typeof msg === 'object') {
+      if (isWireState(msg.result)) msg = { ...msg, result: this.decodeState(msg.result) }
+      else if (isWireState(msg.data)) msg = { ...msg, data: this.decodeState(msg.data) }
     }
-    if (msg && typeof msg === "object" && typeof msg.id === "string" && this.pending.has(msg.id)) {
-      const entry = this.pending.get(msg.id)!;
-      this.pending.delete(msg.id);
-      clearTimeout(entry.timeout);
-      if (msg.error !== undefined) entry.reject(new Error(msg.error));
-      else entry.resolve(msg.result);
-      return;
+    if (msg && typeof msg === 'object' && typeof msg.id === 'string' && this.pending.has(msg.id)) {
+      const entry = this.pending.get(msg.id)!
+      this.pending.delete(msg.id)
+      clearTimeout(entry.timeout)
+      if (msg.error !== undefined) entry.reject(new Error(msg.error))
+      else entry.resolve(msg.result)
+      return
     }
-    if (msg && typeof msg === "object" && typeof msg.event === "string") {
-      this.eventHandlers.get(msg.event)?.forEach((handler) => handler(msg.data));
+    if (msg && typeof msg === 'object' && typeof msg.event === 'string') {
+      this.eventHandlers.get(msg.event)?.forEach((handler) => handler(msg.data))
     }
-  };
+  }
 
-  request<T>(method: RpcMethod, params?: unknown, timeoutMs: number = DEFAULT_TIMEOUT_MS): Promise<T> {
+  request<T>(
+    method: RpcMethod,
+    params?: unknown,
+    timeoutMs: number = DEFAULT_TIMEOUT_MS,
+  ): Promise<T> {
     if (!this.api) {
-      return Promise.reject(new Error("Bridge is not running inside a VS Code webview."));
+      return Promise.reject(new Error('Bridge is not running inside a VS Code webview.'))
     }
-    const id = `${++this.requestId}_${Date.now()}`;
-    const api = this.api;
+    const id = `${++this.requestId}_${Date.now()}`
+    const api = this.api
     return new Promise<T>((resolve, reject) => {
       const timeout = setTimeout(() => {
-        this.pending.delete(id);
-        reject(new Error(`Request ${method} timed out.`));
-      }, timeoutMs);
+        this.pending.delete(id)
+        reject(new Error(`Request ${method} timed out.`))
+      }, timeoutMs)
       this.pending.set(id, {
-        resolve: resolve as (value: unknown) => void,
+        resolve,
         reject,
         timeout,
-      });
-      api.postMessage({ id, method, params } as { id: string; method: string; params?: unknown });
-    });
+      })
+      api.postMessage({ id, method, params, epoch: this.epoch })
+    })
   }
 
   private decodeState(wire: WireState) {
-    const { state, complete } = this.transcript.decode(wire);
+    const { state, complete } = this.transcript.decode(wire)
     if (!complete && !this.resyncing) {
       // getState makes the host send every row again.
-      this.resyncing = true;
-      void this.request(Methods.getState).then((whole) => this.eventHandlers.get(Events.stateChanged)?.forEach((handler) => handler(whole)), () => undefined)
-        .finally(() => { this.resyncing = false; });
+      this.resyncing = true
+      void this.request(Methods.getState)
+        .then(
+          (whole) =>
+            this.eventHandlers.get(Events.stateChanged)?.forEach((handler) => handler(whole)),
+          () => undefined,
+        )
+        .finally(() => {
+          this.resyncing = false
+        })
     }
-    return state;
+    return state
   }
 
+  on<E extends BridgeEvent>(
+    event: E,
+    handler: (data: E extends keyof EventPayload ? EventPayload[E] : unknown) => void,
+  ): () => void
   on(event: BridgeEvent, handler: (data: unknown) => void): () => void {
-    let handlers = this.eventHandlers.get(event);
+    let handlers = this.eventHandlers.get(event)
     if (!handlers) {
-      handlers = new Set();
-      this.eventHandlers.set(event, handlers);
+      handlers = new Set()
+      this.eventHandlers.set(event, handlers)
     }
-    handlers.add(handler);
-    return () => handlers.delete(handler);
+    handlers.add(handler)
+    return () => handlers.delete(handler)
   }
-  readViewState<T>(): T | undefined { return this.api?.getState<T>(); }
-  saveViewState<T>(state: T): void { this.api?.setState(state); }
+  readViewState(): ViewState | undefined {
+    return this.api?.getState()
+  }
+  saveViewState(state: ViewState): void {
+    this.api?.setState(state)
+  }
 }
 
-export const bridge = new Bridge();
-export { Events, Methods };
+export const bridge = new Bridge()
+export { Events, Methods }

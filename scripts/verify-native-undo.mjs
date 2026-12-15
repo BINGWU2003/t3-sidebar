@@ -1,93 +1,185 @@
 /** Native Ctrl+Z in the editor-tab composer: real workbench clicks and keystrokes, so VS Code's own undo routing is exercised. */
-import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { createServer } from 'node:http';
-import { withWindowsImage } from './windowsUndo.mjs';
-import { chromium } from 'playwright-core';
+import assert from 'node:assert/strict'
+import { readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { createServer } from 'node:http'
+import { withWindowsImage } from './windowsUndo.mjs'
+import { chromium } from 'playwright-core'
 
-const message = 'textarea[aria-label="Message"]';
+const message = 'textarea[aria-label="Message"]'
 
 export async function verifyNativeUndo(options) {
-  if (process.platform === "win32") return verifyUndo(options);
-  const server = createServer((_request, response) => response.end('<!doctype html><title>Undo clipboard fixture</title>'));
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  let browser, clipboard, saved = false;
+  if (process.platform === 'win32') return verifyUndo(options)
+  const server = createServer((_request, response) =>
+    response.end('<!doctype html><title>Undo clipboard fixture</title>'),
+  )
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  let failure
+  let browser,
+    clipboard,
+    saved = false
   try {
-    assert.ok(options.environment?.DISPLAY, 'Use the same isolated display as VS Code for clipboard verification');
-    browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? '/usr/bin/chromium', headless: false, args: ['--no-sandbox'], env: options.environment });
-    const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] });
-    clipboard = await context.newPage();
-    await clipboard.goto(`http://127.0.0.1:${server.address().port}`);
-    await clipboard.bringToFront();
+    assert.ok(
+      options.environment?.DISPLAY,
+      'Use the same isolated display as VS Code for clipboard verification',
+    )
+    browser = await chromium.launch({
+      executablePath: process.env.CHROMIUM_PATH ?? '/usr/bin/chromium',
+      headless: false,
+      args: ['--no-sandbox'],
+      env: options.environment,
+    })
+    const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] })
+    clipboard = await context.newPage()
+    await clipboard.goto(`http://127.0.0.1:${server.address().port}`)
+    await clipboard.bringToFront()
     await clipboard.waitForFunction(async () => {
-      window.previousClipboard = await Promise.all((await navigator.clipboard.read()).filter(item => item.types.length).map(async item => {
-        const types = {}; for (const type of item.types) types[type] = await item.getType(type); return types;
-      }));
-      return true;
-    });
-    saved = true;
-    const png = (await readFile(join(options.home, 'clipboard-fixture.png'))).toString('base64');
-    await clipboard.evaluate(async encoded => navigator.clipboard.write([new ClipboardItem({ 'image/png': new Blob([Uint8Array.from(atob(encoded), c => c.charCodeAt(0))], { type: 'image/png' }) })]), png);
-    await options.workbench.bringToFront();
-    await verifyUndo(options);
+      window.previousClipboard = await Promise.all(
+        (await navigator.clipboard.read())
+          .filter((item) => item.types.length)
+          .map(async (item) => {
+            const types = {}
+            for (const type of item.types) types[type] = await item.getType(type)
+            return types
+          }),
+      )
+      return true
+    })
+    saved = true
+    const png = (await readFile(join(options.home, 'clipboard-fixture.png'))).toString('base64')
+    await clipboard.evaluate(
+      async (encoded) =>
+        navigator.clipboard.write([
+          new ClipboardItem({
+            'image/png': new Blob([Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0))], {
+              type: 'image/png',
+            }),
+          }),
+        ]),
+      png,
+    )
+    await options.workbench.bringToFront()
+    await verifyUndo(options)
+  } catch (error) {
+    failure = { error }
   } finally {
-    let restoreError;
-    if (saved) try {
-      await clipboard.bringToFront();
-      await clipboard.evaluate(async () => { if (window.previousClipboard.length) await navigator.clipboard.write(window.previousClipboard.map(types => new ClipboardItem(types))); else await navigator.clipboard.writeText(''); });
-    } catch (error) { restoreError = error; }
-    await browser?.close(); await new Promise(resolve => server.close(resolve));
-    if (restoreError) throw new Error('Could not restore the clipboard after native undo verification', { cause: restoreError });
+    let restoreError
+    if (saved)
+      try {
+        await clipboard.bringToFront()
+        await clipboard.evaluate(async () => {
+          if (window.previousClipboard.length)
+            await navigator.clipboard.write(
+              window.previousClipboard.map((types) => new ClipboardItem(types)),
+            )
+          else await navigator.clipboard.writeText('')
+        })
+      } catch (error) {
+        restoreError = error
+      }
+    await browser?.close()
+    await new Promise((resolve) => server.close(resolve))
+    if (restoreError) {
+      const error = new Error('Could not restore the clipboard after native undo verification', {
+        cause: restoreError,
+      })
+      failure = {
+        error: failure ? new AggregateError([failure.error, error], error.message) : error,
+      }
+    }
   }
+  if (failure) throw failure.error
 }
 
-async function verifyUndo({ home, workbench, sidebar, findWebview, runCommand }) {
-  await sidebar.wait('document.querySelector(".dedicated-sessions")', 60_000);
-  // Click a webview element for real; the target frame is found by matching its on-screen size.
-  const click = async (view, selector, group = "left") => {
-    await workbench.bringToFront();
-    await view.evaluate(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:'nearest',inline:'nearest'})`);
-    // Revealing an Electron webview updates its compositor hit-test region asynchronously.
-    // Wait for painting before translating coordinates; a DOM-visible iframe alone is not ready.
-    await view.evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
-    const inner = await view.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: innerWidth, h: innerHeight }; })()`);
-    const frames = await workbench.locator('iframe.webview').evaluateAll((elements) => elements.filter(element => {
-      const box = element.getBoundingClientRect();
-      return box.width > 0 && box.height > 0 && getComputedStyle(element).visibility !== 'hidden'
-        && document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === element;
-    }).map(element => { const box = element.getBoundingClientRect(); return { x: box.x, y: box.y, width: box.width, height: box.height }; }));
-    const candidates = frames.filter(box => Math.abs(box.width - inner.w) < 2 && Math.abs(box.height - inner.h) < 2).sort((a, b) => a.x - b.x);
-    const frame = group === "right" ? candidates.at(-1) : candidates[0]; assert.ok(frame, `webview frame for ${selector}`);
-    await workbench.mouse.click(frame.x + inner.x, frame.y + inner.y);
-  };
-  const instrument = (view) => view.evaluate(`(() => { window.__undoLog = [];
+const instrument = (view) =>
+  view.evaluate(`(() => { window.__undoLog = [];
     const command = document.execCommand.bind(document); document.execCommand = (...args) => { const result = command(...args); window.__undoLog.push('execCommand:' + args[0] + ':' + result); return result; };
     for (const type of ['keydown', 'beforeinput']) window.addEventListener(type, (event) => { const entry = type + ':' + (event.key ?? event.inputType); if (!/^(keydown|beforeinput):([a-zA-Z ]|insertText)$/.test(entry)) window.__undoLog.push(entry); }, true);
     window.addEventListener('keydown', (event) => { if (event.ctrlKey) window.__undoLog.push('bubble-keydown:' + event.key + (event.defaultPrevented ? ':prevented' : '')); });
     window.addEventListener('focus', () => window.__undoLog.push('window-focus')); window.addEventListener('blur', () => window.__undoLog.push('window-blur'));
     window.addEventListener('pointerdown', event => window.__undoLog.push('pointerdown:' + event.target.tagName + ':' + event.target.className), true);
-    return true; })()`);
+    return true; })()`)
+
+async function verifyUndo({
+  home,
+  workbench,
+  sidebar,
+  findWebview,
+  runCommand,
+  chooseLiveTestModel,
+}) {
+  await sidebar.wait('document.querySelector(".dedicated-sessions")', 60_000)
+  // Click a webview element for real; the target frame is found by matching its on-screen size.
+  const click = async (view, selector, group = 'left') => {
+    await workbench.bringToFront()
+    await view.evaluate(
+      `document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:'nearest',inline:'nearest'})`,
+    )
+    // Revealing an Electron webview updates its compositor hit-test region asynchronously.
+    // Wait for painting before translating coordinates; a DOM-visible iframe alone is not ready.
+    await view.evaluate(
+      'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))',
+    )
+    const inner = await view.evaluate(
+      `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: innerWidth, h: innerHeight }; })()`,
+    )
+    const frames = await workbench.locator('iframe.webview').evaluateAll((elements) =>
+      elements
+        .filter((element) => {
+          const box = element.getBoundingClientRect()
+          return (
+            box.width > 0 &&
+            box.height > 0 &&
+            getComputedStyle(element).visibility !== 'hidden' &&
+            document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === element
+          )
+        })
+        .map((element) => {
+          const box = element.getBoundingClientRect()
+          return { x: box.x, y: box.y, width: box.width, height: box.height }
+        }),
+    )
+    const candidates = frames
+      .filter((box) => Math.abs(box.width - inner.w) < 2 && Math.abs(box.height - inner.h) < 2)
+      .toSorted((a, b) => a.x - b.x)
+    const frame = group === 'right' ? candidates.at(-1) : candidates[0]
+    assert.ok(frame, `webview frame for ${selector}`)
+    await workbench.mouse.click(frame.x + inner.x, frame.y + inner.y)
+  }
+
   const typeAndUndo = async (view, label) => {
-    await instrument(view);
-    await click(view, message);
-    await view.wait(`document.activeElement === document.querySelector('${message}')`);
-    const before = await view.evaluate(`document.querySelector('${message}').value`);
-    await workbench.keyboard.type(' plain words', { delay: 40 });
-    await view.wait(`document.querySelector('${message}').value === ${JSON.stringify(`${before} plain words`)}`);
-    await new Promise((resolve) => setTimeout(resolve, 2500));
-    await workbench.keyboard.press('Control+z');
-    await new Promise((resolve) => setTimeout(resolve, 800));
-    const after = await view.evaluate(`document.querySelector('${message}').value`);
-    const log = await view.evaluate('window.__undoLog');
-    console.log(`${label}: log ${JSON.stringify(log)}; value after Ctrl+Z ${JSON.stringify(after)}`);
+    await instrument(view)
+    await click(view, message)
+    await view.wait(`document.activeElement === document.querySelector('${message}')`)
+    const before = await view.evaluate(`document.querySelector('${message}').value`)
+    await workbench.keyboard.type(' plain words', { delay: 40 })
+    await view.wait(
+      `document.querySelector('${message}').value === ${JSON.stringify(`${before} plain words`)}`,
+    )
+    await new Promise((resolve) => setTimeout(resolve, 2500))
+    await workbench.keyboard.press('Control+z')
+    await new Promise((resolve) => setTimeout(resolve, 800))
+    const after = await view.evaluate(`document.querySelector('${message}').value`)
+    const log = await view.evaluate('window.__undoLog')
+    console.log(`${label}: log ${JSON.stringify(log)}; value after Ctrl+Z ${JSON.stringify(after)}`)
     // Exactly one step back: a webview panel must not also receive VS Code's own forwarded undo.
-    assert.equal(after, `${before} plain word`, `${label}: Ctrl+Z must undo the last typed step once`);
-    await workbench.keyboard.press('Control+Shift+z');
-    await view.wait(`document.querySelector('${message}').value === ${JSON.stringify(`${before} plain words`)}`, 5_000);
-    await workbench.keyboard.press('Control+z'); await workbench.keyboard.press('Control+y');
-    await view.wait(`document.querySelector('${message}').value === ${JSON.stringify(`${before} plain words`)}`, 5_000);
-  };
+    assert.equal(
+      after,
+      `${before} plain word`,
+      `${label}: Ctrl+Z must undo the last typed step once`,
+    )
+    await workbench.keyboard.press('Control+Shift+z')
+    await view.wait(
+      `document.querySelector('${message}').value === ${JSON.stringify(`${before} plain words`)}`,
+      5_000,
+    )
+    await workbench.keyboard.press('Control+z')
+    await workbench.keyboard.press('Control+y')
+    await view.wait(
+      `document.querySelector('${message}').value === ${JSON.stringify(`${before} plain words`)}`,
+      5_000,
+    )
+  }
 
   /**
    * A send must never toggle the textarea's `disabled` attribute: that clears the element's native
@@ -100,259 +192,471 @@ async function verifyUndo({ home, workbench, sidebar, findWebview, runCommand })
    * as it starts.
    */
   const sendKeepsUndo = async (view, label) => {
-    await instrument(view);
-    await click(view, message);
-    await view.wait(`document.activeElement === document.querySelector('${message}')`);
+    await instrument(view)
+    await click(view, message)
+    await view.wait(`document.activeElement === document.querySelector('${message}')`)
     await view.evaluate(`(() => { const input = document.querySelector('${message}');
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, '');
-      input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-    await workbench.keyboard.type('ok', { delay: 30 });
-    await view.wait(`document.querySelector('${message}').value === 'ok'`);
+      input.dispatchEvent(new Event('input', { bubbles: true })); })()`)
+    await workbench.keyboard.type('ok', { delay: 30 })
+    await view.wait(`document.querySelector('${message}').value === 'ok'`)
     // Watch the attribute itself, not only the resulting behaviour.
     await view.evaluate(`(() => { const input = document.querySelector('${message}');
-      window.__disabledSeen = false; window.__disabledLog = []; const t0 = performance.now();
+      window.t3DisabledSeen = false; window.__disabledLog = []; const t0 = performance.now();
       // Each change records whether this box was still mounted, so a failure says which box and when.
       new MutationObserver(() => { window.__disabledLog.push({ ms: Math.round(performance.now() - t0), disabled: input.disabled, readOnly: input.readOnly, connected: input.isConnected });
-        if (input.disabled) window.__disabledSeen = true; })
-        .observe(input, { attributes: true, attributeFilter: ['disabled'] }); return true; })()`);
-    await click(view, 'button[aria-label="Send message"]');
-    await view.wait(`document.querySelector('${message}').value === '' && !document.querySelector('${message}').readOnly`, 40_000);
-    assert.equal(await view.evaluate('window.__disabledSeen'), false,
-      `${label}: a send must not toggle the textarea's disabled attribute, which clears its undo stack: ${await view.evaluate('JSON.stringify(window.__disabledLog)')}`);
+        if (input.disabled) window.t3DisabledSeen = true; })
+        .observe(input, { attributes: true, attributeFilter: ['disabled'] }); return true; })()`)
+    await click(view, 'button[aria-label="Send message"]')
+    await view.wait(
+      `document.querySelector('${message}').value === '' && !document.querySelector('${message}').readOnly`,
+      40_000,
+    )
+    assert.equal(
+      await view.evaluate('window.t3DisabledSeen'),
+      false,
+      `${label}: a send must not toggle the textarea's disabled attribute, which clears its undo stack: ${await view.evaluate('JSON.stringify(window.__disabledLog)')}`,
+    )
     // End the turn immediately; this scenario is about the composer, not the reply.
-    const stop = await view.evaluate(`!!document.querySelector('button[aria-label="Stop generation"]')`);
-    if (stop) await click(view, 'button[aria-label="Stop generation"]');
+    const stop = await view.evaluate(
+      `!!document.querySelector('button[aria-label="Stop generation"]')`,
+    )
+    if (stop) await click(view, 'button[aria-label="Stop generation"]')
     // Keys still route to the webview, and undo cannot resurrect the sent message.
-    await click(view, message);
-    await workbench.keyboard.type('after the send', { delay: 30 });
-    await view.wait(`document.querySelector('${message}').value === 'after the send'`);
-    await workbench.keyboard.press('Control+z');
-    await new Promise((resolve) => setTimeout(resolve, 800));
-    const undone = await view.evaluate(`document.querySelector('${message}').value`);
-    assert.ok(undone.length < 'after the send'.length && 'after the send'.startsWith(undone),
-      `${label}: Ctrl+Z must undo typing done after a send, not ${JSON.stringify(undone)}`);
-    assert.ok(!undone.includes('ok'), `${label}: undo must not resurrect the sent message`);
-    console.log(`PASS: ${label}: a send never disables the field, and undo still works afterwards`);
+    await click(view, message)
+    await workbench.keyboard.type('after the send', { delay: 30 })
+    await view.wait(`document.querySelector('${message}').value === 'after the send'`)
+    await workbench.keyboard.press('Control+z')
+    await new Promise((resolve) => setTimeout(resolve, 800))
+    const undone = await view.evaluate(`document.querySelector('${message}').value`)
+    assert.ok(
+      undone.length < 'after the send'.length && 'after the send'.startsWith(undone),
+      `${label}: Ctrl+Z must undo typing done after a send, not ${JSON.stringify(undone)}`,
+    )
+    assert.ok(!undone.includes('ok'), `${label}: undo must not resurrect the sent message`)
+    console.log(`PASS: ${label}: a send never disables the field, and undo still works afterwards`)
     await view.evaluate(`(() => { const input = document.querySelector('${message}');
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, '');
-      input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-  };
+      input.dispatchEvent(new Event('input', { bubbles: true })); })()`)
+  }
 
-  const fixture = JSON.parse(await readFile(join(home, 'rich-chat-fixture.json'), 'utf8'));
-  const items = JSON.parse(await readFile(join(home, 'rich-chat-items.json'), 'utf8'));
-  const source = items.find(item => item.type === 'assistant_message' && item.text === 'Verification response 24');
-  assert.ok(source, 'rich fixture assistant quote source');
-  const quoteSelector = `.assistant-message [data-assistant-citation-source="${source.messageId}"]`;
-  const failures = [];
-  const value = view => view.evaluate(`document.querySelector('${message}').value`);
+  const fixture = JSON.parse(await readFile(join(home, 'rich-chat-fixture.json'), 'utf8'))
+  const items = JSON.parse(await readFile(join(home, 'rich-chat-items.json'), 'utf8'))
+  const source = items.find(
+    (item) => item.type === 'assistant_message' && item.text === 'Verification response 24',
+  )
+  assert.ok(source, 'rich fixture assistant quote source')
+  const quoteSelector = `.assistant-message [data-assistant-citation-source="${source.messageId}"]`
+  const failures = []
+  const value = (view) => view.evaluate(`document.querySelector('${message}').value`)
   const expected = async (view, text) => {
-    try { await view.wait(`document.querySelector('${message}').value === ${JSON.stringify(text)}`, 5_000); }
-    catch { throw new Error(`Expected ${JSON.stringify(text)}, got ${JSON.stringify(await value(view))}; ${JSON.stringify(await view.evaluate('window.__undoLog'))}`); }
-  };
-  const baseline = 'Before insertion after.';
-  const openReferenceFile = async () => {
-    const file = workbench.locator('.tab').filter({ has: workbench.locator('.label-name').filter({ hasText: /^undo-reference\.ts$/ }) }).first();
-    if (await file.count()) await file.click();
-    else {
-      await runCommand('Go to File...');
-      await workbench.locator('.quick-input-widget input').filter({ visible: true }).fill(join(home, 'workspace/undo-reference.ts'));
-      await workbench.locator('.quick-input-list .monaco-list-row').filter({ hasText: 'undo-reference.ts' }).first().waitFor();
-      await workbench.keyboard.press('Enter');
+    try {
+      await view.wait(
+        `document.querySelector('${message}').value === ${JSON.stringify(text)}`,
+        5_000,
+      )
+    } catch {
+      throw new Error(
+        `Expected ${JSON.stringify(text)}, got ${JSON.stringify(await value(view))}; ${JSON.stringify(await view.evaluate('window.__undoLog'))}`,
+      )
     }
-    await workbench.locator('.editor-instance .view-lines').filter({ visible: true }).first().click();
-  };
+  }
+  const baseline = 'Before insertion after.'
+  const openReferenceFile = async () => {
+    const file = workbench
+      .locator('.tab')
+      .filter({ has: workbench.locator('.label-name').filter({ hasText: /^undo-reference\.ts$/ }) })
+      .first()
+    if (await file.count()) await file.click()
+    else {
+      await runCommand('Go to File...')
+      await workbench
+        .locator('.quick-input-widget input')
+        .filter({ visible: true })
+        .fill(join(home, 'workspace/undo-reference.ts'))
+      await workbench
+        .locator('.quick-input-list .monaco-list-row')
+        .filter({ hasText: 'undo-reference.ts' })
+        .first()
+        .waitFor()
+      await workbench.keyboard.press('Enter')
+    }
+    await workbench
+      .locator('.editor-instance .view-lines')
+      .filter({ visible: true })
+      .first()
+      .click()
+  }
   // A 0.1.15 server titles a new conversation with a model a few seconds after its first message, so a title read
   // earlier may already be stale, and a hidden webview's heading does not update. Look the tab up again by the
   // conversation's current title (its heading, or its live Sessions row) until one matches.
   const conversationTab = async (view, pick = 'first') => {
-    const threadId = await view.evaluate('document.querySelector(".chat-main")?.dataset.threadId ?? ""');
-    const deadline = Date.now() + 15_000;
+    const threadId = await view.evaluate(
+      'document.querySelector(".chat-main")?.dataset.threadId ?? ""',
+    )
+    const deadline = Date.now() + 15_000
     for (;;) {
       // The Sessions row is live; the heading covers a conversation Sessions does not list.
-      const titles = threadId ? [await sidebar.evaluate(`document.querySelector('.thread[data-thread-id=${JSON.stringify(threadId)}] .thread-title')?.textContent ?? ""`)] : [];
-      titles.push(await view.evaluate('document.querySelector(".chat-heading strong")?.textContent ?? ""'));
+      const titles = threadId
+        ? [
+            await sidebar.evaluate(
+              `document.querySelector('.thread[data-thread-id=${JSON.stringify(threadId)}] .thread-title')?.textContent ?? ""`,
+            ),
+          ]
+        : []
+      titles.push(
+        await view.evaluate('document.querySelector(".chat-heading strong")?.textContent ?? ""'),
+      )
       for (const title of titles.filter(Boolean)) {
-        const tab = workbench.locator('.tab').filter({ has: workbench.locator('.label-name').filter({ hasText: title }) })[pick]();
-        if (await tab.count()) return tab;
+        const matchingTabs = workbench
+          .locator('.tab')
+          .filter({ has: workbench.locator('.label-name').filter({ hasText: title }) })
+        const tab = matchingTabs[pick]()
+        if (await tab.count()) return tab
       }
-      if (Date.now() > deadline) throw new Error(`No editor tab is titled ${JSON.stringify(titles)}`);
-      await new Promise((resolve) => setTimeout(resolve, 250));
+      if (Date.now() > deadline)
+        throw new Error(`No editor tab is titled ${JSON.stringify(titles)}`)
+      await new Promise((resolve) => setTimeout(resolve, 250))
     }
-  };
+  }
   const reset = async (view, before = baseline) => {
-    await view.evaluate(`document.querySelectorAll('.composer-attachment button[aria-label^="Remove "]').forEach(button => button.click())`);
-    await view.wait('!document.querySelector(".composer-attachment")');
-    await click(view, message);
-    await view.wait(`document.activeElement === document.querySelector('${message}') && document.hasFocus()`, 5_000);
+    await view.evaluate(
+      `document.querySelectorAll('.composer-attachment button[aria-label^="Remove "]').forEach(button => button.click())`,
+    )
+    await view.wait('!document.querySelector(".composer-attachment")')
+    await click(view, message)
+    await view.wait(
+      `document.activeElement === document.querySelector('${message}') && document.hasFocus()`,
+      5_000,
+    )
     // Start each scenario with an intentional clean history, then real typing.
-    await view.evaluate(`(() => { const input=document.querySelector('${message}'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,''); input.dispatchEvent(new Event('input',{bubbles:true})); })()`);
-    await workbench.keyboard.insertText(before);
-    await expected(view, before);
-    await view.evaluate(`document.querySelector('${message}').setSelectionRange(${before.length},${before.length})`);
-  };
-  const roundTrip = async (view, label, baseline) => {
-    const inserted = await value(view);
-    assert.notEqual(inserted, baseline, `${label}: insertion happened`);
-    await view.wait(`document.activeElement === document.querySelector('${message}') && document.hasFocus()`, 5_000);
+    await view.evaluate(
+      `(() => { const input=document.querySelector('${message}'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,''); input.dispatchEvent(new Event('input',{bubbles:true})); })()`,
+    )
+    await workbench.keyboard.insertText(before)
+    await expected(view, before)
+    await view.evaluate(
+      `document.querySelector('${message}').setSelectionRange(${before.length},${before.length})`,
+    )
+  }
+  const roundTrip = async (view, label, originalValue) => {
+    const inserted = await value(view)
+    assert.notEqual(inserted, originalValue, `${label}: insertion happened`)
+    await view.wait(
+      `document.activeElement === document.querySelector('${message}') && document.hasFocus()`,
+      5_000,
+    )
     // The editor-reference command reveals its tab asynchronously after posting the insertion.
-    await view.evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
-    await view.wait(`document.activeElement === document.querySelector('${message}') && document.hasFocus()`, 5_000);
+    await view.evaluate(
+      'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))',
+    )
+    await view.wait(
+      `document.activeElement === document.querySelector('${message}') && document.hasFocus()`,
+      5_000,
+    )
     // Check immediately, without a click that could mask an insertion's broken focus handoff.
-    await workbench.keyboard.press('Control+z'); await expected(view, baseline);
-    await workbench.keyboard.press('Control+y'); await expected(view, inserted);
+    await workbench.keyboard.press('Control+z')
+    await expected(view, originalValue)
+    await workbench.keyboard.press('Control+y')
+    await expected(view, inserted)
     // Tag the textarea: a failure below then says whether it was remounted (lost history) or only unfocused.
-    await view.evaluate(`document.querySelector('${message}').dataset.roundTrip = '1'`);
+    await view.evaluate(`document.querySelector('${message}').dataset.roundTrip = '1'`)
     // Hide the webview behind a real editor, then reveal it (including the host's latest state push).
-    await openReferenceFile();
-    await (await conversationTab(view)).click();
-    // Establish the sidebar-focus precondition with real clicks. Right after revealing an editor,
-    // Electron can lose the first click's focus handoff: the workbench stays focused while both
-    // webview documents are blurred. A paint wait alone does not prevent this on isolated Xvfb.
-    // Retry only this setup click, never the insertion-focus checks above or the composer return
-    // below: those handoffs and every undo/redo assertion must still succeed without intervention.
-    for (let attempt = 1; ; attempt += 1) {
-      await click(sidebar, 'input[aria-label="Search threads"]');
-      try {
-        await sidebar.wait(`document.activeElement === document.querySelector('input[aria-label="Search threads"]') && document.hasFocus()`, 5_000);
-        break;
-      } catch (error) {
-        if (attempt === 3) throw error;
-        const state = 'JSON.stringify({active:document.activeElement?.tagName,focus:document.hasFocus()})';
-        // Both sides, so Electron dropping the handoff (both blurred) reads apart from the composer grabbing focus.
-        console.log(`${label}: retry sidebar setup click ${attempt}: sidebar ${await sidebar.evaluate(state)} composer ${await view.evaluate(state)}`);
+    await openReferenceFile()
+    if (view !== sidebar) {
+      await (await conversationTab(view)).click()
+      // Establish the sidebar-focus precondition with real clicks. Right after revealing an editor,
+      // Electron can lose the first click's focus handoff: the workbench stays focused while both
+      // webview documents are blurred. A paint wait alone does not prevent this on isolated Xvfb.
+      // Retry only this setup click, never the insertion-focus checks above or the composer return
+      // below: those handoffs and every undo/redo assertion must still succeed without intervention.
+      for (let attempt = 1; ; attempt += 1) {
+        const inChat = await sidebar.evaluate('!!document.querySelector(".sidebar-conversation")')
+        await click(sidebar, inChat ? '.chat-heading strong' : 'input[aria-label="Search threads"]')
+        try {
+          await sidebar.wait(
+            inChat
+              ? 'document.hasFocus()'
+              : `document.activeElement === document.querySelector('input[aria-label="Search threads"]') && document.hasFocus()`,
+            5_000,
+          )
+          break
+        } catch (error) {
+          if (attempt === 3) throw error
+          const state =
+            'JSON.stringify({active:document.activeElement?.tagName,focus:document.hasFocus()})'
+          // Both sides, so Electron dropping the handoff (both blurred) reads apart from the composer grabbing focus.
+          console.log(
+            `${label}: retry sidebar setup click ${attempt}: sidebar ${await sidebar.evaluate(state)} composer ${await view.evaluate(state)}`,
+          )
+        }
       }
+    } else {
+      // The source file already holds focus; returning to this same element must preserve history.
+      await view.wait('!document.hasFocus()')
     }
-    await click(view, message);
-    try { await view.wait(`document.activeElement === document.querySelector('${message}') && document.hasFocus()`, 5_000); }
-    catch { throw new Error(`${label}: composer focus after sidebar: ${await view.evaluate(`JSON.stringify({active:document.activeElement?.outerHTML.slice(0,300),focus:document.hasFocus(),sameTextarea:document.querySelector('${message}')?.dataset.roundTrip === '1',log:window.__undoLog?.slice(-15)})`)}`); }
+    await click(view, message)
+    try {
+      await view.wait(
+        `document.activeElement === document.querySelector('${message}') && document.hasFocus()`,
+        5_000,
+      )
+    } catch {
+      throw new Error(
+        `${label}: composer focus after sidebar: ${await view.evaluate(`JSON.stringify({active:document.activeElement?.outerHTML.slice(0,300),focus:document.hasFocus(),sameTextarea:document.querySelector('${message}')?.dataset.roundTrip === '1',log:window.__undoLog?.slice(-15)})`)}`,
+      )
+    }
     for (const redo of ['Control+y', 'Control+Shift+z']) {
-      await workbench.keyboard.press('Control+z');
-      try { await expected(view, baseline); }
-      catch { throw new Error(`${label}: one Ctrl+Z expected ${JSON.stringify(baseline)}, got ${JSON.stringify(await value(view))}; ${JSON.stringify(await view.evaluate('window.__undoLog'))}`); }
-      await workbench.keyboard.press(redo); await expected(view, inserted);
+      await workbench.keyboard.press('Control+z')
+      try {
+        await expected(view, originalValue)
+      } catch {
+        throw new Error(
+          `${label}: one Ctrl+Z expected ${JSON.stringify(originalValue)}, got ${JSON.stringify(await value(view))}; ${JSON.stringify(await view.evaluate('window.__undoLog'))}`,
+        )
+      }
+      await workbench.keyboard.press(redo)
+      await expected(view, inserted)
     }
     // History must still reach typing from before the insertion.
-    await workbench.keyboard.press('Control+z'); await expected(view, baseline);
-    await workbench.keyboard.press('Control+z');
-    const prior = await value(view);
-    assert.ok(prior.length < baseline.length && baseline.startsWith(prior), `${label}: earlier typing remains undoable: ${JSON.stringify(prior)}`);
-    await workbench.keyboard.press('Control+y'); await expected(view, baseline);
-    await workbench.keyboard.press('Control+y'); await expected(view, inserted);
-    console.log(`PASS: ${label}; one insertion step, both redo shortcuts, earlier typing and sidebar focus round-trip`);
-    return inserted;
-  };
+    await workbench.keyboard.press('Control+z')
+    await expected(view, originalValue)
+    await workbench.keyboard.press('Control+z')
+    const prior = await value(view)
+    assert.ok(
+      prior.length < originalValue.length && originalValue.startsWith(prior),
+      `${label}: earlier typing remains undoable: ${JSON.stringify(prior)}`,
+    )
+    await workbench.keyboard.press('Control+y')
+    await expected(view, originalValue)
+    await workbench.keyboard.press('Control+y')
+    await expected(view, inserted)
+    console.log(
+      `PASS: ${label}; one insertion step, both redo shortcuts, earlier typing and sidebar focus round-trip`,
+    )
+    return inserted
+  }
   const scenario = async (view, label, insert, before = baseline) => {
-    try { await reset(view, before); await insert(); return await roundTrip(view, label, before); }
-    catch (error) { failures.push(error); console.error(error.message); }
-  };
-  const insertions = async (view, label) => {
-    await writeFile(join(home, 'workspace/undo-reference.ts'), 'const undoReference = 1;\n');
-    await scenario(view, `${label}: image paste/upload`, async () => {
-      const png = (await readFile(join(home, 'clipboard-fixture.png'))).toString('base64');
-      await view.evaluate(`(() => { const transfer=new DataTransfer(); transfer.items.add(new File([Uint8Array.from(atob(${JSON.stringify(png)}),c=>c.charCodeAt(0))],'undo-paste.png',{type:'image/png'})); document.querySelector('${message}').dispatchEvent(new ClipboardEvent('paste',{clipboardData:transfer,bubbles:true,cancelable:true})); })()`);
-      await view.wait(`document.querySelector('button[aria-label="Remove undo-paste.png"]') && ![...document.querySelectorAll('.attachment-state')].some(node=>/Uploading|failed/.test(node.textContent))`, 30_000);
-    });
-    await scenario(view, `${label}: OS clipboard image paste/upload`, async () => {
-      await view.evaluate(`window.__nativePasteSeen=false; document.querySelector('${message}').addEventListener('paste', event => { window.__nativePasteSeen=[...event.clipboardData.files].some(file=>file.type==='image/png'); }, {once:true})`);
-      const paste = async () => {
-        await workbench.keyboard.press('Control+v');
-        await view.wait('window.__nativePasteSeen');
-      };
-      if (process.platform === 'win32') await withWindowsImage(home, paste);
-      else await paste();
-      await view.wait(`document.querySelector('.composer-attachment') && ![...document.querySelectorAll('.attachment-state')].some(node=>/Uploading|failed/.test(node.textContent))`, 30_000).catch(async error => {
-        const details = await view.evaluate(`[...document.querySelectorAll('.composer-attachment,.composer-attachment-error')].map(el => el.title || el.textContent)`);
-        throw new Error(error.message + " " + JSON.stringify(details));
-      });
-    });
-    // A plain new-chat panel needs a transcript for the quote case. History keeps its panel type.
-    if (await view.evaluate(`document.querySelector('.chat-main')?.dataset.threadId !== ${JSON.stringify(fixture.threadId)}`)) {
-      await click(view, 'button[aria-label="History"]');
-      await view.wait(`document.querySelector('#session-history .thread[data-thread-id="${fixture.threadId}"]')`);
-      await click(view, `#session-history .thread[data-thread-id="${fixture.threadId}"]`);
-      await view.wait(`document.querySelector('.chat-main')?.dataset.threadId === ${JSON.stringify(fixture.threadId)} && !document.querySelector('#session-history')`);
+    try {
+      await reset(view, before)
+      await insert()
+      return await roundTrip(view, label, before)
+    } catch (error) {
+      failures.push(error)
+      console.error(error.message)
     }
-    await view.wait(`document.querySelector(${JSON.stringify(quoteSelector)})`);
+
+    return undefined
+  }
+  const insertions = async (view, label) => {
+    await writeFile(join(home, 'workspace/undo-reference.ts'), 'const undoReference = 1;\n')
+    await scenario(view, `${label}: image paste/upload`, async () => {
+      const png = (await readFile(join(home, 'clipboard-fixture.png'))).toString('base64')
+      await view.evaluate(
+        `(() => { const transfer=new DataTransfer(); transfer.items.add(new File([Uint8Array.from(atob(${JSON.stringify(png)}),c=>c.charCodeAt(0))],'undo-paste.png',{type:'image/png'})); document.querySelector('${message}').dispatchEvent(new ClipboardEvent('paste',{clipboardData:transfer,bubbles:true,cancelable:true})); })()`,
+      )
+      await view.wait(
+        `document.querySelector('button[aria-label="Remove undo-paste.png"]') && ![...document.querySelectorAll('.attachment-state')].some(node=>/Uploading|failed/.test(node.textContent))`,
+        30_000,
+      )
+    })
+    await scenario(view, `${label}: OS clipboard image paste/upload`, async () => {
+      await view.evaluate(
+        `window.__nativePasteSeen=false; document.querySelector('${message}').addEventListener('paste', event => { window.__nativePasteSeen=[...event.clipboardData.files].some(file=>file.type==='image/png'); }, {once:true})`,
+      )
+      const paste = async () => {
+        await workbench.keyboard.press('Control+v')
+        await view.wait('window.__nativePasteSeen')
+      }
+      if (process.platform === 'win32') await withWindowsImage(home, paste)
+      else await paste()
+      await view
+        .wait(
+          `document.querySelector('.composer-attachment') && ![...document.querySelectorAll('.attachment-state')].some(node=>/Uploading|failed/.test(node.textContent))`,
+          30_000,
+        )
+        .catch(async (error) => {
+          const details = await view.evaluate(
+            `[...document.querySelectorAll('.composer-attachment,.composer-attachment-error')].map(el => el.title || el.textContent)`,
+          )
+          throw new Error(error.message + ' ' + JSON.stringify(details))
+        })
+    })
+    // A plain new-chat panel needs a transcript for the quote case. History keeps its panel type.
+    if (
+      await view.evaluate(
+        `document.querySelector('.chat-main')?.dataset.threadId !== ${JSON.stringify(fixture.threadId)}`,
+      )
+    ) {
+      if (view === sidebar) {
+        await click(view, 'button[aria-label="Back to Sessions"]')
+        await view.wait('!document.querySelector(".chat-main")')
+        await click(view, '.thread[data-thread-id="' + fixture.threadId + '"]')
+        await view.wait(
+          'document.querySelector(".chat-main")?.dataset.threadId===' +
+            JSON.stringify(fixture.threadId),
+        )
+      } else {
+        await click(view, 'button[aria-label="History"]')
+        await view.wait(
+          `document.querySelector('#session-history .thread[data-thread-id="${fixture.threadId}"]')`,
+        )
+        await click(view, `#session-history .thread[data-thread-id="${fixture.threadId}"]`)
+        await view.wait(
+          `document.querySelector('.chat-main')?.dataset.threadId === ${JSON.stringify(fixture.threadId)} && !document.querySelector('#session-history')`,
+        )
+      }
+    }
+    await view.wait(`document.querySelector(${JSON.stringify(quoteSelector)})`)
     const quote = async () => {
-      const selector = quoteSelector;
-      await view.evaluate(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:'center'})`);
-      await click(view, selector);
-      await view.evaluate(`(() => { const source=document.querySelector(${JSON.stringify(selector)}); const range=document.createRange(); range.selectNodeContents(source); const selection=window.getSelection(); selection.removeAllRanges(); selection.addRange(range); })()`);
-      await workbench.keyboard.press('Shift+F10');
-      await view.wait('document.querySelector(".selection-context-menu")');
-      await click(view, '.selection-context-menu button:last-of-type');
-      await view.wait('document.querySelector(".citation-comment")');
-      await click(view, '.citation-comment-actions .primary');
-      await view.wait('!document.querySelector(".citation-comment")');
-    };
-    const quoted = await scenario(view, `${label}: assistant quote`, quote);
-    if (quoted) await scenario(view, `${label}: repeated assistant quote`, quote, quoted);
+      const selector = quoteSelector
+      await view.evaluate(
+        `document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:'center'})`,
+      )
+      await click(view, selector)
+      await view.evaluate(
+        `(() => { const source=document.querySelector(${JSON.stringify(selector)}); const range=document.createRange(); range.selectNodeContents(source); const selection=window.getSelection(); selection.removeAllRanges(); selection.addRange(range); })()`,
+      )
+      await workbench.keyboard.press('Shift+F10')
+      await view.wait('document.querySelector(".selection-context-menu")')
+      await click(view, '.selection-context-menu button:last-of-type')
+      await view.wait('document.querySelector(".citation-comment")')
+      await click(view, '.citation-comment-actions .primary')
+      await view.wait('!document.querySelector(".citation-comment")')
+    }
+    const quoted = await scenario(view, `${label}: assistant quote`, quote)
+    if (quoted) await scenario(view, `${label}: repeated assistant quote`, quote, quoted)
     // Reply to a response (T3 0.1.10): the button inserts the reply's reference ahead of the typing, as one native edit.
     // Offered only when the server reports 0.1.10 or later; its absence is a failure here, never a skip.
-    const replyButton = `.timeline-row:has(${quoteSelector}) button[aria-label="Reply to this response"]`;
+    const replyButton = `.timeline-row:has(${quoteSelector}) button[aria-label="Reply to this response"]`
     await scenario(view, `${label}: reply to a response`, async () => {
-      await view.evaluate(`document.querySelector(${JSON.stringify(quoteSelector)}).scrollIntoView({block:'center'})`);
-      try { await view.wait(`document.querySelector(${JSON.stringify(replyButton)})`, 10_000); }
-      catch { throw new Error(`${label}: Reply is not offered on "${source.text}". It needs a T3 Code server reporting 0.1.10 or later; this check must run against one.`); }
-      await click(view, replyButton);
-      await view.wait(`/^\\[[^\\]]*\\]\\(t3-context:\\/\\/v1\\/response\\/[^)]+\\) /.test(document.querySelector('${message}').value) && document.querySelector('.reply-chip')`);
-    });
-    // The parent fixture uses the isolated cheap test model. Send once so the child is attachable.
-    const prompt = "/side Reply with OK.";
-    await reset(view, prompt);
-    await click(view, 'button[aria-label="Send message"]');
-    const side = await findWebview("panel");
-    const add = `button[title="Adds this side chat to the main thread's next message."]`;
-    await side.wait(`document.querySelector(${JSON.stringify(add)})?.disabled === false`, 45_000);
-    const sideId = await side.evaluate('document.querySelector(".chat-main").dataset.threadId');
-    // The parent group may have moved when VS Code created the beside group. Use its real editor tab to focus it.
-    await (await conversationTab(view)).click();
-    await scenario(view, `${label}: Add to main chat`, async () => {
-      await click(side, add, "right");
-      await view.wait(`document.querySelector('button[aria-label="Remove side chat reference"]') && document.activeElement === document.querySelector('${message}')`);
-    });
-    await scenario(view, `${label}: side-chat @ mention`, async () => {
-      const option = `[role="option"][data-side-chat-id="${sideId}"]`;
-      await view.wait(`document.querySelector(${JSON.stringify(option)})`);
-      await click(view, option);
-      await view.wait(`document.querySelector('button[aria-label="Remove side chat reference"]') && document.activeElement === document.querySelector('${message}')`);
-    }, "Before @");
-    const sideTab = await conversationTab(side, 'last');
-    await sideTab.hover();
-    await sideTab.locator('.tab-actions .action-label[aria-label^="Close"]').click();
-    await (await conversationTab(view)).click();
+      await view.evaluate(
+        `document.querySelector(${JSON.stringify(quoteSelector)}).scrollIntoView({block:'center'})`,
+      )
+      try {
+        await view.wait(`document.querySelector(${JSON.stringify(replyButton)})`, 10_000)
+      } catch {
+        throw new Error(
+          `${label}: Reply is not offered on "${source.text}". It needs a T3 Code server reporting 0.1.10 or later; this check must run against one.`,
+        )
+      }
+      await click(view, replyButton)
+      await view.wait(
+        `/^\\[[^\\]]*\\]\\(t3-context:\\/\\/v1\\/response\\/[^)]+\\) /.test(document.querySelector('${message}').value) && document.querySelector('.reply-chip')`,
+      )
+    })
+    if (view !== sidebar) {
+      // The parent fixture uses the isolated cheap test model. Send once so the child is attachable.
+      const prompt = '/side Reply with OK.'
+      await reset(view, prompt)
+      await click(view, 'button[aria-label="Send message"]')
+      const side = await findWebview('panel')
+      const add = `button[title="Adds this side chat to the main thread's next message."]`
+      await side.wait(`document.querySelector(${JSON.stringify(add)})?.disabled === false`, 45_000)
+      // A model may retitle the side chat while its nested Sessions row is collapsed.
+      // Keep the actual tab element from the newly created right-hand group across that rename.
+      const rightGroup = workbench.locator('.editor-group-container').last()
+      const sideTab = await rightGroup
+        .locator('.tab[aria-selected="true"]')
+        .elementHandle({ timeout: 10000 })
+      assert.ok(sideTab)
+      const sideId = await side.evaluate('document.querySelector(".chat-main").dataset.threadId')
+      // The parent group may have moved when VS Code created the beside group. Use its real editor tab to focus it.
+      await (await conversationTab(view)).click()
+      await scenario(view, `${label}: Add to main chat`, async () => {
+        await click(side, add, 'right')
+        await view.wait(
+          `document.querySelector('button[aria-label="Remove side chat reference"]') && document.activeElement === document.querySelector('${message}')`,
+        )
+      })
+      await scenario(
+        view,
+        `${label}: side-chat @ mention`,
+        async () => {
+          const option = `[role="option"][data-side-chat-id="${sideId}"]`
+          await view.wait(`document.querySelector(${JSON.stringify(option)})`)
+          await click(view, option)
+          await view.wait(
+            `document.querySelector('button[aria-label="Remove side chat reference"]') && document.activeElement === document.querySelector('${message}')`,
+          )
+        },
+        'Before @',
+      )
+      await sideTab.hover()
+      const closeSide = await sideTab.$('.tab-actions .action-label[aria-label^="Close"]')
+      assert.ok(closeSide)
+      await closeSide.click()
+      await (await conversationTab(view)).click()
+    }
     await scenario(view, `${label}: editor reference / hidden tab`, async () => {
-      await writeFile(join(home, 'workspace/undo-reference.ts'), 'const undoReference = 1;\n');
-      await openReferenceFile();
-      await workbench.keyboard.press('Control+Home'); await workbench.keyboard.press('Shift+End');
-      await workbench.keyboard.press('Control+k');
-      await view.wait(`document.querySelector('${message}').value.includes('undo-reference.ts') && document.activeElement === document.querySelector('${message}')`);
-    });
-  };
+      await writeFile(join(home, 'workspace/undo-reference.ts'), 'const undoReference = 1;\n')
+      await openReferenceFile()
+      await workbench.keyboard.press('Control+Home')
+      await workbench.keyboard.press('Shift+End')
+      await workbench.keyboard.press('Control+k')
+      await view.wait(
+        `document.querySelector('${message}').value.includes('undo-reference.ts') && document.activeElement === document.querySelector('${message}')`,
+      )
+    })
+  }
 
   // Open the source editor once while the workbench owns focus; all later switches
   // use real tab clicks instead of forwarding unrelated shortcuts through a webview.
-  await writeFile(join(home, 'workspace/undo-reference.ts'), 'const undoReference = 1;\n');
-  await openReferenceFile();
-  await click(sidebar, 'button[aria-label="New thread"]');
-  const fresh = await findWebview('panel');
-  await fresh.wait(`document.querySelector('${message}')`);
-  await typeAndUndo(fresh, 'new chat tab');
-  await sendKeepsUndo(fresh, 'new chat panel');
-  await insertions(fresh, 'new chat panel');
+  await writeFile(join(home, 'workspace/undo-reference.ts'), 'const undoReference = 1;\n')
+  await openReferenceFile()
+  await click(sidebar, 'button[aria-label="New chat in editor"]')
+  const fresh = await findWebview('panel')
+  await fresh.wait(`document.querySelector('${message}')`)
+  await typeAndUndo(fresh, 'new chat tab')
+  await chooseLiveTestModel(fresh)
+  await sendKeepsUndo(fresh, 'new chat panel')
+  await insertions(fresh, 'new chat panel')
 
   // Close the plain panel so Sessions opens a distinct custom editor for the same fixture.
-  const tab = await conversationTab(fresh);
-  await tab.hover();
-  await tab.locator('.tab-actions .action-label[aria-label^="Close"]').click();
+  const tab = await conversationTab(fresh)
+  await tab.hover()
+  await tab.locator('.tab-actions .action-label[aria-label^="Close"]').click()
 
-  // An existing session with a long transcript, opened the way the user does: a single click in Sessions (preview tab).
-  await sidebar.wait(`document.querySelector('.thread[data-thread-id="${fixture.threadId}"]')`, 60_000);
-  await click(sidebar, `.thread[data-thread-id="${fixture.threadId}"]`);
-  const existing = await findWebview('panel');
-  await existing.wait(`document.querySelector('.chat-main')?.dataset.threadId === ${JSON.stringify(fixture.threadId)} && document.querySelector('${message}')`, 60_000);
-  await new Promise((resolve) => setTimeout(resolve, 2000));
-  await typeAndUndo(existing, 'existing session (preview tab)');
-  await insertions(existing, 'session custom-editor tab');
-  if (failures.length) throw new AggregateError(failures, 'Native insertion undo regressions');
+  // An existing session with a long transcript, opened the way the user does: the explicit editor shortcut in Sessions.
+  await sidebar.wait(
+    `document.querySelector('.thread[data-thread-id="${fixture.threadId}"]')`,
+    60_000,
+  )
+  await click(
+    sidebar,
+    `.session-tree-row:has(> .thread[data-thread-id="${fixture.threadId}"]) > .row-editor`,
+  )
+  const existing = await findWebview('panel')
+  await existing.wait(
+    `document.querySelector('.chat-main')?.dataset.threadId === ${JSON.stringify(fixture.threadId)} && document.querySelector('${message}')`,
+    60_000,
+  )
+  await new Promise((resolve) => setTimeout(resolve, 2000))
+  await typeAndUndo(existing, 'existing session (preview tab)')
+  await insertions(existing, 'session custom-editor tab')
+  const oldTab = await conversationTab(existing)
+  await oldTab.hover()
+  await oldTab.locator('.tab-actions .action-label[aria-label^="Close"]').click()
+  await click(sidebar, 'button[aria-label="New thread"]')
+  await sidebar.wait('document.querySelector("textarea[aria-label=Message]")?.readOnly===false')
+  await typeAndUndo(sidebar, 'new sidebar conversation')
+  await insertions(sidebar, 'sidebar new and existing session')
+  await typeAndUndo(sidebar, 'existing sidebar conversation')
+  await reset(sidebar, 'Transfer draft')
+  const transfer = await value(sidebar)
+  await click(sidebar, 'button[aria-label="Open in editor"]')
+  const editor = await findWebview('panel')
+  const take = async (view, other, label) => {
+    await view.wait('document.querySelector(".conversation-reader button")')
+    await click(view, '.conversation-reader button')
+    await view.wait('document.querySelector("textarea[aria-label=Message]")?.readOnly===false')
+    await other.wait('document.querySelector(".conversation-reader button")')
+    await expected(view, transfer)
+    await typeAndUndo(view, label)
+    await insertions(view, label)
+    await reset(view, transfer)
+  }
+  await take(editor, sidebar, 'sidebar to editor takeover')
+  await take(sidebar, editor, 'editor to sidebar takeover')
+  if (failures.length) throw new AggregateError(failures, 'Native insertion undo regressions')
 }

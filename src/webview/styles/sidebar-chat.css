@@ -1,0 +1,136 @@
+/* The sidebar has one scroll owner for the transcript. Keep navigation and input visible. */
+.sidebar-conversation:not([hidden]) {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  background: var(--vscode-sideBar-background, var(--sidebar));
+}
+.chat-actions,
+.chat-action-items {
+  display: contents;
+}
+.chat-actions > summary.icon-button {
+  display: none;
+}
+.sidebar-conversation .chat-actions {
+  display: block;
+  position: relative;
+}
+.sidebar-conversation .chat-actions > summary.icon-button {
+  display: flex;
+  cursor: pointer;
+  list-style: none;
+}
+.sidebar-conversation .chat-action-items {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  width: max-content;
+  max-width: min(260px, 88vw);
+  padding: 4px;
+  gap: 2px;
+  background: var(--vscode-menu-background, var(--card));
+  color: var(--vscode-menu-foreground, var(--foreground));
+  border: 1px solid var(--vscode-menu-border, var(--border));
+  box-shadow: 0 3px 10px var(--vscode-widget-shadow);
+  border-radius: 4px;
+}
+.sidebar-conversation .chat-heading :is(.project-label, .breadcrumb-divider) {
+  display: none;
+}
+.sidebar-conversation .chat-heading strong {
+  font-weight: 600;
+}
+.sidebar-conversation .chat-header {
+  padding: 4px 6px;
+  gap: 4px;
+}
+.sidebar-conversation .chat-heading {
+  padding-inline-start: 3px;
+}
+.sidebar-conversation .chat-header button:focus-visible,
+.sidebar-conversation summary:focus-visible,
+.row-editor:focus-visible,
+.conversation-reader button:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+.session-tree-row .row-editor {
+  opacity: 0;
+  flex: none;
+}
+.session-tree-row:is(:hover, :focus-within) .row-editor {
+  opacity: 1;
+}
+.conversation-reader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  font-size: 0.78rem;
+  color: var(--vscode-descriptionForeground);
+  border-top: 1px solid var(--border);
+}
+.conversation-reader button {
+  padding: 5px 10px;
+}
+.composer-options-overflow summary.icon-button:has(.permission-current) {
+  display: flex;
+  align-items: center;
+  width: auto;
+  gap: 2px;
+  padding-inline: 3px;
+}
+.permission-current {
+  white-space: nowrap;
+  font-size: 0.6875rem;
+}
+@container chat-view (max-width:400px) {
+  .composer-area {
+    padding-inline: 6px;
+  }
+  .composer-box {
+    padding: 6px;
+  }
+  .composer-bottom {
+    gap: 3px;
+    flex-wrap: wrap;
+  }
+  .composer-bottom .composer-controls {
+    flex: 1 1 160px;
+    gap: 2px;
+  }
+  .composer-bottom .model-trigger {
+    min-width: 42px;
+    flex: 1 1 auto;
+  }
+  .composer-send-controls {
+    margin-left: auto;
+  }
+  .composer-box textarea {
+    max-height: min(220px, 35vh);
+  }
+  .chat-main .chat-empty {
+    padding-inline: 12px;
+    min-height: 0;
+  }
+  .chat-conversation :is(.timeline-row, .assistant-message, .work-group, .composer-column) {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .chat-conversation :is(pre, .katex-display) {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+  .chat-conversation .pending-actions {
+    flex-wrap: wrap;
+  }
+}

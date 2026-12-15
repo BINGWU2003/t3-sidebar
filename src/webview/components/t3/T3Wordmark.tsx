@@ -1,5 +1,5 @@
 // Ported from T3 Code (MIT); see vendor/LICENSE.t3code.
-import type { SVGProps } from "react";
+import type { SVGProps } from 'react'
 
 export function T3Wordmark(props: SVGProps<SVGSVGElement>) {
   return (
@@ -9,5 +9,5 @@ export function T3Wordmark(props: SVGProps<SVGSVGElement>) {
         fill="currentColor"
       />
     </svg>
-  );
+  )
 }

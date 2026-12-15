@@ -1,1515 +1,3166 @@
-import { AuthMcpClientAccess } from "@t3tools/contracts";
-import { conversationPullRequests, pullRequestHost, pullRequestOperations, type PullRequestOperation } from "../shared/pullRequests.js";
-import { peerLinksDenial, peerReachableUrls, type PeerLinksState } from "../shared/peerLinks.js";
-import { peerLinkHealth } from "@t3tools/client-runtime/state/peerLinks";
-import { ThreadTag, clampManagedRuntimeMode, isManagedDriverAllowed, managedPolicyDeniedMessage, managedRuntimeModeDenial, managedCapabilityDenial, pendingGuestMessageCount, type ThreadGuestShare } from "@t3tools/contracts";
-import { hiddenThreadKeys } from "@t3tools/client-runtime/state/thread-tag-filter";
-import { threadKey } from "@t3tools/client-runtime/state/entities";
-import { planPinnedReorder, sortPinnedThreadsByOrderKey } from "@t3tools/client-runtime/state/thread-sort";
-import { canStopSubagent } from "../shared/subagentStop.js";
-import { clearMcpAppSessionApprovals, relayMcpAppRequest, type McpAppNativePort } from "./mcpApps.js";
-import { mcpAppFromToolItem } from "@t3tools/shared/toolOutput";
-import { mcpAppFileName } from "@t3tools/shared/mcpApp";
-import { WorktreeCoordinator, parseWorktreeChoice, type WorktreeTransport, type WorktreeHandoff } from "./worktrees.js";
-import { repositoryIdentity, repositoryRemoteKeys, worktreeChanges, applyWorktreeFiles, currentBranch } from "./worktreeGit.js";
-import type { WorktreeChoice, WorktreeSummary } from "../shared/worktrees.js";
-import { DEFAULT_REFRESH_INTERVAL_MINUTES, refreshIntervalMs } from "../shared/refreshSettings.js";
-import { messageContextWithSideChats, messageContextWithReplies, RESPONSE_OPENING_MAX_CHARS, type FileReference } from "../shared/composerContext.js";
-import { RESPONSE_REPLY_MINIMUM_SERVER_VERSION, responseRepliesSupported } from "../shared/serverVersion.js";
-import type { OrchestrationMessageContext, ResponseContextRecord, ThreadContextRecord } from "@t3tools/contracts";
-import { resolveDateFormat, resolveTimeFormat, type DateFormat, type TimeFormat } from "../shared/timeFormat.js";
-import { ComposerDraftStore, type StoredComposerDraft } from "./composerDraftStore.js";
-import type { ViewDraft } from "../shared/viewDraft.js";
-import type { TextSelection } from "../shared/composerAttachments.js";
-/** Shared T3 connection and projections, with navigation and drafts owned by each webview. */
-import { randomUUID } from "node:crypto";
-import { realpathSync } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { basename, isAbsolute, join, relative, resolve } from "node:path";
-import { tmpdir } from "node:os";
-import { pathToFileURL } from "node:url";
+import { isObject } from '../shared/bridge.js'
+import { subscriptionDemand } from './sessions/subscriptions.js'
+import { connectEnvironment } from './environments/connect.js'
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { ConversationViews } from './views/conversationViews.js'
+import { SessionOperations } from './sessions/operations.js'
+import { AuthMcpClientAccess } from 't3-sdk/contracts'
 import {
-  ScheduledTaskUpsertInput, type ScheduledTask, OrchestrationV2TurnItemJson, ModelSelection as ModelSelectionSchema, type ChatAttachment, getProviderAttachmentLimitError,
-  ProviderApprovalDecision, ProviderInteractionMode, RuntimeMode, isProviderWorkspaceSnapshotCurrent, isProviderNativeSubagentThread,
-  type OrchestrationV2ShellSnapshot, type OrchestrationV2ShellStreamItem,
-  type OrchestrationV2ThreadProjection, type OrchestrationV2ThreadStreamItem,
-  type OrchestrationV2TurnItem, type OrchestrationV2ThreadShell, type OrchestrationV2Checkpoint, type ServerConfig, type AssetResource, type AttachmentCreateUploadUrlInput, type OrchestrationV2ArchivedShellSnapshot,
-} from "@t3tools/contracts";
-import { restoreAttribution, restoreDryRun, restoreExecute, execGit, nodeIo } from "./checkpointRestore.js";
-import * as ShellState from "@t3tools/client-runtime/state/shell";
-import { availableScratchWorkspaceRoot, getAddProjectInitialQuery, getCloneDestinationPath, getCloneDirectoryName } from "@t3tools/client-runtime/operations/projects";
-import { cloneUrlForProtocol, cloneUrlProtocol, isDefaultCopiedFile, type CloneProtocol } from "../shared/cloneUrl.js";
-import { execFile } from "node:child_process";
-import { lstat, open as openFile } from "node:fs/promises";
-import { applyOrchestrationV2ProjectionEvent, applyOrchestrationV2ThreadTextDelta } from "@t3tools/client-runtime/state/orchestration-v2-projection";
-import { derivePendingSecretRequests } from "./pendingSecrets.js";
-import { unansweredUserInputIds } from "./unansweredRequests.js";
-import { derivePendingThreadRequests, createQuestionHistoryProjector } from "@t3tools/client-runtime/state/thread-requests";
-import { turnItemIsWorkspacePreparation } from "@t3tools/client-runtime/state/turn-item-presentation";
-import { canForkProjectedAssistantItem, deriveThreadQueueWorkflowState } from "@t3tools/client-runtime/state/thread-workflows";
-import { mergeOlderHistoryIntoProjection, EMPTY_THREAD_HISTORY_META, applyHistoryPageMeta, type ThreadHistoryMeta } from "@t3tools/client-runtime/state/thread-history-merge";
-import { resolveWorkEntryToolPresentation } from "@t3tools/client-runtime/work-log/presentation";
-import { turnItemNeedsDetailFetch, turnItemOutputImages, turnItemOutputText } from "@t3tools/client-runtime/work-log/item-detail";
-import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
-import * as DateTime from "effect/DateTime";
-import * as Schema from "effect/Schema";
-import type { ChildRequestSummary, AddMachineTarget, MachineChoice, MachineClone, RemoteCheckouts, ThreadSummary, HostStateSnapshot, HostPhase, ModelSelection, TranscriptItem, RequestResponse, SecretRequestAnswerParams, ConversationDraft, ProjectSelection, ProjectSummary, FavoriteModel, ComposerSuggestion, ThreadSearchMatch, RewindMarker, RestoreResult, RestorePreview } from "../shared/bridge.js";
-import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT, threadContextRecord } from "@t3tools/shared/composerContextReferences";
-import { orchestrationV2WorktreePending } from "@t3tools/shared/orchestrationV2ThreadError";
-import { parseSideChatMessage, sideChatBlockCode, sideChatBlockMessage, type SideChatBlock } from "../shared/sideChats.js";
-import { threadIsWorking } from "../shared/sessionTree.js";
-import { slashSuggestions } from "../shared/composerSuggestions.js";
-import { presentRunStop } from "@t3tools/client-runtime/state/thread-execution";
-import { threadPullRequestSearchTerms } from "@t3tools/shared/threadPullRequests";
-import { withSubagentWorkingState, statusIsWorking } from "../shared/sessionTree.js";
-import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
-import { indexBy } from "./projectionIndex.js";
-import { turnCheckpointRange, turnDiffFiles, turnDiffFileRequest, type TurnDiff, type TurnDiffFile } from "./turnDiff.js";
-import { attachMergesToTurns, extractFilePatch, type MergeRecord } from "./mergeRecords.js";
-import { conversationActivity } from "./conversationActivity.js";
-import { latestContextUsage } from "../shared/contextUsage.js";
-import { taskEditVersion, supportedSchedule, type TaskOrigin, type ScheduledTaskEditorRequest } from "../shared/scheduledTasks.js";
-import { sessionActivityAt } from "./sessionActivity.js";
-import { environmentDisplayStatus, environmentIndicator, expiryLabel, grantsSettingsWrite, type EnvironmentRow } from "../shared/environmentStatus.js";
-import { pairWithServer, PairingError } from "./pairing.js";
-import { connectionSetup, discoverServer, sameOrigin, type DiscoveredServer } from "./serverDiscovery.js";
-import type { ConnectionProblem, ConnectionSetup } from "../shared/connectionSetup.js";
-import type { CredentialStore } from "./sessionStore.js";
-import type { T3Client, Subscription } from "./t3Client.js";
-import type { MultiEnvironmentClient } from "./multiEnvironmentClient.js";
-import { DEFAULT_APPEARANCE, resolveAppearance, type AppearanceSettings } from "../shared/appearance.js";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { hostedThreadLink } from "@t3tools/shared/threadLinks";
-import { presentThreadShell } from "@t3tools/client-runtime/state/models";
-import { canSnooze, effectiveSnoozed, threadWokeAt, isThreadWokeUnseen } from "@t3tools/client-runtime/state/thread-settled";
-import { unseenRun } from "../shared/threadAttention.js";
-import { ThreadVisits } from "./threadVisits.js";
-import { htmlVisual, type ChatAssetReference, type ChatAssetSource } from "../shared/chatVisuals.js";
-import { resolveMessageNavigation, type MessageNavigationPlacement } from "../shared/messageNavigation.js";
-import { resolveSendShortcut } from "../shared/sendShortcut.js";
-import { resolveTaskDefaultSpeed } from "../shared/scheduledTasks.js";
-import { resolveAccountsDisplay, type AccountsDisplay } from "../shared/usage.js";
-import { classifyMarkdownImageSource } from "@t3tools/client-runtime/markdown-images";
-import { attachmentMessageContext, attachmentUploadInput, canInsertLocalFilePaths, type AttachmentReference, type DraftAttachment } from "../shared/composerAttachments.js";
+  conversationPullRequests,
+  pullRequestHost,
+  pullRequestOperations,
+} from '../shared/pullRequests.js'
+import { peerLinksDenial, peerReachableUrls, type PeerLinksState } from '../shared/peerLinks.js'
+import { peerLinkHealth } from 't3-sdk/client-runtime/state/peerLinks'
+import {
+  ThreadTag,
+  clampManagedRuntimeMode,
+  isManagedDriverAllowed,
+  managedPolicyDeniedMessage,
+  managedRuntimeModeDenial,
+  managedCapabilityDenial,
+  pendingGuestMessageCount,
+  type ThreadGuestShare,
+} from 't3-sdk/contracts'
+import { hiddenThreadKeys } from 't3-sdk/client-runtime/state/thread-tag-filter'
+import { threadKey } from 't3-sdk/client-runtime/state/entities'
+import {
+  planPinnedReorder,
+  sortPinnedThreadsByOrderKey,
+} from 't3-sdk/client-runtime/state/thread-sort'
+import { canStopSubagent } from '../shared/subagentStop.js'
+import {
+  clearMcpAppSessionApprovals,
+  relayMcpAppRequest,
+  type McpAppNativePort,
+} from './mcpApps.js'
+import { mcpAppFromToolItem } from 't3-sdk/shared/toolOutput'
+import { mcpAppFileName } from 't3-sdk/shared/mcpApp'
+import {
+  WorktreeCoordinator,
+  parseWorktreeChoice,
+  type WorktreeTransport,
+  type WorktreeHandoff,
+} from './worktrees.js'
+import {
+  repositoryIdentity,
+  repositoryRemoteKeys,
+  worktreeChanges,
+  applyWorktreeFiles,
+  currentBranch,
+} from './worktreeGit.js'
+import type { WorktreeChoice, WorktreeSummary } from '../shared/worktrees.js'
+import { DEFAULT_REFRESH_INTERVAL_MINUTES, refreshIntervalMs } from '../shared/refreshSettings.js'
+import {
+  messageContextWithSideChats,
+  messageContextWithReplies,
+  RESPONSE_OPENING_MAX_CHARS,
+  type FileReference,
+} from '../shared/composerContext.js'
+import {
+  RESPONSE_REPLY_MINIMUM_SERVER_VERSION,
+  responseRepliesSupported,
+} from '../shared/serverVersion.js'
+import type {
+  OrchestrationMessageContext,
+  ResponseContextRecord,
+  ThreadContextRecord,
+} from 't3-sdk/contracts'
+import {
+  resolveDateFormat,
+  resolveTimeFormat,
+  type DateFormat,
+  type TimeFormat,
+} from '../shared/timeFormat.js'
+import { ComposerDraftStore, type StoredComposerDraft } from './composerDraftStore.js'
+import type { ViewDraft } from '../shared/viewDraft.js'
+import type { TextSelection } from '../shared/composerAttachments.js'
+/** Shared T3 connection and projections, with navigation and drafts owned by each webview. */
+import { randomUUID } from 'node:crypto'
+import { realpathSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import { basename, isAbsolute, join, relative, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+import { pathToFileURL } from 'node:url'
+import {
+  ScheduledTaskUpsertInput,
+  type ScheduledTask,
+  OrchestrationV2TurnItemJson,
+  ModelSelection as ModelSelectionSchema,
+  type ChatAttachment,
+  getProviderAttachmentLimitError,
+  ProviderApprovalDecision,
+  ProviderInteractionMode,
+  RuntimeMode,
+  isProviderWorkspaceSnapshotCurrent,
+  isProviderNativeSubagentThread,
+  type OrchestrationV2ShellSnapshot,
+  type OrchestrationV2ShellStreamItem,
+  type OrchestrationV2ThreadProjection,
+  type OrchestrationV2ThreadStreamItem,
+  type OrchestrationV2TurnItem,
+  type OrchestrationV2ThreadShell,
+  type OrchestrationV2Checkpoint,
+  type ServerConfig,
+  type AssetResource,
+  type AttachmentCreateUploadUrlInput,
+  type OrchestrationV2ArchivedShellSnapshot,
+} from 't3-sdk/contracts'
+import {
+  restoreAttribution,
+  restoreDryRun,
+  restoreExecute,
+  execGit,
+  nodeIo,
+} from './checkpointRestore.js'
+import * as ShellState from 't3-sdk/client-runtime/state/shell'
+import {
+  availableScratchWorkspaceRoot,
+  getAddProjectInitialQuery,
+  getCloneDestinationPath,
+  getCloneDirectoryName,
+} from 't3-sdk/client-runtime/operations/projects'
+import {
+  cloneUrlForProtocol,
+  cloneUrlProtocol,
+  isDefaultCopiedFile,
+  type CloneProtocol,
+} from '../shared/cloneUrl.js'
+import { execFile } from 'node:child_process'
+import { lstat, open as openFile } from 'node:fs/promises'
+import {
+  applyOrchestrationV2ProjectionEvent,
+  applyOrchestrationV2ThreadTextDelta,
+} from 't3-sdk/client-runtime/state/orchestration-v2-projection'
+import { derivePendingSecretRequests } from './pendingSecrets.js'
+import { unansweredUserInputIds } from './unansweredRequests.js'
+import {
+  derivePendingThreadRequests,
+  createQuestionHistoryProjector,
+} from 't3-sdk/client-runtime/state/thread-requests'
+import { turnItemIsWorkspacePreparation } from 't3-sdk/client-runtime/state/turn-item-presentation'
+import {
+  canForkProjectedAssistantItem,
+  deriveThreadQueueWorkflowState,
+} from 't3-sdk/client-runtime/state/thread-workflows'
+import {
+  mergeOlderHistoryIntoProjection,
+  EMPTY_THREAD_HISTORY_META,
+  applyHistoryPageMeta,
+  type ThreadHistoryMeta,
+} from 't3-sdk/client-runtime/state/thread-history-merge'
+import { resolveWorkEntryToolPresentation } from 't3-sdk/client-runtime/work-log/presentation'
+import {
+  turnItemNeedsDetailFetch,
+  turnItemOutputImages,
+  turnItemOutputText,
+} from 't3-sdk/client-runtime/work-log/item-detail'
+import { deriveThreadTitleSeed } from 't3-sdk/client-runtime/operations'
+import * as DateTime from 'effect/DateTime'
+import * as Schema from 'effect/Schema'
+import type {
+  ChildRequestSummary,
+  AddMachineTarget,
+  MachineChoice,
+  MachineClone,
+  RemoteCheckouts,
+  ThreadSummary,
+  HostStateSnapshot,
+  HostPhase,
+  ModelSelection,
+  TranscriptItem,
+  RequestResponse,
+  SecretRequestAnswerParams,
+  ConversationDraft,
+  ProjectSelection,
+  ProjectSummary,
+  FavoriteModel,
+  ComposerSuggestion,
+  ThreadSearchMatch,
+  RewindMarker,
+  RestoreResult,
+  RestorePreview,
+} from '../shared/bridge.js'
+import {
+  ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+  threadContextRecord,
+} from 't3-sdk/shared/composerContextReferences'
+import { orchestrationV2WorktreePending } from 't3-sdk/shared/orchestrationV2ThreadError'
+import {
+  parseSideChatMessage,
+  sideChatBlockCode,
+  sideChatBlockMessage,
+  type SideChatBlock,
+} from '../shared/sideChats.js'
+import { threadIsWorking } from '../shared/sessionTree.js'
+import { slashSuggestions } from '../shared/composerSuggestions.js'
+import { presentRunStop } from 't3-sdk/client-runtime/state/thread-execution'
+import { threadPullRequestSearchTerms } from 't3-sdk/shared/threadPullRequests'
+import { withSubagentWorkingState, statusIsWorking } from '../shared/sessionTree.js'
+import { backgroundWorkHoldsCompletion } from 't3-sdk/shared/orchestrationV2PendingBackgroundWork'
+import { indexBy } from './projectionIndex.js'
+import {
+  turnCheckpointRange,
+  turnDiffFiles,
+  turnDiffFileRequest,
+  type TurnDiff,
+  type TurnDiffFile,
+} from './turnDiff.js'
+import { attachMergesToTurns, extractFilePatch, type MergeRecord } from './mergeRecords.js'
+import { conversationActivity } from './conversationActivity.js'
+import { latestContextUsage } from '../shared/contextUsage.js'
+import {
+  taskEditVersion,
+  supportedSchedule,
+  type TaskOrigin,
+  type ScheduledTaskEditorRequest,
+} from '../shared/scheduledTasks.js'
+import { sessionActivityAt } from './sessionActivity.js'
+import {
+  environmentDisplayStatus,
+  environmentIndicator,
+  expiryLabel,
+  grantsSettingsWrite,
+  type EnvironmentRow,
+} from '../shared/environmentStatus.js'
+import { pairWithServer, PairingError } from './pairing.js'
+import { connectionSetup, discoverServer, type DiscoveredServer } from './serverDiscovery.js'
+import type { ConnectionProblem, ConnectionSetup } from '../shared/connectionSetup.js'
+import type { CredentialStore } from './sessionStore.js'
+import type { T3Client, Subscription } from './t3Client.js'
+import type { MultiEnvironmentClient } from './multiEnvironmentClient.js'
+import {
+  DEFAULT_APPEARANCE,
+  resolveAppearance,
+  type AppearanceSettings,
+} from '../shared/appearance.js'
+import { EnvironmentId, ThreadId } from 't3-sdk/contracts'
+import { hostedThreadLink } from 't3-sdk/shared/threadLinks'
+import { presentThreadShell } from 't3-sdk/client-runtime/state/models'
+import {
+  canSnooze,
+  effectiveSnoozed,
+  threadWokeAt,
+  isThreadWokeUnseen,
+} from 't3-sdk/client-runtime/state/thread-settled'
+import { unseenRun } from '../shared/threadAttention.js'
+import { ThreadVisits } from './threadVisits.js'
+import { htmlVisual, type ChatAssetReference, type ChatAssetSource } from '../shared/chatVisuals.js'
+import {
+  resolveMessageNavigation,
+  type MessageNavigationPlacement,
+} from '../shared/messageNavigation.js'
+import { resolveSendShortcut } from '../shared/sendShortcut.js'
+import { resolveTaskDefaultSpeed } from '../shared/scheduledTasks.js'
+import { resolveAccountsDisplay, type AccountsDisplay } from '../shared/usage.js'
+import { classifyMarkdownImageSource } from 't3-sdk/client-runtime/markdown-images'
+import {
+  attachmentMessageContext,
+  attachmentUploadInput,
+  canInsertLocalFilePaths,
+  type AttachmentReference,
+  type DraftAttachment,
+} from '../shared/composerAttachments.js'
 
-import { SessionSearchJob, supportsThreadFindStream, type SearchRow } from "./sessionSearch.js";
-import type { SessionSearchOptions } from "../shared/sessionSearch.js";
-import { resolveSearchPreferences, type SearchPreferences, type SessionSearchPreview } from "../shared/sessionSearchPresentation.js";
-import { forkFeatureEnabled } from "../shared/forkFeatures.js";
-import { filterModelPreferencesPatch, mergeModelOrder } from "@t3tools/client-runtime/state/shared-settings";
-import { resolveModelPreferences } from "@t3tools/shared/serverSettings";
-import { ProviderInstanceId, type ServerSettings, type ServerSettingsPatch } from "@t3tools/contracts";
-import { defaultProviderModelPreference, getProviderModelPreference, orderedProviderModels, type ModelPickerPreferences } from "../shared/modelPreferences.js";
+import { SessionSearchJob, supportsThreadFindStream, type SearchRow } from './sessionSearch.js'
+import type { SessionSearchOptions } from '../shared/sessionSearch.js'
+import {
+  resolveSearchPreferences,
+  type SearchPreferences,
+  type SessionSearchPreview,
+} from '../shared/sessionSearchPresentation.js'
+import { ProviderInstanceId } from 't3-sdk/contracts'
+import {
+  defaultProviderModelPreference,
+  getProviderModelPreference,
+  orderedProviderModels,
+  type ModelPickerPreferences,
+} from '../shared/modelPreferences.js'
 
-export type HostTransport = Pick<T3Client, "pullRequestRequest" | "listScheduledTasks" | "subscribeScheduledTasks" | "upsertScheduledTask" | "setScheduledTaskEnabled" | "runScheduledTask" | "rotateWebhookToken" | "listWebhookDeliveries" | "getWebhookDelivery" | "connected" | "onClose" | "onConfig" | "connect" | "disconnect" | "snapshotShell" | "subscribeShell" | "subscribeThread" | "getThreadProjection" | "dispatch" | "answerSecretRequest" | "createProject" | "ensureScratchProject" | "getHistory" | "getTurnItem" | "snapshotArchive" | "searchThreads" | "searchPaths" | "refreshProviders" | "captureTurnBaseline" | "findTurnBaseline" | "getSavedTurnDiff" | "getDiffFileContents" | "forceStopThread" | "answerLinkRequest" | "createGuestShare" | "searchThreadStream" | "mcpAppCallTool" | "mcpAppToolInfo" | "mcpAppReadResource" | "mcpAppUpdateModelContext"> & Partial<Pick<T3Client, "subscribePromptSuggestion" | "updateSettings">> & Partial<Pick<T3Client, "linkPeer" | "unlinkPeer">> & { mintPeerPairingCodeOn?: (environmentId: string, access: import("@t3tools/contracts").AuthMcpClientAccess) => Promise<string> } & { listPeerLinks?: (threadId?: string) => ReturnType<T3Client["listPeerLinks"]> } & Partial<WorktreeTransport> & { readonly config: Pick<ServerConfig, "providers" | "scratchWorkspaceRoot" | "usageLimitSources"> & Partial<Pick<ServerConfig, "environment" | "settings" | "managedPolicy" | "directEndpoints">> | null }
+export type HostTransport = Pick<
+  T3Client,
+  | 'pullRequestRequest'
+  | 'listScheduledTasks'
+  | 'subscribeScheduledTasks'
+  | 'upsertScheduledTask'
+  | 'setScheduledTaskEnabled'
+  | 'runScheduledTask'
+  | 'rotateWebhookToken'
+  | 'listWebhookDeliveries'
+  | 'getWebhookDelivery'
+  | 'connected'
+  | 'onClose'
+  | 'onConfig'
+  | 'connect'
+  | 'disconnect'
+  | 'snapshotShell'
+  | 'subscribeShell'
+  | 'subscribeThread'
+  | 'getThreadProjection'
+  | 'dispatch'
+  | 'answerSecretRequest'
+  | 'createProject'
+  | 'ensureScratchProject'
+  | 'getHistory'
+  | 'getTurnItem'
+  | 'snapshotArchive'
+  | 'searchThreads'
+  | 'searchPaths'
+  | 'refreshProviders'
+  | 'captureTurnBaseline'
+  | 'findTurnBaseline'
+  | 'getSavedTurnDiff'
+  | 'getDiffFileContents'
+  | 'forceStopThread'
+  | 'answerLinkRequest'
+  | 'createGuestShare'
+  | 'searchThreadStream'
+  | 'mcpAppCallTool'
+  | 'mcpAppToolInfo'
+  | 'mcpAppReadResource'
+  | 'mcpAppUpdateModelContext'
+> &
+  Partial<Pick<T3Client, 'subscribePromptSuggestion' | 'updateSettings'>> &
+  Partial<Pick<T3Client, 'linkPeer' | 'unlinkPeer'>> & {
+    mintPeerPairingCodeOn?: (
+      environmentId: string,
+      access: import('t3-sdk/contracts').AuthMcpClientAccess,
+    ) => Promise<string>
+  } & {
+    listPeerLinks?: (threadId?: string) => ReturnType<T3Client['listPeerLinks']>
+  } & Partial<WorktreeTransport> & {
+    readonly config:
+      | (Pick<ServerConfig, 'providers' | 'scratchWorkspaceRoot' | 'usageLimitSources'> &
+          Partial<
+            Pick<ServerConfig, 'environment' | 'settings' | 'managedPolicy' | 'directEndpoints'>
+          >)
+      | null
+  } &
   // Remote environments: assets and attachments live on the server that owns the conversation.
-  & { createAssetUrl(resource: AssetResource, threadId?: string): ReturnType<T3Client["createAssetUrl"]>;
-    uploadAttachment(input: AttachmentCreateUploadUrlInput, bytes: Uint8Array, environmentId?: string): ReturnType<T3Client["uploadAttachment"]>;
-    deleteAttachment(attachmentId: string, environmentId?: string): Promise<void> }
-  & Partial<Pick<MultiEnvironmentClient, "threadEnvironment" | "projectEnvironment" | "configForThread" | "remoteStatuses" | "configForEnvironment" | "environmentCalls" | "cloneAccess" | "settingsWritable">>;
+  {
+    createAssetUrl(
+      resource: AssetResource,
+      threadId?: string,
+    ): ReturnType<T3Client['createAssetUrl']>
+    uploadAttachment(
+      input: AttachmentCreateUploadUrlInput,
+      bytes: Uint8Array,
+      environmentId?: string,
+    ): ReturnType<T3Client['uploadAttachment']>
+    deleteAttachment(attachmentId: string, environmentId?: string): Promise<void>
+  } & Partial<
+    Pick<
+      MultiEnvironmentClient,
+      | 'threadEnvironment'
+      | 'projectEnvironment'
+      | 'configForThread'
+      | 'remoteStatuses'
+      | 'configForEnvironment'
+      | 'environmentCalls'
+      | 'cloneAccess'
+      | 'settingsWritable'
+    >
+  >
 export interface HostStateOptions {
-  readonly worktreeStorageRoot?: string;
+  readonly worktreeStorageRoot?: string
   /** Where "Restore files to this point" saves kept files' pre-restore bytes, before re-applying them. */
-  readonly restoreStorageRoot?: string;
-  readonly assertTrustedWorkspace?: () => Promise<void>;
-  /**
-   * Whether a view renders a transcript. The Sessions sidebar does not — nothing under
-   * `SidebarView` reads one — so building and pushing it there costs a full row mapping and the
-   * largest field in the payload for nothing. Defaults to every view, so a host driven directly
-   * (tests, scripts) keeps the complete snapshot.
-   */
-  readonly rendersTranscript?: (viewId: string) => boolean;
-  readonly taskOrigins?: () => ReadonlyArray<TaskOrigin>;
-  readonly saveTaskOrigin?: (origin: TaskOrigin) => PromiseLike<void>;
-  readonly draftStore?: ComposerDraftStore;
-  readonly home: string;
-  readonly credentials: CredentialStore;
-  readonly serverStartupHint?: string | undefined;
-  readonly workspaceRoot?: () => string | null;
-  readonly workspaceRoots?: () => ReadonlyArray<string>;
-  readonly timeFormat?: () => TimeFormat;
-  readonly dateFormat?: () => DateFormat;
-  readonly appearance?: () => AppearanceSettings;
-  readonly messageNavigation?: () => MessageNavigationPlacement;
-  readonly sendShortcut?: () => unknown;
-  readonly taskDefaultSpeed?: () => unknown;
-  readonly usagePanelAccounts?: () => unknown;
-  readonly saveUsagePanelAccounts?: (value: AccountsDisplay) => PromiseLike<void>;
-  readonly favoriteModels?: () => ReadonlyArray<FavoriteModel>;
-  readonly saveFavoriteModels?: (favorites: ReadonlyArray<FavoriteModel>) => PromiseLike<void>;
-  readonly forkFeaturesEnabled?: () => boolean;
-  readonly modelPreferences?: () => ModelPickerPreferences;
-  readonly saveModelPreferences?: (preferences: ModelPickerPreferences) => PromiseLike<void>;
-  readonly searchPreferences?: Partial<SearchPreferences>;
-  readonly saveSearchPreferences?: (preferences: SearchPreferences) => PromiseLike<void>;
-  readonly pickProject?: (projects: ReadonlyArray<ProjectSummary>, supportsNoProject: boolean, workspaceRoots: ReadonlyArray<string>) => Promise<ProjectSelection | null>;
-  readonly discover?: typeof discoverServer;
-  readonly pair?: typeof pairWithServer;
-  readonly reconnectDelayMs?: number;
+  readonly restoreStorageRoot?: string
+  readonly assertTrustedWorkspace?: () => Promise<void>
+  /** Only the conversation route needs a transcript in the Sessions view. */
+  readonly sidebarNavigation?: {
+    read: (environment: string) => string | undefined
+    machine?: (environment: string) => string | undefined
+    save: (environment: string, thread: string | undefined, machine?: string) => void
+  }
+  readonly rendersTranscript?: (viewId: string) => boolean
+  readonly taskOrigins?: () => ReadonlyArray<TaskOrigin>
+  readonly saveTaskOrigin?: (origin: TaskOrigin) => PromiseLike<void>
+  readonly draftStore?: ComposerDraftStore
+  readonly home: string
+  readonly credentials: CredentialStore
+  readonly serverStartupHint?: string | undefined
+  readonly workspaceRoot?: () => string | null
+  readonly workspaceRoots?: () => ReadonlyArray<string>
+  readonly timeFormat?: () => TimeFormat
+  readonly dateFormat?: () => DateFormat
+  readonly appearance?: () => AppearanceSettings
+  readonly messageNavigation?: () => MessageNavigationPlacement
+  readonly sendShortcut?: () => unknown
+  readonly taskDefaultSpeed?: () => unknown
+  readonly usagePanelAccounts?: () => unknown
+  readonly saveUsagePanelAccounts?: (value: AccountsDisplay) => PromiseLike<void>
+  readonly favoriteModels?: () => ReadonlyArray<FavoriteModel>
+  readonly saveFavoriteModels?: (favorites: ReadonlyArray<FavoriteModel>) => PromiseLike<void>
+  readonly modelPreferences?: () => ModelPickerPreferences
+  readonly saveModelPreferences?: (preferences: ModelPickerPreferences) => PromiseLike<void>
+  readonly searchPreferences?: Partial<SearchPreferences>
+  readonly saveSearchPreferences?: (preferences: SearchPreferences) => PromiseLike<void>
+  readonly pickProject?: (
+    projects: ReadonlyArray<ProjectSummary>,
+    supportsNoProject: boolean,
+    workspaceRoots: ReadonlyArray<string>,
+  ) => Promise<ProjectSelection | null>
+  readonly discover?: typeof discoverServer
+  readonly pair?: typeof pairWithServer
+  readonly reconnectDelayMs?: number
   /** Delay before refetching the archive after a thread leaves the active list. */
-  readonly archiveRefreshDelayMs?: number;
-  readonly worktreeRefreshMinutes?: () => number;
+  readonly archiveRefreshDelayMs?: number
+  readonly worktreeRefreshMinutes?: () => number
 }
 interface ThreadState {
-  projection: OrchestrationV2ThreadProjection | null;
-  sequence: number;
-  history: ThreadHistoryMeta;
-  loading: boolean;
-  subscription: Subscription | null;
+  projection: OrchestrationV2ThreadProjection | null
+  sequence: number
+  history: ThreadHistoryMeta
+  loading: boolean
+  subscription: Subscription | null
   /** Predicted next prompt (T3 0.1.8); null where the server offers none or does not serve it. */
-  promptSuggestion: { readonly runId: string; readonly text: string } | null;
-  promptSuggestionSubscription: Subscription | null;
+  promptSuggestion: { readonly runId: string; readonly text: string } | null
+  promptSuggestionSubscription: Subscription | null
   /** Bumped to drop a stream's late items once it is replaced by a fresh snapshot. */
-  streamGeneration: number;
+  streamGeneration: number
   /** Text deltas that did not apply; at the limit the thread streams full events instead (as T3's web client does). */
-  textDeltaResyncs: number;
+  textDeltaResyncs: number
   /** The stream failed after its automatic retry; the next subscription pass opens a new one. */
-  streamFailed: boolean;
+  streamFailed: boolean
 }
-const MAX_TEXT_DELTA_RESYNCS = 2;
-const threadActiveRun = (projection: OrchestrationV2ThreadProjection | null | undefined) => projection ? deriveThreadQueueWorkflowState(projection).activeRun : undefined;
-const blankThread = (): ThreadState => ({ projection: null, sequence: -1, history: EMPTY_THREAD_HISTORY_META, loading: true, subscription: null, promptSuggestion: null, promptSuggestionSubscription: null, streamGeneration: 0, textDeltaResyncs: 0, streamFailed: false });
-export const SIDEBAR_VIEW_ID = "sidebar";
+const MAX_TEXT_DELTA_RESYNCS = 2
+const threadActiveRun = (projection: OrchestrationV2ThreadProjection | null | undefined) =>
+  projection ? deriveThreadQueueWorkflowState(projection).activeRun : undefined
+const blankThread = (): ThreadState => ({
+  projection: null,
+  sequence: -1,
+  history: EMPTY_THREAD_HISTORY_META,
+  loading: true,
+  subscription: null,
+  promptSuggestion: null,
+  promptSuggestionSubscription: null,
+  streamGeneration: 0,
+  textDeltaResyncs: 0,
+  streamFailed: false,
+})
+export const SIDEBAR_VIEW_ID = 'sidebar'
 interface ViewState {
-  workspaceChoice?: WorktreeChoice;
-  activeThreadId: string | undefined;
-  draftProjectId: string | undefined;
-  draftWorkspaceRoot: string | null | undefined;
-  draftModelSelection: ModelSelection | undefined;
-  draftRuntimeMode: RuntimeMode;
-  draftInteractionMode: ProviderInteractionMode;
-  sending: boolean;
-  chatActive: boolean;
-  chatThreadId: string | undefined;
+  workspaceChoice?: WorktreeChoice
+  activeThreadId: string | undefined
+  draftProjectId: string | undefined
+  draftWorkspaceRoot: string | null | undefined
+  draftModelSelection: ModelSelection | undefined
+  draftRuntimeMode: RuntimeMode
+  draftInteractionMode: ProviderInteractionMode
+  sending: boolean
+  chatActive: boolean
+  chatThreadId: string | undefined
   /** A paired machine chosen for this view's next new conversation; undefined runs it on this computer. */
-  draftEnvironmentId?: string;
+  draftEnvironmentId?: string
 }
-const blankView = (): ViewState => ({ activeThreadId: undefined, draftProjectId: undefined, draftWorkspaceRoot: undefined,
-  draftModelSelection: undefined, draftRuntimeMode: "auto", draftInteractionMode: "default", sending: false, chatActive: false, chatThreadId: undefined });
+const blankView = (): ViewState => ({
+  activeThreadId: undefined,
+  draftProjectId: undefined,
+  draftWorkspaceRoot: undefined,
+  draftModelSelection: undefined,
+  draftRuntimeMode: 'auto',
+  draftInteractionMode: 'default',
+  sending: false,
+  chatActive: false,
+  chatThreadId: undefined,
+})
 /** How a paired machine's server prepares a new conversation's checkout. Parallel runs, branches and pull requests stay local. */
 function remoteWorkspaceStrategy(choice: WorktreeChoice) {
-  if (choice.runs?.length || choice.type === "branch" || choice.type === "pr") throw new Error("On another machine, choose its root checkout, one of its worktrees or a new worktree.");
-  if (choice.type === "existing") {
-    if (!choice.path) throw new Error("Choose a worktree on that machine.");
-    return { type: "existing_worktree" as const, worktreePath: choice.path, ...(choice.branch ? { branch: choice.branch } : {}) };
+  if (choice.runs?.length || choice.type === 'branch' || choice.type === 'pr')
+    throw new Error(
+      'On another machine, choose its root checkout, one of its worktrees or a new worktree.',
+    )
+  if (choice.type === 'existing') {
+    if (!choice.path) throw new Error('Choose a worktree on that machine.')
+    return {
+      type: 'existing_worktree' as const,
+      worktreePath: choice.path,
+      ...(choice.branch ? { branch: choice.branch } : {}),
+    }
   }
-  if (choice.type === "new") return { type: "worktree" as const, baseRef: choice.baseRef?.trim() || "HEAD", ...(choice.branch?.trim() ? { branch: choice.branch.trim() } : {}), ...(choice.startFromOrigin ? { startFromOrigin: true } : {}) };
-  return { type: "root" as const };
+  if (choice.type === 'new')
+    return {
+      type: 'worktree' as const,
+      baseRef: choice.baseRef?.trim() || 'HEAD',
+      ...(choice.branch?.trim() ? { branch: choice.branch.trim() } : {}),
+      ...(choice.startFromOrigin ? { startFromOrigin: true } : {}),
+    }
+  return { type: 'root' as const }
 }
 /** As in T3 Code: larger files would arrive truncated. */
-const COPYABLE_FILE_MAX_BYTES = 1024 * 1024;
+const COPYABLE_FILE_MAX_BYTES = 1024 * 1024
 /** T3's sidebar presentation needs an environment; read state never depends on which. */
-const ATTENTION_ENVIRONMENT = EnvironmentId.make("attention");
-const describeError = (cause: unknown): string => cause instanceof Error ? cause.message : String(cause);
+const ATTENTION_ENVIRONMENT = EnvironmentId.make('attention')
+const describeError = (cause: unknown): string =>
+  cause instanceof Error ? cause.message : String(cause)
 /** A stored address that no longer parses must not break the sidebar. */
-const hostOf = (url: string): string => { try { return new URL(url).host; } catch { return url; } };
-function authFailure(cause: unknown): boolean {
-  return typeof cause === "object" && cause !== null && (
-    ("reason" in cause && cause.reason === "authentication") ||
-    ("_tag" in cause && cause._tag === "EnvironmentAuthInvalidError") ||
-    ("status" in cause && cause.status === 401));
+const hostOf = (url: string): string => {
+  try {
+    return new URL(url).host
+  } catch {
+    return url
+  }
+}
+
+const step = async <T>(operation: () => Promise<T>, fallback: string): Promise<T> => {
+  try {
+    return await operation()
+  } catch (cause) {
+    throw new Error(cause instanceof Error && cause.message ? cause.message : fallback, {
+      cause: cause,
+    })
+  }
+}
+
+interface DerivedState {
+  allThreads: ReadonlyArray<OrchestrationV2ThreadShell>
+  visibleThreads: ReadonlyArray<OrchestrationV2ThreadShell>
+  visibleProjects: OrchestrationV2ShellSnapshot['projects'][number][]
+  projectWorktrees: Map<string, Set<string>>
+  visibleThreadById: Map<string, OrchestrationV2ThreadShell>
 }
 
 export class HostState {
-  readonly worktrees: WorktreeCoordinator | null;
-  private readonly repositoryIdentities = new Map<string, string>();
+  readonly worktrees: WorktreeCoordinator | null
+  private readonly repositoryIdentities = new Map<string, string>()
   /** Remote URLs of the window's folders, matched against remote environments' repository identities. */
-  private workspaceRemoteKeys = new Map<string, ReadonlySet<string>>();
-  private readonly acceptedMessages = new Map<string, { messageId: string; startedAt: string }>();
-  private readonly composerDrafts: ComposerDraftStore;
-  private readonly draftUploads = new Set<string>();
-  private readonly sessionSearches = new Map<string, SessionSearchJob>();
-  private searchPreferences: SearchPreferences;
+  private workspaceRemoteKeys = new Map<string, ReadonlySet<string>>()
+  private readonly acceptedMessages = new Map<string, { messageId: string; startedAt: string }>()
+  private readonly composerDrafts: ComposerDraftStore
+  private readonly draftUploads = new Set<string>()
+  private readonly sessionSearches = new Map<string, SessionSearchJob>()
+  private searchPreferences: SearchPreferences
   /** Panel display chosen in a renderer, for hosts that do not persist it in settings. */
-  private usagePanelAccounts: AccountsDisplay = "pooled";
-  private phase: HostPhase = "discovering";
-  private notice: string | undefined;
-  private connectionProblem: ConnectionProblem | undefined;
-  private readonly setup: ConnectionSetup;
-  private server: DiscoveredServer | null = null;
+  private usagePanelAccounts: AccountsDisplay = 'pooled'
+  private phase: HostPhase = 'discovering'
+  private notice: string | undefined
+  private connectionProblem: ConnectionProblem | undefined
+  private readonly setup: ConnectionSetup
+  private server: DiscoveredServer | null = null
   /** Scopes of this computer's session with the local server; empty when unknown. */
-  private localScopes: ReadonlyArray<string> = [];
-  private shell: OrchestrationV2ShellSnapshot | null = null;
-  private readonly views = new Map<string, ViewState>([[SIDEBAR_VIEW_ID, blankView()]]);
-  private archive: OrchestrationV2ArchivedShellSnapshot | null = null;
-  private archiveRefresh: ReturnType<typeof setTimeout> | null = null;
+  private localScopes: ReadonlyArray<string> = []
+  private shell: OrchestrationV2ShellSnapshot | null = null
+  get usesConversationViews() {
+    return !!this.options.sidebarNavigation
+  }
+  private sidebarChat = false
+  private restoredEnvironment: string | undefined
+  private pendingPage: string | undefined
+  private savedPage: string | undefined
+  readonly operations = new SessionOperations()
+  readonly conversations = new ConversationViews((thread, from, to) => {
+    const record = this.composerDrafts.owned(this.draftScope(), thread, from)
+    this.composerDrafts.transfer(this.draftScope(), thread, from, to)
+    for (const file of record?.draft.attachments ?? []) {
+      const upload = file.attachment && this.uploads.get(file.attachment.id)
+      if (upload) {
+        upload.owners.add(to)
+        upload.owners.delete(from)
+      }
+    }
+  })
+  // A read-only editor still displays the thread even though it mounts no composer.
+  private openConversation(id: string, view = this.views.get(id)) {
+    if (!this.options.sidebarNavigation) return view?.chatThreadId
+    if (id === SIDEBAR_VIEW_ID && !this.sidebarChat) return undefined
+    return view?.activeThreadId
+  }
+  private syncConversations() {
+    if (!this.options.sidebarNavigation) return
+    const bindings = new Map<string, string>()
+    for (const [id, view] of this.views) {
+      const thread = this.openConversation(id, view)
+      if (thread) bindings.set(id, thread)
+    }
+    this.conversations.sync(bindings)
+    const env = this.server?.descriptor.environmentId
+    if (this.phase === 'ready' && env && !this.pendingPage && this.restoredEnvironment === env) {
+      const page = this.sidebarChat ? (bindings.get(SIDEBAR_VIEW_ID) ?? 'new') : undefined
+      if (page !== this.savedPage) {
+        this.savedPage = page
+        this.options.sidebarNavigation.save(env, page, this.remoteThread(page)?.environmentId)
+      }
+    }
+  }
+  private rendersTranscript(id: string) {
+    if (id === SIDEBAR_VIEW_ID && this.options.sidebarNavigation) return this.sidebarChat
+    return this.options.rendersTranscript?.(id) !== false
+  }
+  assertSendTarget(viewId: string, target: unknown) {
+    const view = this.requireView(viewId)
+    if ((viewId === SIDEBAR_VIEW_ID && !this.sidebarChat) || target !== view.activeThreadId)
+      throw new Error('The message target changed. Return to the original conversation and retry.')
+  }
+  takeConversation(view: string, thread: string, epoch: unknown) {
+    return this.enqueue(async () => {
+      const from = this.conversations.writer(thread)
+      if (
+        !from ||
+        !this.client.connected ||
+        this.requireView(from).sending ||
+        this.requireView(view).activeThreadId !== thread
+      )
+        throw new Error('The conversation is no longer available or still sending.')
+      const draft = this.composerDrafts.owned(this.draftScope(), thread, from)?.draft
+      if (draft?.attachments?.some((file) => file.pending || file.error))
+        throw new Error('Finish uploading or remove failed attachments before switching.')
+      this.conversations.take(thread, view, epoch)
+      this.emit()
+    })
+  }
+  newSidebarChat() {
+    return this.enqueue(async () => {
+      const view = this.requireView(SIDEBAR_VIEW_ID)
+      this.pendingPage = undefined
+      if (view.sending) throw new Error('Wait for the message to finish sending.')
+      if (!this.draftOnOtherMachine(SIDEBAR_VIEW_ID)) {
+        await this.createThread(undefined, SIDEBAR_VIEW_ID)
+        return
+      }
+      view.activeThreadId = undefined
+      view.chatActive = true
+      view.chatThreadId = undefined
+      this.sidebarChat = true
+      await this.syncThreadSubscriptions()
+      this.emit()
+    })
+  }
+  showSessions() {
+    return this.enqueue(async () => {
+      const view = this.requireView(SIDEBAR_VIEW_ID)
+      const previous = view.activeThreadId
+      if (view.sending) throw new Error('Wait for the message to finish sending.')
+      this.pendingPage = undefined
+      this.sidebarChat = false
+      this.cancelSessionSearch(SIDEBAR_VIEW_ID)
+      view.activeThreadId = undefined
+      view.chatThreadId = undefined
+      view.chatActive = false
+      await this.syncThreadSubscriptions()
+      this.emit()
+      if (previous) await this.cleanupEmptyThread(previous)
+    })
+  }
+  private readonly views = new Map<string, ViewState>([[SIDEBAR_VIEW_ID, blankView()]])
+  private archive: OrchestrationV2ArchivedShellSnapshot | null = null
+  private archiveRefresh: ReturnType<typeof setTimeout> | null = null
   /** A move arrived while an archive fetch was in flight; that fetch may predate it. */
-  private archiveStale = false;
-  private archiveLoad: Promise<void> | null = null;
-  private archiveGeneration = 0;
-  private archiveError: string | undefined;
-  private readonly threads = new Map<string, ThreadState>();
-  private shellSubscription: Subscription | null = null;
-  private chain: Promise<unknown> = Promise.resolve();
-  private scheduledTasks: ReadonlyArray<ScheduledTask> = [];
-  private scheduledTaskError: string | undefined;
-  private scheduledTasksLoading = true;
-  private scheduledSubscription: Subscription | null = null;
-  private scheduledGeneration = 0;
-  private disposed = false;
-  private readonly emptyThreads = new Set<string>();
-  private readonly uploads = new Map<string, { attachment: ChatAttachment; environmentId: string; owners: Set<string>; sent: boolean }>();
-  private revision = 0;
-  private emitTimer: ReturnType<typeof setTimeout> | null = null;
-  private emitting: Map<string, HostStateSnapshot> | null = null;
+  private archiveStale = false
+  private archiveLoad: Promise<void> | null = null
+  private archiveGeneration = 0
+  private archiveError: string | undefined
+  private readonly threads = new Map<string, ThreadState>()
+  private shellSubscription: Subscription | null = null
+  private chain: Promise<unknown> = Promise.resolve()
+  private scheduledTasks: ReadonlyArray<ScheduledTask> = []
+  private scheduledTaskError: string | undefined
+  private scheduledTasksLoading = true
+  private scheduledSubscription: Subscription | null = null
+  private scheduledGeneration = 0
+  private disposed = false
+  private readonly emptyThreads = new Set<string>()
+  private readonly uploads = new Map<
+    string,
+    { attachment: ChatAttachment; environmentId: string; owners: Set<string>; sent: boolean }
+  >()
+  private revision = 0
+  private emitTimer: ReturnType<typeof setTimeout> | null = null
+  private emitting: Map<string, HostStateSnapshot> | null = null
   /**
    * The thread list for the emit in progress. Nothing in it depends on which view is being built,
    * yet the per-view derivation memo is reset for every snapshot, so a three-view emit derived and
    * allocated the whole list three times. Held only for the duration of one emit, so a later emit
    * still re-derives: attention state depends on the clock, and a snooze expiring must show.
    */
-  private emitThreads: HostStateSnapshot["threads"] | null = null;
+  private emitThreads: HostStateSnapshot['threads'] | null = null
   /**
    * Transcripts mapped during the current emit, by active thread. The mapping depends on the thread,
    * never on the view, so two tabs on one conversation share it instead of mapping every row twice.
    * Like `emitThreads`, it lives for one emit only, so nothing can go stale between updates.
    */
-  private emitTranscripts: Map<string, HostStateSnapshot["transcript"]> | null = null;
+  private emitTranscripts: Map<string, HostStateSnapshot['transcript']> | null = null
   /** Thread and project derivations memoized while one snapshot is built; null outside a build so state changes are always seen. */
-  private derived: Map<string, unknown> | null = null;
-  private readonly clipboardNonce = randomUUID();
-  private readonly retainedHistory = new Map<string, { projection: OrchestrationV2ThreadProjection; history: ThreadHistoryMeta }>();
-  private readonly listeners = new Map<(state: HostStateSnapshot) => void, string>();
-  private readonly encodedItems = new WeakMap<OrchestrationV2TurnItem, Omit<TranscriptItem, "key" | "sourceThreadId">>();
-  private readonly transcriptRows = new WeakMap<TranscriptItem["item"], TranscriptItem>();
-  private readonly projectQuestionHistory = createQuestionHistoryProjector();
-  private readonly pathIdentities = new Map<string, string>();
-  private readonly workspaceRefreshes = new Map<string, Promise<unknown>>();
-  private worktreeRefreshTimer: ReturnType<typeof setTimeout> | null = null;
-  private worktreePoll: ReturnType<typeof setTimeout> | null = null;
-  private readonly rewindMarkers = new Map<string, RewindMarker>();
-  private readonly restoreResults = new Map<string, RestoreResult>();
+  private derived: Partial<DerivedState> | null = null
+  private readonly clipboardNonce = randomUUID()
+  private readonly retainedHistory = new Map<
+    string,
+    { projection: OrchestrationV2ThreadProjection; history: ThreadHistoryMeta }
+  >()
+  private readonly listeners = new Map<(state: HostStateSnapshot) => void, string>()
+  private readonly encodedItems = new WeakMap<
+    OrchestrationV2TurnItem,
+    Omit<TranscriptItem, 'key' | 'sourceThreadId'>
+  >()
+  private readonly transcriptRows = new WeakMap<TranscriptItem['item'], TranscriptItem>()
+  private readonly projectQuestionHistory = createQuestionHistoryProjector()
+  private readonly pathIdentities = new Map<string, string>()
+  private readonly workspaceRefreshes = new Map<string, Promise<unknown>>()
+  private worktreeRefreshTimer: ReturnType<typeof setTimeout> | null = null
+  private worktreePoll: ReturnType<typeof setTimeout> | null = null
+  private readonly rewindMarkers = new Map<string, RewindMarker>()
+  private readonly restoreResults = new Map<string, RestoreResult>()
   /** Sessions expanded in each view's Sessions list: their transcripts carry their provider subagents' live status. */
-  private readonly watchedSessions = new Map<string, ReadonlySet<string>>();
+  private readonly watchedSessions = new Map<string, ReadonlySet<string>>()
 
-  private readonly options: HostStateOptions;
-  private readonly client: HostTransport;
+  private readonly options: HostStateOptions
+  private readonly client: HostTransport
   constructor(options: HostStateOptions, client: HostTransport) {
-    this.options = options; this.client = client; this.composerDrafts = options.draftStore ?? new ComposerDraftStore();
-    this.worktrees = options.worktreeStorageRoot ? new WorktreeCoordinator({ storageRoot: options.worktreeStorageRoot, client,
-      scope: () => this.draftScope(), projects: () => this.visibleLocalProjects().map(p => ({ id: p.id, title: p.title, workspaceRoot: p.workspaceRoot, scripts: p.scripts })),
-      threads: () => this.visibleThreads().filter(t => !this.remoteThread(t.id)).map(t => ({ id: t.id, projectId: t.projectId, title: t.title, status: t.status,
-        modelSelection: t.modelSelection, runtimeMode: t.runtimeMode, interactionMode: t.interactionMode,
-        branch: t.branch, worktreePath: t.worktreePath, activeRunId: t.activeRunId ?? (this.acceptedMessages.has(t.id) ? "pending" : null),
-        updatedAt: DateTime.formatIso(t.updatedAt), archived: t.archivedAt !== null, pinned: t.pinnedAt != null, settled: t.settledOverride === "settled" })),
-      windowRoots: () => this.workspaceRoots(), changed: () => this.scheduleEmit(), assertTrusted: options.assertTrustedWorkspace ?? (async () => {}) }) : null;
-    this.setup = connectionSetup(options.home, options.serverStartupHint);
-    this.searchPreferences = resolveSearchPreferences(options.searchPreferences);
+    this.options = options
+    this.client = client
+    this.composerDrafts = options.draftStore ?? new ComposerDraftStore()
+    this.worktrees = options.worktreeStorageRoot
+      ? new WorktreeCoordinator({
+          storageRoot: options.worktreeStorageRoot,
+          client,
+          scope: () => this.draftScope(),
+          projects: () =>
+            this.visibleLocalProjects().map((p) => ({
+              id: p.id,
+              title: p.title,
+              workspaceRoot: p.workspaceRoot,
+              scripts: p.scripts,
+            })),
+          threads: () =>
+            this.visibleThreads()
+              .filter((t) => !this.remoteThread(t.id))
+              .map((t) => ({
+                id: t.id,
+                projectId: t.projectId,
+                title: t.title,
+                status: t.status,
+                modelSelection: t.modelSelection,
+                runtimeMode: t.runtimeMode,
+                interactionMode: t.interactionMode,
+                branch: t.branch,
+                worktreePath: t.worktreePath,
+                activeRunId: t.activeRunId ?? (this.acceptedMessages.has(t.id) ? 'pending' : null),
+                updatedAt: DateTime.formatIso(t.updatedAt),
+                archived: t.archivedAt !== null,
+                pinned: t.pinnedAt != null,
+                settled: t.settledOverride === 'settled',
+              })),
+          windowRoots: () => this.workspaceRoots(),
+          changed: () => this.scheduleEmit(),
+          assertTrusted: options.assertTrustedWorkspace ?? (async () => {}),
+        })
+      : null
+    this.setup = connectionSetup(options.home, options.serverStartupHint)
+    this.searchPreferences = resolveSearchPreferences(options.searchPreferences)
     client.onClose = () => {
       void this.enqueue(() => this.recoverConnection()).catch((cause) => {
-        if (!this.disposed) this.setPhase("error", describeError(cause));
-      });
-    };
-    client.onConfig = config => {
-      const environmentId = config.environment?.environmentId;
-      if (environmentId && peerLinksDenial(config)) { this.peerLists.delete(environmentId); this.peerListErrors.delete(environmentId); }
-      this.scheduleEmit();
-    };
-    this.refreshIntervalsChanged();
+        if (!this.disposed) this.setPhase('error', describeError(cause))
+      })
+    }
+    client.onConfig = (config) => {
+      const environmentId = config.environment?.environmentId
+      if (environmentId && peerLinksDenial(config)) {
+        this.peerLists.delete(environmentId)
+        this.peerListErrors.delete(environmentId)
+      }
+      this.scheduleEmit()
+    }
+    this.refreshIntervalsChanged()
   }
   refreshIntervalsChanged(): void {
-    if (this.worktreePoll) clearTimeout(this.worktreePoll);
-    this.worktreePoll = null;
-    if (!this.worktrees || this.disposed) return;
-    const configured = this.options.worktreeRefreshMinutes?.() ?? DEFAULT_REFRESH_INTERVAL_MINUTES;
-    const interval = refreshIntervalMs(Number.isFinite(configured) && configured >= 0 ? configured : DEFAULT_REFRESH_INTERVAL_MINUTES);
-    if (interval === null) return;
+    if (this.worktreePoll) clearTimeout(this.worktreePoll)
+    this.worktreePoll = null
+    if (!this.worktrees || this.disposed) return
+    const configured = this.options.worktreeRefreshMinutes?.() ?? DEFAULT_REFRESH_INTERVAL_MINUTES
+    const interval = refreshIntervalMs(
+      Number.isFinite(configured) && configured >= 0
+        ? configured
+        : DEFAULT_REFRESH_INTERVAL_MINUTES,
+    )
+    if (interval === null) return
     this.worktreePoll = setTimeout(() => {
-      this.worktreePoll = null;
-      this.scheduleWorktreeRefresh();
-      this.refreshIntervalsChanged();
-    }, interval);
-    this.worktreePoll.unref();
+      this.worktreePoll = null
+      this.scheduleWorktreeRefresh()
+      this.refreshIntervalsChanged()
+    }, interval)
+    this.worktreePoll.unref()
   }
   private scheduleWorktreeRefresh(): void {
-    if (!this.worktrees || !this.client.connected || this.disposed || this.worktreeRefreshTimer) return;
+    if (!this.worktrees || !this.client.connected || this.disposed || this.worktreeRefreshTimer)
+      return
     this.worktreeRefreshTimer = setTimeout(() => {
-      this.worktreeRefreshTimer = null;
-      if (this.client.connected && !this.disposed) void this.refreshRepositoryIdentities().then(() => this.worktrees?.refresh()).catch(() => {});
-    }, 150);
+      this.worktreeRefreshTimer = null
+      if (this.client.connected && !this.disposed)
+        void this.refreshRepositoryIdentities()
+          .then(() => this.worktrees?.refresh())
+          .catch(() => {})
+    }, 150)
   }
-  onDidChangeState(listener: (state: HostStateSnapshot) => void, viewId = SIDEBAR_VIEW_ID): () => void {
-    this.requireView(viewId);
-    this.listeners.set(listener, viewId); listener(this.snapshot(viewId));
-    return () => { this.listeners.delete(listener); };
+  onDidChangeState(
+    listener: (state: HostStateSnapshot) => void,
+    viewId = SIDEBAR_VIEW_ID,
+  ): () => void {
+    this.requireView(viewId)
+    this.listeners.set(listener, viewId)
+    listener(this.snapshot(viewId))
+    return () => {
+      this.listeners.delete(listener)
+    }
   }
   registerView(viewId: string, sourceViewId?: string, chat = true): void {
-    if (this.disposed) throw new Error("T3 extension is closed.");
-    if (this.views.has(viewId)) throw new Error("This conversation view is already open.");
+    if (this.disposed) throw new Error('T3 extension is closed.')
+    if (this.views.has(viewId)) throw new Error('This conversation view is already open.')
     // A handoff copies the selection once; subsequent changes belong to each view.
-    const source = sourceViewId ? this.requireView(sourceViewId) : blankView();
-    if (chat && sourceViewId) for (const upload of this.uploads.values()) if (upload.owners.has(sourceViewId)) upload.owners.add(viewId);
-    const view: ViewState = { ...source, sending: false, chatActive: chat, chatThreadId: chat ? source.activeThreadId : undefined };
+    const source = sourceViewId ? this.requireView(sourceViewId) : blankView()
+    if (chat && sourceViewId)
+      for (const upload of this.uploads.values())
+        if (upload.owners.has(sourceViewId)) upload.owners.add(viewId)
+    const view: ViewState = {
+      ...source,
+      sending: false,
+      chatActive: chat,
+      chatThreadId: chat ? source.activeThreadId : undefined,
+    }
     // A new chat starts on the machine its source tab chose; a tab opened on an existing conversation does not.
-    if (chat) delete view.draftEnvironmentId;
-    this.views.set(viewId, view); this.emit();
+    if (chat) delete view.draftEnvironmentId
+    this.views.set(viewId, view)
+    this.emit()
   }
   /** A new editor inherits defaults, never the source conversation's binding guard. */
   beginNewChat(viewId: string): void {
-    const view = this.requireView(viewId);
-    if (view.chatActive || view.sending) throw new Error("Create a new editor before choosing its checkout.");
-    const draft = this.conversationDraft(view);
-    view.draftProjectId = draft.projectId ?? undefined;
-    view.draftWorkspaceRoot = draft.workspaceRoot;
-    view.draftModelSelection = draft.modelSelection ?? undefined;
-    if (draft.workspace) view.workspaceChoice = draft.workspace;
-    view.activeThreadId = undefined; view.chatThreadId = undefined;
+    const view = this.requireView(viewId)
+    if (view.chatActive || view.sending)
+      throw new Error('Create a new editor before choosing its checkout.')
+    const draft = this.conversationDraft(view)
+    view.draftProjectId = draft.projectId ?? undefined
+    view.draftWorkspaceRoot = draft.workspaceRoot
+    view.draftModelSelection = draft.modelSelection ?? undefined
+    if (draft.workspace) view.workspaceChoice = draft.workspace
+    view.activeThreadId = undefined
+    view.chatThreadId = undefined
   }
   /** The Sessions list reports which sessions are expanded; their subagent rows need the parent's live status. */
   watchSessions(threadIds: ReadonlyArray<string>, viewId = SIDEBAR_VIEW_ID): Promise<void> {
-    this.requireView(viewId);
-    const next = new Set(threadIds.slice(0, 50)), previous = this.watchedSessions.get(viewId);
-    if (previous && previous.size === next.size && [...next].every((id) => previous.has(id))) return Promise.resolve();
-    if (next.size) this.watchedSessions.set(viewId, next); else this.watchedSessions.delete(viewId);
-    return this.enqueue(async () => { await this.syncThreadSubscriptions(); this.emit(); });
+    this.requireView(viewId)
+    const next = new Set(threadIds.slice(0, 50)),
+      previous = this.watchedSessions.get(viewId)
+    if (previous && previous.size === next.size && [...next].every((id) => previous.has(id)))
+      return Promise.resolve()
+    if (next.size) this.watchedSessions.set(viewId, next)
+    else this.watchedSessions.delete(viewId)
+    return this.enqueue(async () => {
+      await this.syncThreadSubscriptions()
+      this.emit()
+    })
   }
   removeView(viewId: string): Promise<void> {
-    this.cancelSessionSearch(viewId);
-    this.visibleViews.delete(viewId);
-    this.watchedSessions.delete(viewId);
-    if (viewId === SIDEBAR_VIEW_ID) return Promise.resolve();
-    const closedThreadId = this.views.get(viewId)?.chatThreadId;
-    this.views.delete(viewId);
-    for (const [listener, id] of this.listeners) if (id === viewId) this.listeners.delete(listener);
-    if (this.disposed) return Promise.resolve();
+    this.cancelSessionSearch(viewId)
+    this.visibleViews.delete(viewId)
+    this.watchedSessions.delete(viewId)
+    if (viewId === SIDEBAR_VIEW_ID) return Promise.resolve()
+    const closedThreadId = this.openConversation(viewId)
+    this.views.delete(viewId)
+    for (const [listener, id] of this.listeners) if (id === viewId) this.listeners.delete(listener)
+    if (this.disposed) return Promise.resolve()
     return this.enqueue(async () => {
-      this.composerDrafts.release(viewId);
+      this.syncConversations()
+      this.composerDrafts.release(viewId)
       // Sends ahead of this closure must finish claiming uploads before abandonment deletes them.
-      for (const [id, upload] of this.uploads) if (upload.owners.has(viewId)) await this.releaseAttachment(id, viewId).catch(() => undefined);
-      if (closedThreadId) await this.cleanupEmptyThread(closedThreadId);
-      await this.syncThreadSubscriptions(); this.emit();
-    });
+      for (const [id, upload] of this.uploads)
+        if (upload.owners.has(viewId))
+          await this.releaseAttachment(id, viewId).catch(() => undefined)
+      if (closedThreadId) await this.cleanupEmptyThread(closedThreadId)
+      await this.syncThreadSubscriptions()
+      this.emit()
+    })
   }
-  composerState(id: string, active: boolean | undefined, touched: boolean, viewId = SIDEBAR_VIEW_ID): Promise<void> {
+  composerState(
+    id: string,
+    active: boolean | undefined,
+    touched: boolean,
+    viewId = SIDEBAR_VIEW_ID,
+  ): Promise<void> {
     // Record typing before asynchronous cleanup can run; even subsequently cleared text counts.
-    const view = this.requireView(viewId);
-    if (touched && view.activeThreadId === id) this.emptyThreads.delete(id);
-    if (active === true && view.activeThreadId === id) { view.chatActive = true; view.chatThreadId = id; }
-    else if (active === false && view.chatThreadId === id) { view.chatActive = false; view.chatThreadId = undefined; }
-    return active === false ? this.enqueue(() => this.cleanupEmptyThread(id)) : Promise.resolve();
+    const view = this.requireView(viewId)
+    if (touched && view.activeThreadId === id) this.emptyThreads.delete(id)
+    if (active === true && view.activeThreadId === id) {
+      view.chatActive = true
+      view.chatThreadId = id
+    } else if (active === false && view.chatThreadId === id) {
+      view.chatActive = false
+      view.chatThreadId = undefined
+    }
+    return active === false ? this.enqueue(() => this.cleanupEmptyThread(id)) : Promise.resolve()
   }
-  private async cleanupEmptyThread(id: string, untouchedTitle = "New thread"): Promise<void> {
-    if (!this.emptyThreads.has(id) || !this.client.connected || [...this.views.values()].some((view) => view.chatThreadId === id)) return;
-    const thread = this.findThread(id);
-    if (!thread || (thread.worktreePath && thread.branch) || thread.activeRunId || thread.archivedAt || thread.deletedAt || thread.title !== untouchedTitle || thread.pinnedAt || thread.settledOverride) return;
+  private async cleanupEmptyThread(id: string, untouchedTitle = 'New thread'): Promise<void> {
+    if (
+      !this.emptyThreads.has(id) ||
+      !this.client.connected ||
+      [...this.views].some(([viewId, view]) => this.openConversation(viewId, view) === id)
+    )
+      return
+    const thread = this.findThread(id)
+    if (
+      !thread ||
+      (thread.worktreePath && thread.branch) ||
+      thread.activeRunId ||
+      thread.archivedAt ||
+      thread.deletedAt ||
+      thread.title !== untouchedTitle ||
+      thread.pinnedAt ||
+      thread.settledOverride
+    )
+      return
     // Check durable server data, rather than assuming an unloaded transcript is empty.
-    const projection = await this.client.getThreadProjection(id).catch(() => null);
-    if (!projection || projection.messages.length || projection.runs.length || projection.visibleTurnItems.some((row) => row.item.type === "user_message" || row.item.type === "assistant_message")
-      || projection.thread.title !== untouchedTitle || (projection.thread.worktreePath && projection.thread.branch) || projection.thread.archivedAt || projection.thread.deletedAt || projection.thread.pinnedAt || projection.thread.settledOverride
-      || !this.emptyThreads.has(id) || [...this.views.values()].some((view) => view.chatThreadId === id)) return;
-    await this.client.dispatch({ type: "thread.delete", commandId: randomUUID(), threadId: id });
-    this.emptyThreads.delete(id); this.shell = await this.client.snapshotShell();
-    await this.reconcileViews();
+    const projection = await this.client.getThreadProjection(id).catch(() => null)
+    if (
+      !projection ||
+      projection.messages.length ||
+      projection.runs.length ||
+      projection.visibleTurnItems.some(
+        (row) => row.item.type === 'user_message' || row.item.type === 'assistant_message',
+      ) ||
+      projection.thread.title !== untouchedTitle ||
+      (projection.thread.worktreePath && projection.thread.branch) ||
+      projection.thread.archivedAt ||
+      projection.thread.deletedAt ||
+      projection.thread.pinnedAt ||
+      projection.thread.settledOverride ||
+      !this.emptyThreads.has(id) ||
+      [...this.views].some(([viewId, view]) => this.openConversation(viewId, view) === id)
+    )
+      return
+    await this.client.dispatch({ type: 'thread.delete', commandId: randomUUID(), threadId: id })
+    this.emptyThreads.delete(id)
+    this.shell = await this.client.snapshotShell()
+    await this.reconcileViews()
   }
   /** Throws for a closed tab without building its (possibly large) snapshot. */
-  assertView(viewId: string): void { this.requireView(viewId); }
-  private requireView(viewId: string): ViewState {
-    const view = this.views.get(viewId);
-    if (!view) throw new Error("This conversation tab has been closed.");
-    return view;
+  assertView(viewId: string): void {
+    this.requireView(viewId)
   }
-  private draftScope(): string { return `${this.options.home}:${this.server?.descriptor.environmentId ?? ""}`; }
+  private requireView(viewId: string): ViewState {
+    const view = this.views.get(viewId)
+    if (!view) throw new Error('This conversation tab has been closed.')
+    return view
+  }
+  private draftScope(): string {
+    return `${this.options.home}:${this.server?.descriptor.environmentId ?? ''}`
+  }
   /** The paired remote environment that runs a conversation; undefined for local conversations. */
-  private remoteThread(id: string | undefined) { return id && id !== "new" ? this.client.threadEnvironment?.(id) : undefined; }
-  private remoteProject(id: string | undefined) { return id ? this.client.projectEnvironment?.(id) : undefined; }
+  private remoteThread(id: string | undefined) {
+    return id && id !== 'new' ? this.client.threadEnvironment?.(id) : undefined
+  }
+  private remoteProject(id: string | undefined) {
+    return id ? this.client.projectEnvironment?.(id) : undefined
+  }
   /** Attachments live on the server of the conversation that receives them; a new conversation's on the machine its view chose. */
   private attachmentEnvironment(threadId: string | undefined, viewId?: string): string | undefined {
-    const view = viewId ? this.views.get(viewId) : undefined;
-    const draft = (!threadId || threadId === "new") && view ? this.draftMachine(view) : undefined;
-    return this.remoteThread(threadId)?.environmentId ?? draft ?? this.server?.descriptor.environmentId;
+    const view = viewId ? this.views.get(viewId) : undefined
+    const draft = (!threadId || threadId === 'new') && view ? this.draftMachine(view) : undefined
+    return (
+      this.remoteThread(threadId)?.environmentId ?? draft ?? this.server?.descriptor.environmentId
+    )
   }
   /** A paired machine's copies of visible projects: the same repository, matched by Git remote. */
-  private machineProjects(environmentId: string) { return this.visibleProjects().filter((project) => this.remoteProject(project.id)?.environmentId === environmentId); }
+  private machineProjects(environmentId: string) {
+    return this.visibleProjects().filter(
+      (project) => this.remoteProject(project.id)?.environmentId === environmentId,
+    )
+  }
   /** This computer, then each enabled paired machine that has this window's repository (and the draft's own machine); absent when there is no choice. */
   private machineChoices(current?: string): ReadonlyArray<MachineChoice> | undefined {
-    const now = Date.now();
-    const remotes = (this.client.remoteStatuses?.() ?? []).filter((entry) => entry.enabled && (entry.environmentId === current || this.machineProjects(entry.environmentId).length));
-    if (!remotes.length || !this.server) return undefined;
-    return [{ environmentId: this.server.descriptor.environmentId, label: this.localLabel() ?? this.server.descriptor.label, local: true, status: "connected" },
-      ...remotes.map((entry) => ({ environmentId: entry.environmentId, label: entry.label, local: false, status: environmentDisplayStatus(entry, now) }))];
+    const now = Date.now()
+    const remotes = (this.client.remoteStatuses?.() ?? []).filter(
+      (entry) =>
+        entry.enabled &&
+        (entry.environmentId === current || this.machineProjects(entry.environmentId).length),
+    )
+    if (!remotes.length || !this.server) return undefined
+    return [
+      {
+        environmentId: this.server.descriptor.environmentId,
+        label: this.localLabel() ?? this.server.descriptor.label,
+        local: true,
+        status: 'connected',
+      },
+      ...remotes.map((entry) => ({
+        environmentId: entry.environmentId,
+        label: entry.label,
+        local: false,
+        status: environmentDisplayStatus(entry, now),
+      })),
+    ]
   }
   /**
    * The paired machine a view's new conversation targets, for as long as it stays paired and enabled. A machine that is
    * away (its shell dropped while reconnecting or after expiry) keeps the draft: it must never fall back to this computer.
    */
   private draftMachine(view: ViewState): string | undefined {
-    const id = view.draftEnvironmentId;
-    return id && this.client.remoteStatuses?.().some((entry) => entry.environmentId === id && entry.enabled) ? id : undefined;
+    const id = view.draftEnvironmentId
+    return id &&
+      this.client.remoteStatuses?.().some((entry) => entry.environmentId === id && entry.enabled)
+      ? id
+      : undefined
   }
   /** A new editor tab bound for another machine needs no empty thread up front. */
-  draftOnOtherMachine(viewId: string): boolean { return !!this.draftMachine(this.requireView(viewId)); }
+  draftOnOtherMachine(viewId: string): boolean {
+    return !!this.draftMachine(this.requireView(viewId))
+  }
   /** Providers a view's new conversation can use: its chosen machine's, or this computer's. */
   private draftConfig(view: ViewState) {
-    const machine = this.draftMachine(view);
-    return machine ? this.client.configForEnvironment?.(machine) ?? null : this.client.config;
+    const machine = this.draftMachine(view)
+    return machine ? (this.client.configForEnvironment?.(machine) ?? null) : this.client.config
   }
   /** Checkouts on a paired machine, read from its repository by its own server; loaded on first use and refreshed when the picker opens. */
-  private readonly remoteCheckouts = new Map<string, RemoteCheckouts>();
-  private remoteCheckoutsFor(environmentId: string, projectId: string, root: string): RemoteCheckouts {
-    const key = `${environmentId}\0${projectId}`, cached = this.remoteCheckouts.get(key);
-    if (cached) return cached;
-    const loading: RemoteCheckouts = { loading: true, items: [], branches: [] };
-    this.remoteCheckouts.set(key, loading);
-    void this.loadRemoteCheckouts(environmentId, projectId, root);
-    return loading;
+  private readonly remoteCheckouts = new Map<string, RemoteCheckouts>()
+  private remoteCheckoutsFor(
+    environmentId: string,
+    projectId: string,
+    root: string,
+  ): RemoteCheckouts {
+    const key = `${environmentId}\0${projectId}`,
+      cached = this.remoteCheckouts.get(key)
+    if (cached) return cached
+    const loading: RemoteCheckouts = { loading: true, items: [], branches: [] }
+    this.remoteCheckouts.set(key, loading)
+    void this.loadRemoteCheckouts(environmentId, projectId, root)
+    return loading
   }
-  isRemoteProject(projectId: string): boolean { return !!this.remoteProject(projectId); }
+  isRemoteProject(projectId: string): boolean {
+    return !!this.remoteProject(projectId)
+  }
   /** The checkout picker reopened on a paired machine's project. */
   refreshRemoteCheckouts(projectId: string): Promise<void> {
-    const environmentId = this.remoteProject(projectId)?.environmentId, root = this.visibleProjects().find((project) => project.id === projectId)?.workspaceRoot;
-    return environmentId && root ? this.loadRemoteCheckouts(environmentId, projectId, root) : Promise.resolve();
+    const environmentId = this.remoteProject(projectId)?.environmentId,
+      root = this.visibleProjects().find((project) => project.id === projectId)?.workspaceRoot
+    return environmentId && root
+      ? this.loadRemoteCheckouts(environmentId, projectId, root)
+      : Promise.resolve()
   }
   /** Sidebar refresh is explicitly routed per project; unavailable remotes never use the local server. */
   async refreshSidebarRemoteCheckouts(): Promise<void> {
     // Machines no longer paired or enabled drop their cached listings, so a re-paired machine starts fresh.
-    const live = new Set((this.client.remoteStatuses?.() ?? []).filter((entry) => entry.enabled).map((entry) => entry.environmentId));
-    for (const key of [...this.remoteCheckouts.keys()]) if (!live.has(key.split("\0")[0]!)) { this.remoteCheckouts.delete(key); this.remoteCheckoutLoads.delete(key); }
-    await Promise.all(this.visibleProjects().filter((project) => this.remoteProject(project.id)).map((project) => this.refreshRemoteCheckouts(project.id)));
+    const live = new Set(
+      (this.client.remoteStatuses?.() ?? [])
+        .filter((entry) => entry.enabled)
+        .map((entry) => entry.environmentId),
+    )
+    for (const key of this.remoteCheckouts.keys())
+      if (!live.has(key.split('\0')[0]!)) {
+        this.remoteCheckouts.delete(key)
+        this.remoteCheckoutLoads.delete(key)
+      }
+    await Promise.all(
+      this.visibleProjects()
+        .filter((project) => this.remoteProject(project.id))
+        .map((project) => this.refreshRemoteCheckouts(project.id)),
+    )
   }
   private sidebarMachineCheckouts(): Readonly<Record<string, RemoteCheckouts>> {
-    const machines: Record<string, RemoteCheckouts> = {};
+    const machines: Record<string, RemoteCheckouts> = {}
     for (const project of this.visibleProjects()) {
-      const remote = this.remoteProject(project.id);
-      if (!remote) continue;
-      const listing = this.remoteCheckouts.get(`${remote.environmentId}\0${project.id}`);
-      if (!listing) continue;
-      const previous = machines[remote.environmentId];
-      machines[remote.environmentId] = { loading: !!previous?.loading || listing.loading,
+      const remote = this.remoteProject(project.id)
+      if (!remote) continue
+      const listing = this.remoteCheckouts.get(`${remote.environmentId}\0${project.id}`)
+      if (!listing) continue
+      const previous = machines[remote.environmentId]
+      machines[remote.environmentId] = {
+        loading: !!previous?.loading || listing.loading,
         ...((previous?.error ?? listing.error) ? { error: previous?.error ?? listing.error } : {}),
-        items: [...previous?.items ?? [], ...listing.items], branches: [...previous?.branches ?? [], ...listing.branches] };
+        items: [...(previous?.items ?? []), ...listing.items],
+        branches: [...(previous?.branches ?? []), ...listing.branches],
+      }
     }
-    return machines;
+    return machines
   }
-  private readonly remoteCheckoutLoads = new Map<string, number>();
+  private readonly remoteCheckoutLoads = new Map<string, number>()
   /** Threads this extension created up front for a new chat; only these may be removed when a chat moves to another machine. */
-  private readonly placeholders = new Set<string>();
-  private async loadRemoteCheckouts(environmentId: string, projectId: string, root: string): Promise<void> {
-    const key = `${environmentId}\0${projectId}`, previous = this.remoteCheckouts.get(key), load = (this.remoteCheckoutLoads.get(key) ?? 0) + 1;
-    this.remoteCheckoutLoads.set(key, load);
-    this.remoteCheckouts.set(key, { loading: true, items: previous?.items ?? [], branches: previous?.branches ?? [] }); this.scheduleEmit();
-    let next: RemoteCheckouts;
+  private readonly placeholders = new Set<string>()
+  private async loadRemoteCheckouts(
+    environmentId: string,
+    projectId: string,
+    root: string,
+  ): Promise<void> {
+    const key = `${environmentId}\0${projectId}`,
+      previous = this.remoteCheckouts.get(key),
+      load = (this.remoteCheckoutLoads.get(key) ?? 0) + 1
+    this.remoteCheckoutLoads.set(key, load)
+    this.remoteCheckouts.set(key, {
+      loading: true,
+      items: previous?.items ?? [],
+      branches: previous?.branches ?? [],
+    })
+    this.scheduleEmit()
+    let next: RemoteCheckouts
     try {
-      const calls = this.client.environmentCalls?.(environmentId);
-      if (!calls) throw new Error("This connection cannot reach other machines.");
-      const refs: Array<{ readonly name: string; readonly isRemote?: boolean | undefined; readonly current: boolean; readonly worktreePath: string | null }> = [];
-      let cursor: number | undefined;
+      const calls = this.client.environmentCalls?.(environmentId)
+      if (!calls) throw new Error('This connection cannot reach other machines.')
+      const refs: Array<{
+        readonly name: string
+        readonly isRemote?: boolean | undefined
+        readonly current: boolean
+        readonly worktreePath: string | null
+      }> = []
+      let cursor: number | undefined
       do {
-        const page = await calls.listRefs({ cwd: root, refKind: "all", limit: 200, ...(cursor === undefined ? {} : { cursor }) });
-        refs.push(...page.refs); cursor = page.nextCursor ?? undefined;
-      } while (cursor !== undefined && refs.length < 1000);
-      const sessions = (path: string) => this.allThreads().filter((thread) => thread.projectId === projectId && thread.worktreePath === path).map((thread) => thread.id);
-      const local = refs.filter((ref) => !ref.isRemote);
-      const rootRef = local.find((ref) => ref.worktreePath === root) ?? local.find((ref) => ref.current);
-      const repositoryId = this.visibleProjects().find((project) => project.id === projectId)?.repositoryIdentity?.canonicalKey;
-      const repository = repositoryId ? { repositoryId } : {};
+        // oxlint-disable-next-line no-await-in-loop -- Each page supplies the next cursor.
+        const page = await calls.listRefs({
+          cwd: root,
+          refKind: 'all',
+          limit: 200,
+          ...(cursor === undefined ? {} : { cursor }),
+        })
+        refs.push(...page.refs)
+        cursor = page.nextCursor ?? undefined
+      } while (cursor !== undefined && refs.length < 1000)
+      const sessions = (path: string) =>
+        this.allThreads()
+          .filter((thread) => thread.projectId === projectId && thread.worktreePath === path)
+          .map((thread) => thread.id)
+      const local = refs.filter((ref) => !ref.isRemote)
+      const rootRef =
+        local.find((ref) => ref.worktreePath === root) ?? local.find((ref) => ref.current)
+      const repositoryId = this.visibleProjects().find((project) => project.id === projectId)
+        ?.repositoryIdentity?.canonicalKey
+      const repository = repositoryId ? { repositoryId } : {}
       const items: WorktreeSummary[] = [
-        { ...repository, id: `${environmentId}:${root}`, projectId, path: root, branch: rootRef?.name ?? "", root: true, missing: false, threadIds: sessions(root), active: false },
-        ...local.filter((ref) => ref.worktreePath && ref.worktreePath !== root).map((ref) => ({ ...repository, id: `${environmentId}:${ref.worktreePath}`, projectId, path: ref.worktreePath!, branch: ref.name, root: false, missing: false, threadIds: sessions(ref.worktreePath!), active: false })),
-      ];
-      next = { loading: false, items, branches: refs.map((ref) => ({ projectId, name: ref.name, path: ref.worktreePath, remote: !!ref.isRemote })) };
+        {
+          ...repository,
+          id: `${environmentId}:${root}`,
+          projectId,
+          path: root,
+          branch: rootRef?.name ?? '',
+          root: true,
+          missing: false,
+          threadIds: sessions(root),
+          active: false,
+        },
+        ...Array.from(
+          local.filter((ref) => ref.worktreePath && ref.worktreePath !== root),
+          (ref) => ({
+            ...repository,
+            id: `${environmentId}:${ref.worktreePath}`,
+            projectId,
+            path: ref.worktreePath!,
+            branch: ref.name,
+            root: false,
+            missing: false,
+            threadIds: sessions(ref.worktreePath!),
+            active: false,
+          }),
+        ),
+      ]
+      next = {
+        loading: false,
+        items,
+        branches: refs.map((ref) => ({
+          projectId,
+          name: ref.name,
+          path: ref.worktreePath,
+          remote: !!ref.isRemote,
+        })),
+      }
     } catch (cause) {
       // Keep what was listed before; the picker shows why it could not refresh.
-      next = { loading: false, error: describeError(cause), items: previous?.items ?? [], branches: previous?.branches ?? [] };
+      next = {
+        loading: false,
+        error: describeError(cause),
+        items: previous?.items ?? [],
+        branches: previous?.branches ?? [],
+      }
     }
-    if (this.disposed || this.remoteCheckoutLoads.get(key) !== load) return;
-    this.remoteCheckouts.set(key, next); this.emit();
+    if (this.disposed || this.remoteCheckoutLoads.get(key) !== load) return
+    this.remoteCheckouts.set(key, next)
+    this.emit()
   }
   // ---- Cloning this repository onto a paired machine (T3's "Add to another machine") ----
-  private readonly cloneStreams = new Map<string, Subscription>();
-  private readonly cloneSnapshots = new Map<string, ReadonlyArray<{ readonly projectId: string; readonly phase: MachineClone["phase"]; readonly stage: string; readonly percent: number | null; readonly detail: string | null; readonly error: string | null; readonly destinationPath: string; readonly repository: { readonly nameWithOwner: string } | null }>>();
+  private readonly cloneStreams = new Map<string, Subscription>()
+  private readonly cloneSnapshots = new Map<
+    string,
+    ReadonlyArray<{
+      readonly projectId: string
+      readonly phase: MachineClone['phase']
+      readonly stage: string
+      readonly percent: number | null
+      readonly detail: string | null
+      readonly error: string | null
+      readonly destinationPath: string
+      readonly repository: { readonly nameWithOwner: string } | null
+    }>
+  >()
   /** Clones started from the Machines list, by machine; each is shown on that machine's row until it finishes. */
-  private readonly machineClones = new Map<string, string>();
+  private readonly machineClones = new Map<string, string>()
   /** Clones this extension started, and the ignored files to copy from this computer once each finishes. */
-  private readonly cloneCopies = new Map<string, { environmentId: string; cwd: string; sourceRoot: string; files: ReadonlyArray<string>; phase: "pending" | "copying" | "done" | "failed"; error?: string; seen?: boolean }>();
+  private readonly cloneCopies = new Map<
+    string,
+    {
+      environmentId: string
+      cwd: string
+      sourceRoot: string
+      files: ReadonlyArray<string>
+      phase: 'pending' | 'copying' | 'done' | 'failed'
+      error?: string
+      seen?: boolean
+    }
+  >()
   /** This window's repository: the draft's own local project when it has one, else a local project with a Git remote to clone from. */
   private cloneSourceProject(view?: ViewState) {
-    const projects = this.visibleLocalProjects().filter((project) => project.repositoryIdentity?.locator.remoteUrl);
-    const chosen = view && !this.draftMachine(view) ? this.conversationDraft(view).projectId : undefined;
-    const roots = new Set(this.workspaceRoots().map((root) => this.pathIdentity(root)));
-    return projects.find((project) => project.id === chosen) ?? projects.find((project) => roots.has(this.pathIdentity(project.workspaceRoot))) ?? projects[0];
+    const projects = this.visibleLocalProjects().filter(
+      (project) => project.repositoryIdentity?.locator.remoteUrl,
+    )
+    const chosen =
+      view && !this.draftMachine(view) ? this.conversationDraft(view).projectId : undefined
+    const roots = new Set(this.workspaceRoots().map((root) => this.pathIdentity(root)))
+    return (
+      projects.find((project) => project.id === chosen) ??
+      projects.find((project) => roots.has(this.pathIdentity(project.workspaceRoot))) ??
+      projects[0]
+    )
   }
   /** The top of the source repository: a clone holds the whole repository, so files are named from its root even when the window opens a subfolder. */
   private async cloneSourceRoot(view?: ViewState): Promise<string | undefined> {
-    const project = this.cloneSourceProject(view);
-    if (!project) return undefined;
-    const folder = this.repositoryRoot(project) ?? project.workspaceRoot;
-    return new Promise((resolve) => execFile("git", ["rev-parse", "--show-toplevel"], { cwd: folder }, (error, out) => resolve(error ? folder : out.trim() || folder)));
+    const project = this.cloneSourceProject(view)
+    if (!project) return undefined
+    const folder = this.repositoryRoot(project) ?? project.workspaceRoot
+    return new Promise((done) =>
+      execFile('git', ['rev-parse', '--show-toplevel'], { cwd: folder }, (error, out) =>
+        done(error ? folder : out.trim() || folder),
+      ),
+    )
   }
   /** The clone a view's new chat waits for, while it runs, fails, or its files are being copied. */
   private viewClone(view: ViewState): MachineClone | undefined {
-    const machine = this.draftMachine(view), projectId = view.draftProjectId;
-    return machine && projectId ? this.cloneStatus(machine, projectId) : undefined;
+    const machine = this.draftMachine(view),
+      projectId = view.draftProjectId
+    return machine && projectId ? this.cloneStatus(machine, projectId) : undefined
   }
   /** A clone's progress, then the copy of its files; undefined once both are done. */
   private cloneStatus(machine: string, projectId: string): MachineClone | undefined {
-    const snapshot = this.cloneSnapshots.get(machine)?.find((entry) => entry.projectId === projectId), copy = this.cloneCopies.get(projectId);
-    if (!snapshot && !copy) return undefined;
+    const snapshot = this.cloneSnapshots
+        .get(machine)
+        ?.find((entry) => entry.projectId === projectId),
+      copy = this.cloneCopies.get(projectId)
+    if (!snapshot && !copy) return undefined
     // Not yet reported: still starting. Reported and then gone: the server drops finished clones after a short grace period.
-    const phase = snapshot?.phase ?? (copy && !copy.seen ? "running" : "done");
-    if (phase === "done" && (!copy || copy.phase === "done")) return undefined;
-    const label = this.client.remoteStatuses?.().find((entry) => entry.environmentId === machine)?.label ?? machine;
-    const STAGES: Record<string, string> = { connecting: "Connecting", counting: "Counting objects", receiving: "Receiving objects", resolving: "Resolving deltas", checkout: "Checking out files" };
-    return { environmentId: machine, label, projectId, name: snapshot?.repository?.nameWithOwner ?? basename(snapshot?.destinationPath ?? copy?.cwd ?? projectId),
-      phase, stage: snapshot ? STAGES[snapshot.stage] ?? snapshot.stage : phase === "running" ? "Connecting" : "Done", percent: snapshot?.percent ?? null, detail: snapshot?.detail ?? null, error: snapshot?.error ?? null,
-      ...(copy && copy.files.length ? { copy: { phase: copy.phase, ...(copy.error ? { error: copy.error } : {}) } } : {}) };
+    const phase = snapshot?.phase ?? (copy && !copy.seen ? 'running' : 'done')
+    if (phase === 'done' && (!copy || copy.phase === 'done')) return undefined
+    const label =
+      this.client.remoteStatuses?.().find((entry) => entry.environmentId === machine)?.label ??
+      machine
+    const STAGES: Record<string, string> = {
+      connecting: 'Connecting',
+      counting: 'Counting objects',
+      receiving: 'Receiving objects',
+      resolving: 'Resolving deltas',
+      checkout: 'Checking out files',
+    }
+    return {
+      environmentId: machine,
+      label,
+      projectId,
+      name:
+        snapshot?.repository?.nameWithOwner ??
+        basename(snapshot?.destinationPath ?? copy?.cwd ?? projectId),
+      phase,
+      stage: snapshot
+        ? (STAGES[snapshot.stage] ?? snapshot.stage)
+        : phase === 'running'
+          ? 'Connecting'
+          : 'Done',
+      percent: snapshot?.percent ?? null,
+      detail: snapshot?.detail ?? null,
+      error: snapshot?.error ?? null,
+      ...(copy && copy.files.length
+        ? { copy: { phase: copy.phase, ...(copy.error ? { error: copy.error } : {}) } }
+        : {}),
+    }
   }
   /** Sending waits for the clone, then for the copy of the chosen files, as in T3 Code. */
   private cloneBlocksSend(clone: MachineClone | undefined): string | undefined {
-    if (!clone) return undefined;
-    if (clone.phase === "running") return "Cloning repository";
-    if (clone.phase !== "done") return "Repository not cloned";
-    return clone.copy?.phase === "pending" || clone.copy?.phase === "copying" ? "Copying files" : undefined;
+    if (!clone) return undefined
+    if (clone.phase === 'running') return 'Cloning repository'
+    if (clone.phase !== 'done') return 'Repository not cloned'
+    return clone.copy?.phase === 'pending' || clone.copy?.phase === 'copying'
+      ? 'Copying files'
+      : undefined
   }
   /** Machines a view could clone this repository onto, and the source to clone from. */
-  private cloneDraftFields(view: ViewState): Pick<ConversationDraft, "addTargets" | "cloneSource" | "clone"> {
-    const source = this.cloneSourceProject(view), url = source?.repositoryIdentity?.locator.remoteUrl, clone = this.viewClone(view);
-    if (!source || !url || !this.client.cloneAccess) return clone ? { clone } : {};
-    const REASONS = { disconnected: "reconnecting…", unsupported: "update T3 Code there", permission: "needs source-control access" } as const;
-    const addTargets = (this.client.remoteStatuses?.() ?? []).filter((entry) => entry.enabled && !this.machineProjects(entry.environmentId).length && entry.environmentId !== this.draftMachine(view))
-      .map((entry): AddMachineTarget => {
-        const access = this.client.cloneAccess!(entry.environmentId);
-        const base = this.client.configForEnvironment?.(entry.environmentId)?.settings?.addProjectBaseDirectory;
-        return { environmentId: entry.environmentId, label: entry.label, available: access === "ok", ...(access === "ok" ? {} : { reason: REASONS[access] }),
-          defaultDestination: getCloneDestinationPath(getAddProjectInitialQuery(base), getCloneDirectoryName(url)) };
-      });
-    return { ...(addTargets.length ? { addTargets } : {}), ...(clone ? { clone } : {}),
-      cloneSource: { title: source.title, sshUrl: cloneUrlForProtocol(url, "ssh"), httpsUrl: cloneUrlForProtocol(url, "https"), protocol: cloneUrlProtocol(url) } };
+  private cloneDraftFields(
+    view: ViewState,
+  ): Pick<ConversationDraft, 'addTargets' | 'cloneSource' | 'clone'> {
+    const source = this.cloneSourceProject(view),
+      url = source?.repositoryIdentity?.locator.remoteUrl,
+      clone = this.viewClone(view)
+    if (!source || !url || !this.client.cloneAccess) return clone ? { clone } : {}
+    const REASONS = {
+      disconnected: 'reconnecting…',
+      unsupported: 'update T3 Code there',
+      permission: 'needs source-control access',
+    } as const
+    const addTargets = Array.from(
+      (this.client.remoteStatuses?.() ?? []).filter(
+        (entry) =>
+          entry.enabled &&
+          !this.machineProjects(entry.environmentId).length &&
+          entry.environmentId !== this.draftMachine(view),
+      ),
+      (entry): AddMachineTarget => {
+        const access = this.client.cloneAccess!(entry.environmentId)
+        const base = this.client.configForEnvironment?.(entry.environmentId)?.settings
+          ?.addProjectBaseDirectory
+        return {
+          environmentId: entry.environmentId,
+          label: entry.label,
+          available: access === 'ok',
+          ...(access === 'ok' ? {} : { reason: REASONS[access] }),
+          defaultDestination: getCloneDestinationPath(
+            getAddProjectInitialQuery(base),
+            getCloneDirectoryName(url),
+          ),
+        }
+      },
+    )
+    return {
+      ...(addTargets.length ? { addTargets } : {}),
+      ...(clone ? { clone } : {}),
+      cloneSource: {
+        title: source.title,
+        sshUrl: cloneUrlForProtocol(url, 'ssh'),
+        httpsUrl: cloneUrlForProtocol(url, 'https'),
+        protocol: cloneUrlProtocol(url),
+      },
+    }
   }
   /** Which machines have this window's repository, which could get it, and clones started from the Machines list. */
-  private projectMachines(): HostStateSnapshot["projectMachines"] {
+  private projectMachines(): HostStateSnapshot['projectMachines'] {
     // The window's repository, not a draft's choice: the list describes this workspace on each machine.
-    const source = this.cloneSourceProject();
-    if (!source) return undefined;
-    const remotes = (this.client.remoteStatuses?.() ?? []).filter((entry) => entry.enabled);
-    const present = remotes.filter((entry) => this.machineProjects(entry.environmentId).length).map((entry) => entry.environmentId);
-    const clones = [...this.machineClones].flatMap(([environmentId, projectId]) => { const status = this.cloneStatus(environmentId, projectId); return status ? [status] : []; });
-    const url = source.repositoryIdentity?.locator.remoteUrl;
-    const REASONS = { disconnected: "reconnecting…", unsupported: "update T3 Code there", permission: "needs source-control access" } as const;
-    const targets = url && this.client.cloneAccess ? remotes.filter((entry) => !present.includes(entry.environmentId) && !clones.some((clone) => clone.environmentId === entry.environmentId)).map((entry): AddMachineTarget => {
-      const access = this.client.cloneAccess!(entry.environmentId);
-      const base = this.client.configForEnvironment?.(entry.environmentId)?.settings?.addProjectBaseDirectory;
-      return { environmentId: entry.environmentId, label: entry.label, available: access === "ok", ...(access === "ok" ? {} : { reason: REASONS[access] }),
-        defaultDestination: getCloneDestinationPath(getAddProjectInitialQuery(base), getCloneDirectoryName(url)) };
-    }) : [];
-    return { title: source.title, present, targets, clones,
-      ...(url ? { cloneSource: { title: source.title, sshUrl: cloneUrlForProtocol(url, "ssh"), httpsUrl: cloneUrlForProtocol(url, "https"), protocol: cloneUrlProtocol(url) } } : {}) };
+    const source = this.cloneSourceProject()
+    if (!source) return undefined
+    const remotes = (this.client.remoteStatuses?.() ?? []).filter((entry) => entry.enabled)
+    const present = remotes
+      .filter((entry) => this.machineProjects(entry.environmentId).length)
+      .map((entry) => entry.environmentId)
+    const clones = [...this.machineClones].flatMap(([environmentId, projectId]) => {
+      const status = this.cloneStatus(environmentId, projectId)
+      return status ? [status] : []
+    })
+    const url = source.repositoryIdentity?.locator.remoteUrl
+    const REASONS = {
+      disconnected: 'reconnecting…',
+      unsupported: 'update T3 Code there',
+      permission: 'needs source-control access',
+    } as const
+    const targets =
+      url && this.client.cloneAccess
+        ? Array.from(
+            remotes.filter(
+              (entry) =>
+                !present.includes(entry.environmentId) &&
+                !clones.some((clone) => clone.environmentId === entry.environmentId),
+            ),
+            (entry): AddMachineTarget => {
+              const access = this.client.cloneAccess!(entry.environmentId)
+              const base = this.client.configForEnvironment?.(entry.environmentId)?.settings
+                ?.addProjectBaseDirectory
+              return {
+                environmentId: entry.environmentId,
+                label: entry.label,
+                available: access === 'ok',
+                ...(access === 'ok' ? {} : { reason: REASONS[access] }),
+                defaultDestination: getCloneDestinationPath(
+                  getAddProjectInitialQuery(base),
+                  getCloneDirectoryName(url),
+                ),
+              }
+            },
+          )
+        : []
+    return {
+      title: source.title,
+      present,
+      targets,
+      clones,
+      ...(url
+        ? {
+            cloneSource: {
+              title: source.title,
+              sshUrl: cloneUrlForProtocol(url, 'ssh'),
+              httpsUrl: cloneUrlForProtocol(url, 'https'),
+              protocol: cloneUrlProtocol(url),
+            },
+          }
+        : {}),
+    }
   }
   /** Ignored files under 1 MB in this window's checkout; env files are checked by default. Ignored folders are skipped whole. */
   /** `windowSource`: the Machines list clones the window's repository, not the one a view's new chat chose. */
-  async listCopyableFiles(viewId = SIDEBAR_VIEW_ID, windowSource = false): Promise<ReadonlyArray<{ readonly path: string; readonly checked: boolean }>> {
-    const root = await this.cloneSourceRoot(windowSource ? undefined : this.views.get(viewId));
-    if (!root) return [];
-    const stdout = await new Promise<string>((resolve, reject) => execFile("git", ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z"], { cwd: root, maxBuffer: 8 << 20 },
-      (error, out) => error ? reject(error) : resolve(out)));
-    const paths = stdout.split("\0").filter((path) => path && !path.endsWith("/")).slice(0, 500);
+  async listCopyableFiles(
+    viewId = SIDEBAR_VIEW_ID,
+    windowSource = false,
+  ): Promise<ReadonlyArray<{ readonly path: string; readonly checked: boolean }>> {
+    const root = await this.cloneSourceRoot(windowSource ? undefined : this.views.get(viewId))
+    if (!root) return []
+    const stdout = await new Promise<string>((done, reject) =>
+      execFile(
+        'git',
+        ['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z'],
+        { cwd: root, maxBuffer: 8 << 20 },
+        (error, out) => (error ? reject(error) : done(out)),
+      ),
+    )
+    const paths = stdout
+      .split('\0')
+      .filter((path) => path && !path.endsWith('/'))
+      .slice(0, 500)
     // Regular text files only: symlinks (which could point outside the repository), folders, devices and binaries are not offered.
-    const copyable = await Promise.all(paths.map(async (path) => {
-      const info = await lstat(join(root, path)).catch(() => null);
-      if (!info?.isFile() || info.size > COPYABLE_FILE_MAX_BYTES) return null;
-      const handle = await openFile(join(root, path), "r").catch(() => null);
-      if (!handle) return null;
-      try { const head = Buffer.alloc(Math.min(8192, info.size)); await handle.read(head, 0, head.length, 0); return head.includes(0) ? null : path; }
-      finally { await handle.close(); }
-    }));
-    return copyable.filter((path): path is string => path !== null).slice(0, 200).map((path) => ({ path, checked: isDefaultCopiedFile(path) }));
+    const copyable = await Promise.all(
+      paths.map(async (path) => {
+        const info = await lstat(join(root, path)).catch(() => null)
+        if (!info?.isFile() || info.size > COPYABLE_FILE_MAX_BYTES) return null
+        const handle = await openFile(join(root, path), 'r').catch(() => null)
+        if (!handle) return null
+        try {
+          const head = Buffer.alloc(Math.min(8192, info.size))
+          await handle.read(head, 0, head.length, 0)
+          return head.includes(0) ? null : path
+        } finally {
+          await handle.close()
+        }
+      }),
+    )
+    return copyable
+      .filter((path): path is string => path !== null)
+      .slice(0, 200)
+      .map((path) => ({ path, checked: isDefaultCopiedFile(path) }))
   }
   /** Progress streams follow connections: a lost machine ends its stream, and a tracked clone resubscribes once it is back. */
   private async syncCloneStreams(): Promise<void> {
-    const tracked = new Set([...this.cloneCopies.values()].map((copy) => copy.environmentId));
-    for (const [environmentId, stop] of this.cloneStreams) if (!this.machineConnected(environmentId) || !tracked.has(environmentId)) { this.cloneStreams.delete(environmentId); await stop().catch(() => undefined); }
-    for (const environmentId of tracked) if (this.machineConnected(environmentId)) await this.ensureCloneStream(environmentId).catch(() => undefined);
+    const tracked = new Set([...this.cloneCopies.values()].map((copy) => copy.environmentId))
+    for (const [environmentId, stop] of this.cloneStreams)
+      if (!this.machineConnected(environmentId) || !tracked.has(environmentId)) {
+        this.cloneStreams.delete(environmentId)
+        await stop().catch(() => undefined)
+      }
+    for (const environmentId of tracked)
+      if (this.machineConnected(environmentId))
+        await this.ensureCloneStream(environmentId).catch(() => undefined)
   }
   private async ensureCloneStream(environmentId: string): Promise<void> {
-    if (this.cloneStreams.has(environmentId)) return;
-    const calls = this.client.environmentCalls?.(environmentId);
-    if (!calls) return;
+    if (this.cloneStreams.has(environmentId)) return
+    const calls = this.client.environmentCalls?.(environmentId)
+    if (!calls) return
     const stop = await calls.subscribeProjectClones((clones) => {
-      this.cloneSnapshots.set(environmentId, clones);
+      this.cloneSnapshots.set(environmentId, clones)
       for (const [projectId, copy] of this.cloneCopies) {
-        if (copy.environmentId !== environmentId) continue;
-        const entry = clones.find((item) => item.projectId === projectId);
-        if (entry) copy.seen = true;
-        if (copy.phase !== "pending") continue;
-        if (entry?.phase === "done") void this.copyCloneFiles(projectId);
+        if (copy.environmentId !== environmentId) continue
+        const entry = clones.find((item) => item.projectId === projectId)
+        if (entry) copy.seen = true
+        if (copy.phase !== 'pending') continue
+        if (entry?.phase === 'done') void this.copyCloneFiles(projectId)
         // The server drops a finished clone after a short grace period, and forgets them all when it restarts.
         else if (!entry && copy.seen) {
-          if (this.shell?.projects.some((project) => project.id === projectId)) void this.copyCloneFiles(projectId);
-          else { copy.phase = "failed"; copy.error = "That machine no longer reports this clone. Check the destination folder there, then retry."; }
+          if (this.shell?.projects.some((project) => project.id === projectId))
+            void this.copyCloneFiles(projectId)
+          else {
+            copy.phase = 'failed'
+            copy.error =
+              'That machine no longer reports this clone. Check the destination folder there, then retry.'
+          }
         }
       }
-      this.emit();
-    });
-    if (this.disposed) { await stop(); return; }
-    this.cloneStreams.set(environmentId, stop);
+      this.emit()
+    })
+    if (this.disposed) {
+      await stop()
+      return
+    }
+    this.cloneStreams.set(environmentId, stop)
   }
   private async copyCloneFiles(projectId: string): Promise<void> {
-    const copy = this.cloneCopies.get(projectId);
-    if (!copy || copy.phase !== "pending") return;
-    if (!copy.files.length) { this.cloneCopies.delete(projectId); this.emit(); return; }
-    copy.phase = "copying"; delete copy.error; this.emit();
+    const copy = this.cloneCopies.get(projectId)
+    if (!copy || copy.phase !== 'pending') return
+    if (!copy.files.length) {
+      this.cloneCopies.delete(projectId)
+      this.emit()
+      return
+    }
+    copy.phase = 'copying'
+    delete copy.error
+    this.emit()
     try {
-      const calls = this.client.environmentCalls?.(copy.environmentId);
-      if (!calls) throw new Error("This connection cannot reach other machines.");
+      const calls = this.client.environmentCalls?.(copy.environmentId)
+      if (!calls) throw new Error('This connection cannot reach other machines.')
       // One bad file does not stop the rest; failures are reported together and Retry copies again.
-      const failures: string[] = [];
+      const failures: string[] = []
+      /* oxlint-disable no-await-in-loop -- Bound the file buffers and preserve remote write order. */
       for (const file of copy.files) {
         try {
-          const bytes = await readFile(join(copy.sourceRoot, file));
+          const bytes = await readFile(join(copy.sourceRoot, file))
           // T3 writes text; binary or large files are left out rather than corrupted.
-          if (bytes.byteLength > COPYABLE_FILE_MAX_BYTES || bytes.includes(0)) throw new Error("not a text file under 1 MB");
-          await calls.writeProjectFile(copy.cwd, file, bytes.toString("utf8"));
-        } catch (cause) { failures.push(`${file} (${describeError(cause)})`); }
+          if (bytes.byteLength > COPYABLE_FILE_MAX_BYTES || bytes.includes(0))
+            throw new Error('not a text file under 1 MB')
+          await calls.writeProjectFile(copy.cwd, file, bytes.toString('utf8'))
+        } catch (cause) {
+          failures.push(`${file} (${describeError(cause)})`)
+        }
       }
-      if (failures.length) { copy.phase = "failed"; copy.error = failures.join("; "); }
-      else { copy.phase = "done"; this.cloneCopies.delete(projectId); }
-    } catch (cause) { copy.phase = "failed"; copy.error = describeError(cause); }
-    if (!this.disposed) this.emit();
+      /* oxlint-enable no-await-in-loop */
+      if (failures.length) {
+        copy.phase = 'failed'
+        copy.error = failures.join('; ')
+      } else {
+        copy.phase = 'done'
+        this.cloneCopies.delete(projectId)
+      }
+    } catch (cause) {
+      copy.phase = 'failed'
+      copy.error = describeError(cause)
+    }
+    if (!this.disposed) this.emit()
   }
   /** Clone this repository onto a paired machine and point this view's new chat at it; sending waits until it is ready. */
-  startClone(input: { readonly environmentId: string; readonly destinationPath: string; readonly protocol: CloneProtocol; readonly files: ReadonlyArray<string> }, viewId = SIDEBAR_VIEW_ID): Promise<void> {
+  startClone(
+    input: {
+      readonly environmentId: string
+      readonly destinationPath: string
+      readonly protocol: CloneProtocol
+      readonly files: ReadonlyArray<string>
+    },
+    viewId = SIDEBAR_VIEW_ID,
+  ): Promise<void> {
     return this.enqueue(async () => {
-      const view = this.requireView(viewId), thread = this.findThread(view.activeThreadId);
-      this.assertNewChat(view, thread);
-      const { projectId, result } = await this.beginClone(view, viewId, input);
-      await this.detachPlaceholder(view, viewId, thread);
-      view.draftEnvironmentId = input.environmentId; view.draftProjectId = projectId; view.draftWorkspaceRoot = result.cwd; delete view.workspaceChoice;
-      this.shell = await this.client.snapshotShell().catch(() => this.shell);
-      if (this.cloneSnapshots.get(input.environmentId)?.find((entry) => entry.projectId === projectId)?.phase === "done") void this.copyCloneFiles(projectId);
-      this.emit();
-    });
+      const view = this.requireView(viewId),
+        thread = this.findThread(view.activeThreadId)
+      this.assertNewChat(view, thread)
+      const { projectId, result } = await this.beginClone(view, viewId, input)
+      await this.detachPlaceholder(view, viewId, thread)
+      view.draftEnvironmentId = input.environmentId
+      view.draftProjectId = projectId
+      view.draftWorkspaceRoot = result.cwd
+      delete view.workspaceChoice
+      this.shell = await this.client.snapshotShell().catch(() => this.shell)
+      if (
+        this.cloneSnapshots.get(input.environmentId)?.find((entry) => entry.projectId === projectId)
+          ?.phase === 'done'
+      )
+        void this.copyCloneFiles(projectId)
+      this.emit()
+    })
   }
   /** Add this window's repository to a paired machine from the Machines list, without a new chat waiting for it. */
-  cloneToMachine(input: { readonly environmentId: string; readonly destinationPath: string; readonly protocol: CloneProtocol; readonly files: ReadonlyArray<string> }, viewId = SIDEBAR_VIEW_ID): Promise<void> {
+  cloneToMachine(
+    input: {
+      readonly environmentId: string
+      readonly destinationPath: string
+      readonly protocol: CloneProtocol
+      readonly files: ReadonlyArray<string>
+    },
+    viewId = SIDEBAR_VIEW_ID,
+  ): Promise<void> {
     return this.enqueue(async () => {
-      this.requireView(viewId);
-      const { projectId } = await this.beginClone(undefined, viewId, input);
-      this.machineClones.set(input.environmentId, projectId);
-      this.shell = await this.client.snapshotShell().catch(() => this.shell);
-      if (this.cloneSnapshots.get(input.environmentId)?.find((entry) => entry.projectId === projectId)?.phase === "done") void this.copyCloneFiles(projectId);
-      this.emit();
-    });
+      this.requireView(viewId)
+      const { projectId } = await this.beginClone(undefined, viewId, input)
+      this.machineClones.set(input.environmentId, projectId)
+      this.shell = await this.client.snapshotShell().catch(() => this.shell)
+      if (
+        this.cloneSnapshots.get(input.environmentId)?.find((entry) => entry.projectId === projectId)
+          ?.phase === 'done'
+      )
+        void this.copyCloneFiles(projectId)
+      this.emit()
+    })
   }
   /** Starts a clone of this window's repository on a paired machine and tracks the copy of the chosen ignored files. */
-  private async beginClone(view: ViewState | undefined, viewId: string, input: { readonly environmentId: string; readonly destinationPath: string; readonly protocol: CloneProtocol; readonly files: ReadonlyArray<string> }) {
-      const source = this.cloneSourceProject(view), url = source?.repositoryIdentity?.locator.remoteUrl, sourceRoot = await this.cloneSourceRoot(view);
-      if (!source || !url || !sourceRoot) throw new Error("This window's repository has no Git remote to clone from.");
-      const access = this.client.cloneAccess?.(input.environmentId) ?? "unsupported";
-      if (access !== "ok") throw new Error({ disconnected: "That machine is reconnecting. Try again once it is back.", unsupported: "That machine's T3 Code cannot clone projects. Update it, then retry.", permission: "This computer's pairing with that machine lacks source-control access. Pair again with a default link, then retry." }[access]);
-      const destinationPath = input.destinationPath.trim();
-      if (!destinationPath) throw new Error("Choose a destination folder on that machine.");
-      if (this.machineProjects(input.environmentId).length) throw new Error("That machine already has this repository.");
-      const allowed = new Set((await this.listCopyableFiles(viewId, !view)).map((file) => file.path));
-      const files = [...new Set(input.files)].filter((file) => allowed.has(file));
-      const calls = this.client.environmentCalls!(input.environmentId);
-      await this.ensureCloneStream(input.environmentId);
-      const projectId = randomUUID();
-      const result = await calls.startProjectClone({ projectId, title: source.title, createdAt: new Date().toISOString(), remoteUrl: cloneUrlForProtocol(url, input.protocol) ?? url, destinationPath, protocol: input.protocol });
-      // The server may publish the clone before this call returns, so an entry already received counts as seen.
-      this.cloneCopies.set(projectId, { environmentId: input.environmentId, cwd: result.cwd, sourceRoot, files, phase: "pending",
-        ...(this.cloneSnapshots.get(input.environmentId)?.some((entry) => entry.projectId === projectId) ? { seen: true } : {}) });
-      return { projectId, result };
+  private async beginClone(
+    view: ViewState | undefined,
+    viewId: string,
+    input: {
+      readonly environmentId: string
+      readonly destinationPath: string
+      readonly protocol: CloneProtocol
+      readonly files: ReadonlyArray<string>
+    },
+  ) {
+    const source = this.cloneSourceProject(view),
+      url = source?.repositoryIdentity?.locator.remoteUrl,
+      sourceRoot = await this.cloneSourceRoot(view)
+    if (!source || !url || !sourceRoot)
+      throw new Error("This window's repository has no Git remote to clone from.")
+    const access = this.client.cloneAccess?.(input.environmentId) ?? 'unsupported'
+    if (access !== 'ok')
+      throw new Error(
+        {
+          disconnected: 'That machine is reconnecting. Try again once it is back.',
+          unsupported: "That machine's T3 Code cannot clone projects. Update it, then retry.",
+          permission:
+            "This computer's pairing with that machine lacks source-control access. Pair again with a default link, then retry.",
+        }[access],
+      )
+    const destinationPath = input.destinationPath.trim()
+    if (!destinationPath) throw new Error('Choose a destination folder on that machine.')
+    if (this.machineProjects(input.environmentId).length)
+      throw new Error('That machine already has this repository.')
+    const allowed = new Set((await this.listCopyableFiles(viewId, !view)).map((file) => file.path))
+    const files = [...new Set(input.files)].filter((file) => allowed.has(file))
+    const calls = this.client.environmentCalls!(input.environmentId)
+    await this.ensureCloneStream(input.environmentId)
+    const projectId = randomUUID()
+    const result = await calls.startProjectClone({
+      projectId,
+      title: source.title,
+      createdAt: new Date().toISOString(),
+      remoteUrl: cloneUrlForProtocol(url, input.protocol) ?? url,
+      destinationPath,
+      protocol: input.protocol,
+    })
+    // The server may publish the clone before this call returns, so an entry already received counts as seen.
+    this.cloneCopies.set(projectId, {
+      environmentId: input.environmentId,
+      cwd: result.cwd,
+      sourceRoot,
+      files,
+      phase: 'pending',
+      ...(this.cloneSnapshots
+        .get(input.environmentId)
+        ?.some((entry) => entry.projectId === projectId)
+        ? { seen: true }
+        : {}),
+    })
+    return { projectId, result }
   }
   /** Retry or remove a clone started from the Machines list; removing forgets its project there (refused if a thread appeared). */
   machineCloneAction(environmentId: string, action: string): Promise<void> {
     return this.enqueue(async () => {
-      const projectId = this.machineClones.get(environmentId), clone = projectId ? this.cloneStatus(environmentId, projectId) : undefined;
-      if (!projectId || !clone) { this.machineClones.delete(environmentId); this.emit(); return; }
-      const calls = this.client.environmentCalls?.(environmentId);
-      if (!calls) throw new Error("This connection cannot reach other machines.");
-      if (action === "cancel") await calls.cancelProjectClone(projectId);
-      else if (action === "retry") {
-        if (clone.phase === "failed" || clone.phase === "cancelled") await calls.retryProjectClone(projectId);
-        else { const copy = this.cloneCopies.get(projectId); if (copy?.phase === "failed") { copy.phase = "pending"; void this.copyCloneFiles(projectId); } }
-      } else if (action === "remove") {
+      const projectId = this.machineClones.get(environmentId),
+        clone = projectId ? this.cloneStatus(environmentId, projectId) : undefined
+      if (!projectId || !clone) {
+        this.machineClones.delete(environmentId)
+        this.emit()
+        return
+      }
+      const calls = this.client.environmentCalls?.(environmentId)
+      if (!calls) throw new Error('This connection cannot reach other machines.')
+      if (action === 'cancel') await calls.cancelProjectClone(projectId)
+      else if (action === 'retry') {
+        if (clone.phase === 'failed' || clone.phase === 'cancelled')
+          await calls.retryProjectClone(projectId)
+        else {
+          const copy = this.cloneCopies.get(projectId)
+          if (copy?.phase === 'failed') {
+            copy.phase = 'pending'
+            void this.copyCloneFiles(projectId)
+          }
+        }
+      } else if (action === 'remove') {
         // Forgotten here even when that machine already lost the project, so a failed row can always be cleared.
-        try { await calls.deleteProject(projectId); }
-        finally { this.cloneCopies.delete(projectId); this.machineClones.delete(environmentId); this.shell = await this.client.snapshotShell().catch(() => this.shell); this.emit(); }
-      } else throw new Error("Unknown clone action.");
-      this.emit();
-    });
+        try {
+          await calls.deleteProject(projectId)
+        } finally {
+          this.cloneCopies.delete(projectId)
+          this.machineClones.delete(environmentId)
+          this.shell = await this.client.snapshotShell().catch(() => this.shell)
+          this.emit()
+        }
+      } else throw new Error('Unknown clone action.')
+      this.emit()
+    })
   }
   /** Cancel, retry (the clone, or the file copy after it), or remove a clone this view is waiting for. */
   cloneAction(action: string, viewId = SIDEBAR_VIEW_ID): Promise<void> {
     return this.enqueue(async () => {
-      const view = this.requireView(viewId), clone = this.viewClone(view);
-      if (!clone) throw new Error("There is no clone to act on.");
-      const calls = this.client.environmentCalls?.(clone.environmentId);
-      if (!calls) throw new Error("This connection cannot reach other machines.");
-      if (action === "cancel") await calls.cancelProjectClone(clone.projectId);
-      else if (action === "retry") {
-        if (clone.phase === "failed" || clone.phase === "cancelled") await calls.retryProjectClone(clone.projectId);
-        else { const copy = this.cloneCopies.get(clone.projectId); if (copy?.phase === "failed") { copy.phase = "pending"; void this.copyCloneFiles(clone.projectId); } }
-      } else if (action === "remove") {
+      const view = this.requireView(viewId),
+        clone = this.viewClone(view)
+      if (!clone) throw new Error('There is no clone to act on.')
+      const calls = this.client.environmentCalls?.(clone.environmentId)
+      if (!calls) throw new Error('This connection cannot reach other machines.')
+      if (action === 'cancel') await calls.cancelProjectClone(clone.projectId)
+      else if (action === 'retry') {
+        if (clone.phase === 'failed' || clone.phase === 'cancelled')
+          await calls.retryProjectClone(clone.projectId)
+        else {
+          const copy = this.cloneCopies.get(clone.projectId)
+          if (copy?.phase === 'failed') {
+            copy.phase = 'pending'
+            void this.copyCloneFiles(clone.projectId)
+          }
+        }
+      } else if (action === 'remove') {
         // Not forced: a project whose clone never landed has no threads, and the server refuses if one appeared.
-        await calls.deleteProject(clone.projectId);
-        this.cloneCopies.delete(clone.projectId);
-        delete view.draftEnvironmentId; view.draftProjectId = undefined; view.draftWorkspaceRoot = undefined; delete view.workspaceChoice;
-        this.shell = await this.client.snapshotShell().catch(() => this.shell);
-      } else throw new Error("Unknown clone action.");
-      this.emit();
-    });
+        await calls.deleteProject(clone.projectId)
+        this.cloneCopies.delete(clone.projectId)
+        delete view.draftEnvironmentId
+        view.draftProjectId = undefined
+        view.draftWorkspaceRoot = undefined
+        delete view.workspaceChoice
+        this.shell = await this.client.snapshotShell().catch(() => this.shell)
+      } else throw new Error('Unknown clone action.')
+      this.emit()
+    })
   }
   /** Only a new chat chooses where it runs; a conversation that has started stays on its machine. */
   private assertNewChat(view: ViewState, thread: OrchestrationV2ThreadShell | undefined): void {
     // A shell can lag a just-sent first message, so an accepted send or another machine's thread counts as started.
     // T3 Code cannot move a forked conversation to another machine, whatever its own item count.
-    if (thread?.lineage.relationshipToParent === "fork") throw new Error("A conversation stays on its machine. Start a new chat to choose another.");
-    if (thread && !this.emptyThreads.has(thread.id) && (thread.itemCount > 0 || this.acceptedMessages.has(thread.id) || this.remoteThread(thread.id))) throw new Error("A conversation stays on its machine. Start a new chat to choose another.");
-    if (view.sending) throw new Error("Wait for the message to send before choosing another machine.");
+    if (thread?.lineage.relationshipToParent === 'fork')
+      throw new Error('A conversation stays on its machine. Start a new chat to choose another.')
+    if (
+      thread &&
+      !this.emptyThreads.has(thread.id) &&
+      (thread.itemCount > 0 || this.acceptedMessages.has(thread.id) || this.remoteThread(thread.id))
+    )
+      throw new Error('A conversation stays on its machine. Start a new chat to choose another.')
+    if (view.sending)
+      throw new Error('Wait for the message to send before choosing another machine.')
   }
   /** A new editor tab starts with an empty local thread; leaving this computer moves its draft to the new-chat key and removes the placeholder. */
-  private async detachPlaceholder(view: ViewState, viewId: string, thread: OrchestrationV2ThreadShell | undefined): Promise<void> {
-    if (!thread) return;
-    this.composerDrafts.rekey(this.draftScope(), viewId, thread.id, "new");
-    view.activeThreadId = undefined; if (view.chatActive) view.chatThreadId = undefined; await this.syncThreadSubscriptions();
+  private async detachPlaceholder(
+    view: ViewState,
+    viewId: string,
+    thread: OrchestrationV2ThreadShell | undefined,
+  ): Promise<void> {
+    if (!thread) return
+    this.composerDrafts.rekey(this.draftScope(), viewId, thread.id, 'new')
+    view.activeThreadId = undefined
+    if (view.chatActive) view.chatThreadId = undefined
+    await this.syncThreadSubscriptions()
     // Typing a draft does not use a thread: a placeholder this extension created is removed once the server confirms it is unused.
-    if (this.placeholders.has(thread.id) && thread.itemCount === 0 && !thread.activeRunId) this.emptyThreads.add(thread.id);
-    await this.cleanupEmptyThread(thread.id);
+    if (this.placeholders.has(thread.id) && thread.itemCount === 0 && !thread.activeRunId)
+      this.emptyThreads.add(thread.id)
+    await this.cleanupEmptyThread(thread.id)
   }
   /** Where a view's next new conversation runs. A conversation that has started stays on its machine. */
   chooseMachine(environmentId: string, viewId = SIDEBAR_VIEW_ID): Promise<void> {
     return this.enqueue(async () => {
-      const view = this.requireView(viewId), thread = this.findThread(view.activeThreadId);
-      this.assertNewChat(view, thread);
-      const local = environmentId === this.server?.descriptor.environmentId;
-      const project = local ? undefined : this.machineProjects(environmentId)[0];
-      if (!local && !project) throw new Error("That machine does not have this repository.");
-      if ((view.draftEnvironmentId ?? this.server?.descriptor.environmentId) === environmentId) return;
-      if (local) delete view.draftEnvironmentId; else view.draftEnvironmentId = environmentId;
-      view.draftProjectId = project?.id; view.draftWorkspaceRoot = local ? undefined : project!.workspaceRoot;
-      delete view.workspaceChoice;
+      const view = this.requireView(viewId),
+        thread = this.findThread(view.activeThreadId)
+      this.assertNewChat(view, thread)
+      const local = environmentId === this.server?.descriptor.environmentId
+      const project = local ? undefined : this.machineProjects(environmentId)[0]
+      if (!local && !project) throw new Error('That machine does not have this repository.')
+      if ((view.draftEnvironmentId ?? this.server?.descriptor.environmentId) === environmentId)
+        return
+      if (local) delete view.draftEnvironmentId
+      else view.draftEnvironmentId = environmentId
+      view.draftProjectId = project?.id
+      view.draftWorkspaceRoot = local ? undefined : project!.workspaceRoot
+      delete view.workspaceChoice
       // An untouched conversation already created here would otherwise stay behind on this computer.
-      await this.detachPlaceholder(view, viewId, thread);
-      this.emit();
-    });
+      await this.detachPlaceholder(view, viewId, thread)
+      this.emit()
+    })
   }
   private machineConnected(environmentId: string): boolean {
-    return this.client.remoteStatuses?.().find((entry) => entry.environmentId === environmentId)?.state === "connected";
+    return (
+      this.client.remoteStatuses?.().find((entry) => entry.environmentId === environmentId)
+        ?.state === 'connected'
+    )
   }
   private remoteTarget(environmentId: string | undefined): string | undefined {
-    return environmentId && environmentId !== this.server?.descriptor.environmentId ? environmentId : undefined;
+    return environmentId && environmentId !== this.server?.descriptor.environmentId
+      ? environmentId
+      : undefined
   }
   /** Checkouts, saved-turn files and restores read the local filesystem, which a remote session does not share. */
   private assertLocalThread(id: string | undefined, action: string): void {
-    const remote = this.remoteThread(id);
-    if (remote) throw new Error(`${action} is not available for sessions on ${remote.label} yet.`);
+    const remote = this.remoteThread(id)
+    if (remote) throw new Error(`${action} is not available for sessions on ${remote.label} yet.`)
   }
-  private configForThread(id: string | undefined) { return this.client.configForThread ? this.client.configForThread(id) : this.client.config; }
-  private sideChatReason(thread: OrchestrationV2ThreadShell | undefined, config = this.configForThread(thread?.id)): string | null {
-    return sideChatBlockMessage(this.sideChatBlock(thread, config));
+  private configForThread(id: string | undefined) {
+    return this.client.configForThread ? this.client.configForThread(id) : this.client.config
   }
-  private sideChatBlock(thread: OrchestrationV2ThreadShell | undefined, config = this.configForThread(thread?.id)): SideChatBlock | null {
+  private sideChatReason(
+    thread: OrchestrationV2ThreadShell | undefined,
+    config = this.configForThread(thread?.id),
+  ): string | null {
+    return sideChatBlockMessage(this.sideChatBlock(thread, config))
+  }
+  private sideChatBlock(
+    thread: OrchestrationV2ThreadShell | undefined,
+    config = this.configForThread(thread?.id),
+  ): SideChatBlock | null {
     return sideChatBlockCode({
       sideChat: thread?.lineage.sideChat === true,
-      subagent: thread?.lineage.relationshipToParent === "subagent" || thread?.delegatedFrom !== undefined,
+      subagent:
+        thread?.lineage.relationshipToParent === 'subagent' || thread?.delegatedFrom !== undefined,
       capability: config ? config.environment?.capabilities?.sideChats === true : undefined,
       hasUserMessage: !!thread && this.hasUserMessage(thread),
-      worktreePending: !!thread && orchestrationV2WorktreePending(thread.worktreePath, this.threads.get(thread.id)?.projection?.runs ?? []),
-    });
+      worktreePending:
+        !!thread &&
+        orchestrationV2WorktreePending(
+          thread.worktreePath,
+          this.threads.get(thread.id)?.projection?.runs ?? [],
+        ),
+    })
   }
   private hasUserMessage(thread: OrchestrationV2ThreadShell): boolean {
-    return thread.latestUserMessageAt != null || this.acceptedMessages.has(thread.id)
-      || this.threads.get(thread.id)?.projection?.visibleTurnItems.some(row => row.visibility === "local" && row.item.type === "user_message") === true;
+    return (
+      thread.latestUserMessageAt != null ||
+      this.acceptedMessages.has(thread.id) ||
+      this.threads
+        .get(thread.id)
+        ?.projection?.visibleTurnItems.some(
+          (row) => row.visibility === 'local' && row.item.type === 'user_message',
+        ) === true
+    )
   }
   private sideChatsOf(id: string): OrchestrationV2ThreadShell[] {
-    const environmentId = this.attachmentEnvironment(id);
-    return this.allThreads().filter(thread => thread.lineage.sideChat === true && thread.lineage.parentThreadId === id
-      && this.attachmentEnvironment(thread.id) === environmentId && !thread.deletedAt);
+    const environmentId = this.attachmentEnvironment(id)
+    return this.allThreads().filter(
+      (thread) =>
+        thread.lineage.sideChat === true &&
+        thread.lineage.parentThreadId === id &&
+        this.attachmentEnvironment(thread.id) === environmentId &&
+        !thread.deletedAt,
+    )
   }
   sideChatContext(viewId: string, id: string): { draftKey: string; record: ThreadContextRecord } {
-    const view = this.requireView(viewId), side = this.requireThread(id);
-    const parent = side.lineage.parentThreadId && this.findThread(side.lineage.parentThreadId);
-    const environmentId = this.attachmentEnvironment(id);
-    if (view.activeThreadId !== id || side.lineage.sideChat !== true || !this.hasUserMessage(side) || side.archivedAt
-        || !parent || parent.archivedAt || !environmentId || this.attachmentEnvironment(parent.id) !== environmentId) {
-      throw new Error("This side chat is not available to add to the main chat.");
+    const view = this.requireView(viewId),
+      side = this.requireThread(id)
+    const parent = side.lineage.parentThreadId && this.findThread(side.lineage.parentThreadId)
+    const environmentId = this.attachmentEnvironment(id)
+    if (
+      view.activeThreadId !== id ||
+      side.lineage.sideChat !== true ||
+      !this.hasUserMessage(side) ||
+      side.archivedAt ||
+      !parent ||
+      parent.archivedAt ||
+      !environmentId ||
+      this.attachmentEnvironment(parent.id) !== environmentId
+    ) {
+      throw new Error('This side chat is not available to add to the main chat.')
     }
-    return { draftKey: parent.id, record: threadContextRecord({ environmentId: EnvironmentId.make(environmentId), threadId: side.id }, side.title) };
+    return {
+      draftKey: parent.id,
+      record: threadContextRecord(
+        { environmentId: EnvironmentId.make(environmentId), threadId: side.id },
+        side.title,
+      ),
+    }
   }
   /** Older servers omit the capability, so the action stays hidden rather than failing. */
-  private canRegenerateTitle(id: string): boolean { return this.configForThread(id)?.environment?.capabilities?.threadTitleRegeneration === true; }
-  private supports(id: string, capability: "threadForceStop" | "threadSnooze" | "threadVisitedTracking" | "threadAutoSettleOptOut"): boolean { return this.configForThread(id)?.environment?.capabilities?.[capability] === true; }
+  private canRegenerateTitle(id: string): boolean {
+    return this.configForThread(id)?.environment?.capabilities?.threadTitleRegeneration === true
+  }
+  private supports(
+    id: string,
+    capability:
+      | 'threadForceStop'
+      | 'threadSnooze'
+      | 'threadVisitedTracking'
+      | 'threadAutoSettleOptOut',
+  ): boolean {
+    return this.configForThread(id)?.environment?.capabilities?.[capability] === true
+  }
   /**
    * Whether the thread's machine auto-settles anything; unknown counts as yes. Mirrors T3's `autoSettlementConfigured`: once
    * any project auto-settles, its sweep also settles threads whose pull request closed, whatever their own project says.
    */
   private machineAutoSettles(thread: OrchestrationV2ThreadShell): boolean {
-    const settings = (this.configForThread(thread.id) as Partial<Pick<ServerConfig, "settings">> | null)?.settings;
-    if (!settings) return true;
-    return settings.sidebarAutoSettleOnMerge || settings.sidebarAutoSettleAfterDays !== null
-      || Object.values(settings.projectSettingsOverrides).some((entry) => entry.sidebarAutoSettleOnMerge === true || (entry.sidebarAutoSettleAfterDays !== undefined && entry.sidebarAutoSettleAfterDays !== null));
+    const settings = (
+      this.configForThread(thread.id) as Partial<Pick<ServerConfig, 'settings'>> | null
+    )?.settings
+    if (!settings) return true
+    return (
+      settings.sidebarAutoSettleOnMerge ||
+      settings.sidebarAutoSettleAfterDays !== null ||
+      Object.values(settings.projectSettingsOverrides).some(
+        (entry) =>
+          entry.sidebarAutoSettleOnMerge === true ||
+          (entry.sidebarAutoSettleAfterDays !== undefined &&
+            entry.sidebarAutoSettleAfterDays !== null),
+      )
+    )
   }
-  private attentionRequestsCache: { shell: OrchestrationV2ShellSnapshot | null; archive: OrchestrationV2ArchivedShellSnapshot | null; requests: Map<string, "approval" | "user_input"> } | null = null;
+  private attentionRequestsCache: {
+    shell: OrchestrationV2ShellSnapshot | null
+    archive: OrchestrationV2ArchivedShellSnapshot | null
+    requests: Map<string, 'approval' | 'user_input'>
+  } | null = null
   /** threadShell.ts keeps child-attention rollup private; cache it per shell/archive revision. */
   private attentionShell(thread: OrchestrationV2ThreadShell) {
-    if (this.attentionRequestsCache?.shell !== this.shell || this.attentionRequestsCache?.archive !== this.archive) {
-      const threads = this.allThreads(), byId = new Map(threads.map((entry) => [entry.id, entry]));
-      const requests = new Map<string, "approval" | "user_input">();
+    if (
+      this.attentionRequestsCache?.shell !== this.shell ||
+      this.attentionRequestsCache?.archive !== this.archive
+    ) {
+      const threads = this.allThreads(),
+        byId = new Map(threads.map((entry) => [entry.id, entry]))
+      const requests = new Map<string, 'approval' | 'user_input'>()
       for (const child of threads) {
-        const kind = child.pendingRuntimeRequest?.kind;
-        if (!kind || kind === "auth_refresh") continue;
-        const request = kind === "user_input" ? "user_input" : "approval";
-        let parentId = child.delegatedFrom?.threadId ?? child.lineage.parentThreadId;
+        const kind = child.pendingRuntimeRequest?.kind
+        if (!kind || kind === 'auth_refresh') continue
+        const request = kind === 'user_input' ? 'user_input' : 'approval'
+        let parentId = child.delegatedFrom?.threadId ?? child.lineage.parentThreadId
         if (child.lineage.sideChat === true) {
-          if (!child.archivedAt && parentId !== null && requests.get(parentId) !== "approval") requests.set(parentId, request);
-          continue;
+          if (!child.archivedAt && parentId !== null && requests.get(parentId) !== 'approval')
+            requests.set(parentId, request)
+          continue
         }
-        const live = child.activityRunStatus !== undefined ? child.activityRunStatus !== null : ["preparing", "starting", "running", "waiting"].includes(child.status);
-        if ((child.lineage.relationshipToParent !== "subagent" && child.delegatedFrom === undefined) || isProviderNativeSubagentThread(child) || !live || request === "user_input") continue;
-        const seen = new Set([child.id]);
+        const live =
+          child.activityRunStatus !== undefined
+            ? child.activityRunStatus !== null
+            : ['preparing', 'starting', 'running', 'waiting'].includes(child.status)
+        if (
+          (child.lineage.relationshipToParent !== 'subagent' &&
+            child.delegatedFrom === undefined) ||
+          isProviderNativeSubagentThread(child) ||
+          !live ||
+          request === 'user_input'
+        )
+          continue
+        const seen = new Set([child.id])
         while (parentId !== null && !seen.has(parentId)) {
-          requests.set(parentId, "approval"); seen.add(parentId);
-          const parent = byId.get(parentId);
-          parentId = parent?.delegatedFrom?.threadId ?? (parent?.lineage.relationshipToParent === "subagent" || parent?.lineage.sideChat === true ? parent.lineage.parentThreadId : null);
+          requests.set(parentId, 'approval')
+          seen.add(parentId)
+          const parent = byId.get(parentId)
+          parentId =
+            parent?.delegatedFrom?.threadId ??
+            (parent?.lineage.relationshipToParent === 'subagent' ||
+            parent?.lineage.sideChat === true
+              ? parent.lineage.parentThreadId
+              : null)
         }
       }
-      this.attentionRequestsCache = { shell: this.shell, archive: this.archive, requests };
+      this.attentionRequestsCache = { shell: this.shell, archive: this.archive, requests }
     }
-    return presentThreadShell(ATTENTION_ENVIRONMENT, thread, this.attentionRequestsCache?.requests.get(thread.id) ?? null);
+    return presentThreadShell(
+      ATTENTION_ENVIRONMENT,
+      thread,
+      this.attentionRequestsCache?.requests.get(thread.id) ?? null,
+    )
   }
   /** Read state, snooze and auto-settle as T3 Code's sidebar derives them, each only where the thread's server supports it. */
-  private attention(thread: OrchestrationV2ThreadShell, now: number): Pick<ThreadSummary, "tracksVisits" | "canMarkUnread" | "unseen" | "woke" | "snoozedUntil" | "canSnooze" | "autoSettle"> {
-    const visits = this.supports(thread.id, "threadVisitedTracking"), snooze = this.supports(thread.id, "threadSnooze");
+  private attention(
+    thread: OrchestrationV2ThreadShell,
+    now: number,
+  ): Pick<
+    ThreadSummary,
+    | 'tracksVisits'
+    | 'canMarkUnread'
+    | 'unseen'
+    | 'woke'
+    | 'snoozedUntil'
+    | 'canSnooze'
+    | 'autoSettle'
+  > {
+    const visits = this.supports(thread.id, 'threadVisitedTracking'),
+      snooze = this.supports(thread.id, 'threadSnooze')
     // A per-thread opt-out means nothing on a machine that never auto-settles, so the choice is hidden there.
-    const autoSettle = this.supports(thread.id, "threadAutoSettleOptOut") && this.machineAutoSettles(thread);
-    if (!visits && !snooze && !autoSettle) return {};
-    const shell = this.attentionShell(thread), at = { now: new Date(now).toISOString() };
-    const lastVisitedAt = shell.lastVisitedAt ?? null;
-    const unseen = visits ? unseenRun(shell.latestRun, lastVisitedAt) : null;
-    const wokeAt = visits && snooze && thread.settledOverride !== "settled" && thread.archivedAt === null ? threadWokeAt(shell, at) : null;
+    const autoSettle =
+      this.supports(thread.id, 'threadAutoSettleOptOut') && this.machineAutoSettles(thread)
+    if (!visits && !snooze && !autoSettle) return {}
+    const shell = this.attentionShell(thread),
+      at = { now: new Date(now).toISOString() }
+    const lastVisitedAt = shell.lastVisitedAt ?? null
+    const unseen = visits ? unseenRun(shell.latestRun, lastVisitedAt) : null
+    const wokeAt =
+      visits && snooze && thread.settledOverride !== 'settled' && thread.archivedAt === null
+        ? threadWokeAt(shell, at)
+        : null
     return {
       // T3 rewinds the watermark to just before the latest run's completion, so it needs one.
-      ...(visits ? { tracksVisits: true } : {}), ...(visits && thread.latestRunCompletedAt ? { canMarkUnread: true } : {}), ...(unseen ? { unseen } : {}),
-      ...(isThreadWokeUnseen({ wokeAt, settled: thread.settledOverride === "settled", lastVisitedAt, latestRunCompletedAt: shell.latestRun?.completedAt ?? null }) ? { woke: true } : {}),
+      ...(visits ? { tracksVisits: true } : {}),
+      ...(visits && thread.latestRunCompletedAt ? { canMarkUnread: true } : {}),
+      ...(unseen ? { unseen } : {}),
+      ...(isThreadWokeUnseen({
+        wokeAt,
+        settled: thread.settledOverride === 'settled',
+        lastVisitedAt,
+        latestRunCompletedAt: shell.latestRun?.completedAt ?? null,
+      })
+        ? { woke: true }
+        : {}),
       ...(snooze && effectiveSnoozed(shell, at) ? { snoozedUntil: shell.snoozedUntil! } : {}),
       ...(snooze ? { canSnooze: canSnooze(shell, at) } : {}),
       ...(autoSettle ? { autoSettle: thread.autoSettleDisabledAt == null } : {}),
-    };
+    }
   }
   /** Editor tabs on screen; the extension reports their visibility and the window's focus. */
-  private readonly visibleViews = new Set<string>();
-  private windowFocused = true;
+  private readonly visibleViews = new Set<string>()
+  private windowFocused = true
   private readonly visits = new ThreadVisits(async (threadId, visitedAt) => {
-    await this.client.dispatch({ type: "thread.visit", commandId: randomUUID(), threadId, visitedAt });
-  });
-  private snoozeWake: { at: number; timer: ReturnType<typeof setTimeout> } | null = null;
+    await this.client.dispatch({
+      type: 'thread.visit',
+      commandId: randomUUID(),
+      threadId,
+      visitedAt,
+    })
+  })
+  private snoozeWake: { at: number; timer: ReturnType<typeof setTimeout> } | null = null
   /** What a tab title needs, without building the view's whole snapshot. */
-  viewTitle(viewId: string, taskId?: string): { activeThreadId: string | undefined; threadTitle: string | undefined; taskTitle: string | undefined } {
-    const thread = this.findThread(this.views.get(viewId)?.activeThreadId);
-    const task = taskId === undefined ? undefined : this.scheduledTasks.find((item) => item.id === taskId);
-    const taskVisible = !!task && this.visibleProjects().some((project) => project.id === task.projectId);
-    return { activeThreadId: thread?.id, threadTitle: thread?.title, taskTitle: taskVisible ? task!.title : undefined };
+  viewTitle(
+    viewId: string,
+    taskId?: string,
+  ): {
+    activeThreadId: string | undefined
+    threadTitle: string | undefined
+    taskTitle: string | undefined
+  } {
+    const thread = this.findThread(this.views.get(viewId)?.activeThreadId)
+    const task =
+      taskId === undefined ? undefined : this.scheduledTasks.find((item) => item.id === taskId)
+    const taskVisible =
+      !!task && this.visibleProjects().some((project) => project.id === task.projectId)
+    return {
+      activeThreadId: thread?.id,
+      threadTitle: thread?.title,
+      taskTitle: taskVisible ? task.title : undefined,
+    }
   }
   setViewVisible(viewId: string, visible: boolean): void {
-    if (visible === this.visibleViews.has(viewId)) return;
-    if (visible) this.visibleViews.add(viewId); else this.visibleViews.delete(viewId);
-    this.updateVisits();
+    if (visible === this.visibleViews.has(viewId)) return
+    if (visible) this.visibleViews.add(viewId)
+    else this.visibleViews.delete(viewId)
+    this.updateVisits()
   }
   setWindowFocused(focused: boolean): void {
-    if (focused === this.windowFocused) return;
-    this.windowFocused = focused; this.updateVisits();
+    if (focused === this.windowFocused) return
+    this.windowFocused = focused
+    this.updateVisits()
   }
   /** A thread counts as seen only while its tab is visible and the window has focus. */
   private updateVisits(): void {
     // Holds survive a reconnect; nothing is read while disconnected.
-    if (this.disposed || this.phase !== "ready") return;
-    const seen = new Map<string, Parameters<ThreadVisits["update"]>[0][number]>();
-    if (this.windowFocused) for (const viewId of this.visibleViews) {
-      const threadId = this.views.get(viewId)?.activeThreadId;
-      const thread = threadId ? this.findThread(threadId) : undefined;
-      if (!thread || seen.has(thread.id) || !this.supports(thread.id, "threadVisitedTracking")) continue;
-      const attention = this.attention(thread, Date.now());
-      seen.set(thread.id, { threadId: thread.id, updatedAt: DateTime.formatIso(thread.updatedAt), lastVisitedAt: thread.lastVisitedAt ? DateTime.formatIso(thread.lastVisitedAt) : null, urgent: !!attention.unseen || !!attention.woke });
-    }
-    this.visits.update([...seen.values()]);
+    if (this.disposed || this.phase !== 'ready') return
+    const seen = new Map<string, Parameters<ThreadVisits['update']>[0][number]>()
+    if (this.windowFocused)
+      for (const viewId of this.visibleViews) {
+        const threadId = this.views.get(viewId)?.activeThreadId
+        const thread = threadId ? this.findThread(threadId) : undefined
+        if (!thread || seen.has(thread.id) || !this.supports(thread.id, 'threadVisitedTracking'))
+          continue
+        const attention = this.attention(thread, Date.now())
+        seen.set(thread.id, {
+          threadId: thread.id,
+          updatedAt: DateTime.formatIso(thread.updatedAt),
+          lastVisitedAt: thread.lastVisitedAt ? DateTime.formatIso(thread.lastVisitedAt) : null,
+          urgent: !!attention.unseen || !!attention.woke,
+        })
+      }
+    this.visits.update([...seen.values()])
   }
   /** No server event marks a snooze running out, so re-emit when the next one does. */
   private scheduleSnoozeWake(): void {
-    const now = Date.now();
-    const next = Math.min(...this.visibleThreads().flatMap((thread) => {
-      const until = thread.snoozedUntil ? DateTime.toEpochMillis(thread.snoozedUntil) : NaN;
-      return until > now ? [until] : [];
-    }));
-    if (this.snoozeWake?.at === next) return;
-    if (this.snoozeWake) clearTimeout(this.snoozeWake.timer);
-    this.snoozeWake = Number.isFinite(next) ? { at: next, timer: setTimeout(() => { this.snoozeWake = null; this.emit(); }, Math.min(next - now + 50, 2 ** 31 - 1)) } : null;
+    const now = Date.now()
+    const next = Math.min(
+      ...this.visibleThreads().flatMap((thread) => {
+        const until = thread.snoozedUntil ? DateTime.toEpochMillis(thread.snoozedUntil) : NaN
+        return until > now ? [until] : []
+      }),
+    )
+    if (this.snoozeWake?.at === next) return
+    if (this.snoozeWake) clearTimeout(this.snoozeWake.timer)
+    this.snoozeWake = Number.isFinite(next)
+      ? {
+          at: next,
+          timer: setTimeout(
+            () => {
+              this.snoozeWake = null
+              this.emit()
+            },
+            Math.min(next - now + 50, 2 ** 31 - 1),
+          ),
+        }
+      : null
   }
-  async restoreComposerDraft(threadId: string, viewId = SIDEBAR_VIEW_ID): Promise<{ draft: ViewDraft; selection?: TextSelection | undefined }> {
-    this.requireView(viewId);
-    if (!this.client.connected || !this.server) throw new Error("Reconnect to T3 to recover this draft.");
-    if (threadId !== "new") this.requireThread(threadId);
-    const record = this.composerDrafts.claim(this.draftScope(), threadId, viewId);
+  async restoreComposerDraft(
+    threadId: string,
+    viewId = SIDEBAR_VIEW_ID,
+  ): Promise<{ draft: ViewDraft; selection?: TextSelection | undefined }> {
+    this.requireView(viewId)
+    if (!this.client.connected || !this.server)
+      throw new Error('Reconnect to T3 to recover this draft.')
+    if (threadId !== 'new') this.requireThread(threadId)
+    const record = this.composerDrafts.claim(this.draftScope(), threadId, viewId)
     // A reopened new-conversation draft returns to the machine it was written for, while that machine still has the repository.
-    const savedMachine = threadId === "new" ? record.draft.environmentId : undefined, view = this.requireView(viewId);
-    if (savedMachine && !view.draftEnvironmentId && this.client.remoteStatuses?.().some((entry) => entry.environmentId === savedMachine && entry.enabled)) {
-      const project = this.machineProjects(savedMachine)[0];
-      view.draftEnvironmentId = savedMachine; view.draftProjectId = project?.id; view.draftWorkspaceRoot = project?.workspaceRoot; delete view.workspaceChoice; this.emit();
+    const savedMachine = threadId === 'new' ? record.draft.environmentId : undefined,
+      view = this.requireView(viewId)
+    if (
+      savedMachine &&
+      !view.draftEnvironmentId &&
+      this.client
+        .remoteStatuses?.()
+        .some((entry) => entry.environmentId === savedMachine && entry.enabled)
+    ) {
+      const project = this.machineProjects(savedMachine)[0]
+      view.draftEnvironmentId = savedMachine
+      view.draftProjectId = project?.id
+      view.draftWorkspaceRoot = project?.workspaceRoot
+      delete view.workspaceChoice
+      this.emit()
     }
     for (const file of record.draft.attachments ?? []) {
-      let restored = file;
-      const bytes = this.composerDrafts.file(record, file.key);
+      let restored = file
+      const bytes = this.composerDrafts.file(record, file.key)
       // A draft moved to another machine re-uploads its kept copy there.
-      const elsewhere = !!file.attachment && file.environmentId !== undefined && file.environmentId !== this.attachmentEnvironment(threadId, viewId);
-      if ((!file.attachment || !this.uploads.has(file.attachment.id) || elsewhere) && bytes && !this.draftUploads.has(`${record.id}:${file.key}`)) {
-        try { restored = await this.completeDraftUpload(record, file, bytes, viewId, threadId); }
-        catch (cause) { if (!this.client.connected) throw cause; restored = { ...file, pending: true, error: describeError(cause) }; }
-      } else if (file.pending && !this.draftUploads.has(`${record.id}:${file.key}`)) restored = { ...file, pending: false, error: "Upload was interrupted before its file reached the extension. Attach it again." };
+      const elsewhere =
+        !!file.attachment &&
+        file.environmentId !== undefined &&
+        file.environmentId !== this.attachmentEnvironment(threadId, viewId)
+      if (
+        (!file.attachment || !this.uploads.has(file.attachment.id) || elsewhere) &&
+        bytes &&
+        !this.draftUploads.has(`${record.id}:${file.key}`)
+      ) {
+        try {
+          // oxlint-disable-next-line no-await-in-loop -- Restore uploads against the same draft in attachment order.
+          restored = await this.completeDraftUpload(record, file, bytes, viewId, threadId)
+        } catch (cause) {
+          if (!this.client.connected) throw cause
+          restored = { ...file, pending: true, error: describeError(cause) }
+        }
+      } else if (file.pending && !this.draftUploads.has(`${record.id}:${file.key}`))
+        restored = {
+          ...file,
+          pending: false,
+          error: 'Upload was interrupted before its file reached the extension. Attach it again.',
+        }
       // A recovery upload can finish after the user has removed a slot or attached another file.
       // Merge only into the original slot; never overwrite the current draft's attachment array.
-      if (restored !== file && record.draft.attachments?.includes(file)) this.composerDrafts.save(record, {
-        ...record.draft, attachments: record.draft.attachments.map(current => current === file ? restored : current),
-      }, record.selection);
-      const current = record.draft.attachments?.find(current => current.key === file.key);
-      if (!current || current.pending || current.attachment?.id !== restored.attachment?.id) continue;
-      if (restored.attachment && restored.environmentId === this.attachmentEnvironment(threadId, viewId)) {
-        const upload = this.uploads.get(restored.attachment.id);
-        if (upload) { upload.owners.add(viewId); upload.owners.add(`draft:${record.id}`); }
-        else this.uploads.set(restored.attachment.id, { attachment: restored.attachment, environmentId: restored.environmentId!, owners: new Set([viewId, `draft:${record.id}`]), sent: false });
+      if (restored !== file && record.draft.attachments?.includes(file))
+        this.composerDrafts.save(
+          record,
+          {
+            ...record.draft,
+            attachments: record.draft.attachments.map((current) =>
+              current === file ? restored : current,
+            ),
+          },
+          record.selection,
+        )
+      const current = record.draft.attachments?.find((existing) => existing.key === file.key)
+      if (!current || current.pending || current.attachment?.id !== restored.attachment?.id)
+        continue
+      if (
+        restored.attachment &&
+        restored.environmentId === this.attachmentEnvironment(threadId, viewId)
+      ) {
+        const upload = this.uploads.get(restored.attachment.id)
+        if (upload) {
+          upload.owners.add(viewId)
+          upload.owners.add(`draft:${record.id}`)
+        } else
+          this.uploads.set(restored.attachment.id, {
+            attachment: restored.attachment,
+            environmentId: restored.environmentId!,
+            owners: new Set([viewId, `draft:${record.id}`]),
+            sent: false,
+          })
       }
     }
-    return { draft: record.draft, selection: record.selection };
+    return { draft: record.draft, selection: record.selection }
   }
-  saveComposerDraft(threadId: string, draft: ViewDraft, selection: TextSelection | undefined, viewId = SIDEBAR_VIEW_ID): void {
-    this.requireView(viewId);
-    const known = this.composerDrafts.owned(this.draftScope(), threadId, viewId);
+  saveComposerDraft(
+    threadId: string,
+    draft: ViewDraft,
+    selection: TextSelection | undefined,
+    viewId = SIDEBAR_VIEW_ID,
+  ): void {
+    this.requireView(viewId)
+    const known = this.composerDrafts.owned(this.draftScope(), threadId, viewId)
     // Local durability must not depend on the server staying connected between input and save.
-    if (!this.client.connected && !known) throw new Error("Reconnect to T3 before opening this draft.");
-    if (threadId !== "new") {
+    if (!this.client.connected && !known)
+      throw new Error('Reconnect to T3 before opening this draft.')
+    if (threadId !== 'new') {
       if (this.client.connected) {
-        const thread = this.requireThread(threadId);
-        if (thread.lineage.sideChat === true && thread.archivedAt) return;
+        const thread = this.requireThread(threadId)
+        if (thread.lineage.sideChat === true && thread.archivedAt) return
       }
-      if (draft.text || draft.contexts.length || draft.attachments?.length) this.emptyThreads.delete(threadId);
+      if (draft.text || draft.contexts.length || draft.attachments?.length)
+        this.emptyThreads.delete(threadId)
     }
-    const record = known ?? this.composerDrafts.claim(this.draftScope(), threadId, viewId), owner = `draft:${record.id}`;
-    const attachments = draft.attachments?.map(file => {
-      const previous = record.draft.attachments?.find(old => old.key === file.key);
+    const record = known ?? this.composerDrafts.claim(this.draftScope(), threadId, viewId),
+      owner = `draft:${record.id}`
+    const attachments = draft.attachments?.map((file) => {
+      const previous = record.draft.attachments?.find((old) => old.key === file.key)
       // A final upload reply may beat a renderer save containing the earlier pending slot.
-      if (file.pending && previous?.attachment) return { ...previous, ...(file.contextId ? { contextId: file.contextId } : {}) };
-      if (!file.attachment) return file;
-      const upload = this.uploads.get(file.attachment.id);
-      if (!upload || !upload.owners.has(viewId) || upload.environmentId !== this.attachmentEnvironment(threadId, viewId)) throw new Error("Cannot save an attachment owned by another chat.");
-      this.composerDrafts.copyAttachmentFile(record, file.key, file.attachment.id);
-      return { ...file, attachment: upload.attachment, environmentId: upload.environmentId, ...((file.previewUrl ?? previous?.previewUrl) ? { previewUrl: (file.previewUrl ?? previous?.previewUrl)! } : {}) };
-    });
-    const retained = new Set(attachments?.flatMap(file => file.attachment ? [file.attachment.id] : []));
-    for (const [id, upload] of this.uploads) {
-      if (retained.has(id)) upload.owners.add(owner);
-      else if (upload.owners.has(owner)) void this.releaseAttachment(id, owner).catch(() => undefined);
-    }
-    const { environmentId: _renderer, ...text } = draft, machine = threadId === "new" ? this.draftMachine(this.requireView(viewId)) : undefined;
-    this.composerDrafts.save(record, { ...text, ...(attachments ? { attachments } : {}), ...(machine ? { environmentId: machine } : {}) }, selection);
-  }
-  private async completeDraftUpload(record: StoredComposerDraft, file: DraftAttachment, bytes: Uint8Array, viewId: string, threadId: string): Promise<DraftAttachment> {
-    const key = `${record.id}:${file.key}`, environmentId = this.attachmentEnvironment(threadId, viewId)!, target = this.remoteTarget(environmentId);
-    this.draftUploads.add(key);
-    const releaseLease = this.composerDrafts.retain(record);
-    try {
-      const attachment = await this.client.uploadAttachment(attachmentUploadInput(file.name, file.mimeType, bytes.byteLength), bytes, target);
-      const stillAttached = record.draft.attachments?.some(current => current.key === file.key);
-      if (!stillAttached || this.attachmentEnvironment(threadId, viewId) !== environmentId) {
-        await this.client.deleteAttachment(attachment.id, target).catch(() => undefined); throw new Error("The file was removed before its upload finished.");
+      if (file.pending && previous?.attachment)
+        return { ...previous, ...(file.contextId ? { contextId: file.contextId } : {}) }
+      if (!file.attachment) return file
+      const upload = this.uploads.get(file.attachment.id)
+      if (
+        !upload ||
+        !upload.owners.has(viewId) ||
+        upload.environmentId !== this.attachmentEnvironment(threadId, viewId)
+      )
+        throw new Error('Cannot save an attachment owned by another chat.')
+      this.composerDrafts.copyAttachmentFile(record, file.key, file.attachment.id)
+      return {
+        ...file,
+        attachment: upload.attachment,
+        environmentId: upload.environmentId,
+        ...((file.previewUrl ?? previous?.previewUrl)
+          ? { previewUrl: (file.previewUrl ?? previous?.previewUrl)! }
+          : {}),
       }
-      const { error: _error, ...source } = file;
-      const ready: DraftAttachment = { ...source, pending: false, attachment, environmentId,
-        ...(attachment.type === "image" ? { previewUrl: `data:${attachment.mimeType};base64,${Buffer.from(bytes).toString("base64")}` } : {}) };
-      this.uploads.set(attachment.id, { attachment, environmentId, owners: new Set([`draft:${record.id}`, ...(this.views.has(viewId) ? [viewId] : [])]), sent: false });
-      this.composerDrafts.save(record, { ...record.draft, attachments: record.draft.attachments!.map(current => current.key === file.key ? { ...ready, ...(current.contextId ? { contextId: current.contextId } : {}) } : current) }, record.selection);
-      this.composerDrafts.flush();
-      return ready;
-    } finally { this.draftUploads.delete(key); releaseLease(); }
+    })
+    const retained = new Set(
+      attachments?.flatMap((file) => (file.attachment ? [file.attachment.id] : [])),
+    )
+    for (const [id, upload] of this.uploads) {
+      if (retained.has(id)) upload.owners.add(owner)
+      else if (upload.owners.has(owner))
+        void this.releaseAttachment(id, owner).catch(() => undefined)
+    }
+    const { environmentId: _renderer, ...text } = draft,
+      machine = threadId === 'new' ? this.draftMachine(this.requireView(viewId)) : undefined
+    this.composerDrafts.save(
+      record,
+      {
+        ...text,
+        ...(attachments ? { attachments } : {}),
+        ...(machine ? { environmentId: machine } : {}),
+      },
+      selection,
+    )
+  }
+  private async completeDraftUpload(
+    record: StoredComposerDraft,
+    file: DraftAttachment,
+    bytes: Uint8Array,
+    viewId: string,
+    threadId: string,
+  ): Promise<DraftAttachment> {
+    const key = `${record.id}:${file.key}`,
+      environmentId = this.attachmentEnvironment(threadId, viewId)!,
+      target = this.remoteTarget(environmentId)
+    this.draftUploads.add(key)
+    const releaseLease = this.composerDrafts.retain(record)
+    try {
+      const attachment = await this.client.uploadAttachment(
+        attachmentUploadInput(file.name, file.mimeType, bytes.byteLength),
+        bytes,
+        target,
+      )
+      const stillAttached = record.draft.attachments?.some((current) => current.key === file.key)
+      if (!stillAttached || this.attachmentEnvironment(threadId, viewId) !== environmentId) {
+        await this.client.deleteAttachment(attachment.id, target).catch(() => undefined)
+        throw new Error('The file was removed before its upload finished.')
+      }
+      const { error: _error, ...source } = file
+      const ready: DraftAttachment = {
+        ...source,
+        pending: false,
+        attachment,
+        environmentId,
+        ...(attachment.type === 'image'
+          ? {
+              previewUrl: `data:${attachment.mimeType};base64,${Buffer.from(bytes).toString('base64')}`,
+            }
+          : {}),
+      }
+      this.uploads.set(attachment.id, {
+        attachment,
+        environmentId,
+        owners: new Set([`draft:${record.id}`, ...(this.views.has(viewId) ? [viewId] : [])]),
+        sent: false,
+      })
+      this.composerDrafts.save(
+        record,
+        {
+          ...record.draft,
+          attachments: Array.from(record.draft.attachments!, (current) =>
+            current.key === file.key
+              ? { ...ready, ...(current.contextId ? { contextId: current.contextId } : {}) }
+              : current,
+          ),
+        },
+        record.selection,
+      )
+      this.composerDrafts.flush()
+      return ready
+    } finally {
+      this.draftUploads.delete(key)
+      releaseLease()
+    }
   }
   /**
    * Whether a too-large picked file may become its local path here (T3 Code's Full-access rule): the conversation
    * or draft is on this computer's server, in Full access, and no managed policy denies it.
    */
   localFilePathsAllowed(viewId = SIDEBAR_VIEW_ID): boolean {
-    const view = this.requireView(viewId);
-    if (!this.attachmentsAreLocal(viewId)) return false;
-    const thread = this.findThread(view.activeThreadId);
-    const config = thread ? this.configForThread(thread.id) : this.draftConfig(view);
-    return canInsertLocalFilePaths({ runtimeMode: thread?.runtimeMode ?? view.draftRuntimeMode, fullAccessDenied: !!managedRuntimeModeDenial(config?.managedPolicy, "full-access"), local: true });
+    const view = this.requireView(viewId)
+    if (!this.attachmentsAreLocal(viewId)) return false
+    const thread = this.findThread(view.activeThreadId)
+    const config = thread ? this.configForThread(thread.id) : this.draftConfig(view)
+    return canInsertLocalFilePaths({
+      runtimeMode: thread?.runtimeMode ?? view.draftRuntimeMode,
+      fullAccessDenied: !!managedRuntimeModeDenial(config?.managedPolicy, 'full-access'),
+      local: true,
+    })
   }
   /** Whether this view's attachments go to the server on this machine, where a local file path names the same file. */
   attachmentsAreLocal(viewId = SIDEBAR_VIEW_ID): boolean {
-    return !this.remoteTarget(this.attachmentEnvironment(this.requireView(viewId).activeThreadId, viewId));
+    return !this.remoteTarget(
+      this.attachmentEnvironment(this.requireView(viewId).activeThreadId, viewId),
+    )
   }
-  async uploadAttachment(name: string, mimeType: string, bytes: Uint8Array, viewId = SIDEBAR_VIEW_ID, threadId?: string, slotKey?: string): Promise<DraftAttachment> {
-    const view = this.requireView(viewId);
-    if (!this.client.connected || !this.server) throw new Error("T3 is disconnected. Retry after reconnecting.");
-    if (threadId && view.activeThreadId !== threadId) throw new Error("The conversation changed before the file could be attached.");
-    if (view.activeThreadId) this.emptyThreads.delete(view.activeThreadId);
-    const input = attachmentUploadInput(name, mimeType, bytes.byteLength);
-    const draftThreadId = threadId ?? view.activeThreadId ?? "new";
-    const environmentId = this.attachmentEnvironment(draftThreadId, viewId)!, target = this.remoteTarget(environmentId);
-    const record = this.composerDrafts.owned(this.draftScope(), draftThreadId, viewId);
+  async uploadAttachment(
+    name: string,
+    mimeType: string,
+    bytes: Uint8Array,
+    viewId = SIDEBAR_VIEW_ID,
+    threadId?: string,
+    slotKey?: string,
+  ): Promise<DraftAttachment> {
+    const view = this.requireView(viewId)
+    if (!this.client.connected || !this.server)
+      throw new Error('T3 is disconnected. Retry after reconnecting.')
+    if (threadId && view.activeThreadId !== threadId)
+      throw new Error('The conversation changed before the file could be attached.')
+    if (view.activeThreadId) this.emptyThreads.delete(view.activeThreadId)
+    const input = attachmentUploadInput(name, mimeType, bytes.byteLength)
+    const draftThreadId = threadId ?? view.activeThreadId ?? 'new'
+    const environmentId = this.attachmentEnvironment(draftThreadId, viewId)!,
+      target = this.remoteTarget(environmentId)
+    const record = this.composerDrafts.owned(this.draftScope(), draftThreadId, viewId)
     if (record) {
-      const key = slotKey ?? randomUUID();
-      const file: DraftAttachment = record.draft.attachments?.find(file => file.key === key) ?? { key, name: input.name, mimeType: input.mimeType, sizeBytes: input.sizeBytes, pending: true, contextId: `${input.type === "image" ? "image" : "file"}_${randomUUID()}` };
-      if (!record.draft.attachments?.some(file => file.key === key)) this.composerDrafts.save(record, { ...record.draft, attachments: [...(record.draft.attachments ?? []), file] }, record.selection);
-      this.composerDrafts.keepFile(record, key, bytes); this.composerDrafts.flush();
+      const key = slotKey ?? randomUUID()
+      const file: DraftAttachment = record.draft.attachments?.find(
+        (candidate) => candidate.key === key,
+      ) ?? {
+        key,
+        name: input.name,
+        mimeType: input.mimeType,
+        sizeBytes: input.sizeBytes,
+        pending: true,
+        contextId: `${input.type === 'image' ? 'image' : 'file'}_${randomUUID()}`,
+      }
+      if (!record.draft.attachments?.some((candidate) => candidate.key === key))
+        this.composerDrafts.save(
+          record,
+          { ...record.draft, attachments: [...(record.draft.attachments ?? []), file] },
+          record.selection,
+        )
+      this.composerDrafts.keepFile(record, key, bytes)
+      this.composerDrafts.flush()
       // The file is already kept here; while the chosen machine is away it waits and is uploaded once it reconnects.
-      if (target && !this.machineConnected(target)) return { ...file, pending: true, error: "Waiting for the machine to reconnect." };
-      return this.completeDraftUpload(record, file, bytes, viewId, draftThreadId);
+      if (target && !this.machineConnected(target))
+        return { ...file, pending: true, error: 'Waiting for the machine to reconnect.' }
+      return this.completeDraftUpload(record, file, bytes, viewId, draftThreadId)
     }
-    const attachment = await this.client.uploadAttachment(input, bytes, target);
-    if (!this.views.has(viewId) || this.attachmentEnvironment(draftThreadId, viewId) !== environmentId) {
-      await this.client.deleteAttachment(attachment.id, target).catch(() => undefined); throw new Error("The chat closed before its file could be attached.");
+    const attachment = await this.client.uploadAttachment(input, bytes, target)
+    if (
+      !this.views.has(viewId) ||
+      this.attachmentEnvironment(draftThreadId, viewId) !== environmentId
+    ) {
+      await this.client.deleteAttachment(attachment.id, target).catch(() => undefined)
+      throw new Error('The chat closed before its file could be attached.')
     }
-    this.uploads.set(attachment.id, { attachment, environmentId, owners: new Set([viewId]), sent: false });
-    return { key: attachment.id, name: attachment.name, mimeType: attachment.mimeType, sizeBytes: attachment.sizeBytes, attachment, environmentId,
-      ...(attachment.type === "image" ? { previewUrl: `data:${attachment.mimeType};base64,${Buffer.from(bytes).toString("base64")}` } : {}) };
+    this.uploads.set(attachment.id, {
+      attachment,
+      environmentId,
+      owners: new Set([viewId]),
+      sent: false,
+    })
+    return {
+      key: attachment.id,
+      name: attachment.name,
+      mimeType: attachment.mimeType,
+      sizeBytes: attachment.sizeBytes,
+      attachment,
+      environmentId,
+      ...(attachment.type === 'image'
+        ? {
+            previewUrl: `data:${attachment.mimeType};base64,${Buffer.from(bytes).toString('base64')}`,
+          }
+        : {}),
+    }
   }
   async releaseAttachment(id: string, viewId = SIDEBAR_VIEW_ID): Promise<void> {
-    const upload = this.uploads.get(id); if (!upload?.owners.delete(viewId) || upload.owners.size) return;
-    this.uploads.delete(id);
-    const local = upload.environmentId === this.server?.descriptor.environmentId;
-    if (!upload.sent && this.client.connected && local) await this.client.deleteAttachment(id);
+    const upload = this.uploads.get(id)
+    if (!upload?.owners.delete(viewId) || upload.owners.size) return
+    this.uploads.delete(id)
+    const local = upload.environmentId === this.server?.descriptor.environmentId
+    if (!upload.sent && this.client.connected && local) await this.client.deleteAttachment(id)
     // The remote may be disconnected or unpaired; a failed cleanup must not fail the caller.
-    else if (!upload.sent && this.remoteTarget(upload.environmentId)) await this.client.deleteAttachment(id, upload.environmentId).catch(() => undefined);
+    else if (!upload.sent && this.remoteTarget(upload.environmentId))
+      await this.client.deleteAttachment(id, upload.environmentId).catch(() => undefined)
+  }
+  private readonly requestGuard = new AsyncLocalStorage<{ check: () => void; active: boolean }>()
+  guardRequest<T>(check: () => void, work: () => Promise<T>) {
+    check()
+    const scope = { check, active: true }
+    return this.requestGuard.run(scope, work).finally(() => {
+      scope.active = false
+    })
   }
   private enqueue<T>(action: () => Promise<T>): Promise<T> {
+    const scope = this.requestGuard.getStore()
+    const guard = scope?.active ? scope.check : undefined
     const next = this.chain.then(() => {
-      if (this.disposed) throw new Error("T3 extension is closed.");
-      return action();
-    });
-    this.chain = next.catch(() => undefined);
-    return next;
+      guard?.()
+      if (this.disposed) throw new Error('T3 extension is closed.')
+      return this.requestGuard.exit(action)
+    })
+    this.chain = next.catch(() => undefined)
+    return next
   }
-  start(): Promise<void> { return this.enqueue(() => this.connect(false)); }
-  reconnect(): Promise<void> { return this.enqueue(() => this.connect(false)); }
-  pairNow(): Promise<void> { return this.enqueue(() => this.connect(true)); }
-  refreshAppearance(): void { this.emit(); }
+  start(): Promise<void> {
+    return this.enqueue(() => this.connect(false))
+  }
+  reconnect(): Promise<void> {
+    return this.enqueue(() => this.connect(false))
+  }
+  pairNow(): Promise<void> {
+    return this.enqueue(() => this.connect(true))
+  }
+  refreshAppearance(): void {
+    this.emit()
+  }
   /** Remote connection states changed; their sessions arrive through the merged shell stream. */
   remoteEnvironmentsChanged(): void {
-    if (this.disposed) return;
+    if (this.disposed) return
     void this.enqueue(async () => {
       // A lost remote ends its thread streams; keep the last transcript and resubscribe once it reconnects.
       // Window remotes are only resolved once a machine is paired.
-      if (!this.workspaceRemoteKeys.size && this.client.remoteStatuses?.().length) await this.refreshRepositoryIdentities().catch(() => undefined);
-      for (const [id, state] of this.threads) if (state.subscription && this.remoteThread(id) && !this.remoteConnected(id)) {
-        const subscription = state.subscription; state.subscription = null; await subscription().catch(() => undefined);
-      }
-      if (this.client.connected) await this.syncThreadSubscriptions().catch(() => undefined);
-      await this.syncCloneStreams();
-      this.emit();
-    }).catch(() => undefined);
+      if (!this.workspaceRemoteKeys.size && this.client.remoteStatuses?.().length)
+        await this.refreshRepositoryIdentities().catch(() => undefined)
+      for (const [id, state] of this.threads)
+        if (state.subscription && this.remoteThread(id) && !this.remoteConnected(id)) {
+          const subscription = state.subscription
+          state.subscription = null
+          await subscription().catch(() => undefined)
+        }
+      if (this.pendingPage && this.phase === 'ready') this.reconcileRemovedThreads()
+      if (this.client.connected) await this.syncThreadSubscriptions().catch(() => undefined)
+      await this.syncCloneStreams()
+      this.emit()
+    }).catch(() => undefined)
   }
   /** Live state of subagents, by child thread: loaded parent transcripts first, then parents' background rosters. */
-  private subagentActivity(): Map<string, { readonly status: string; readonly startedAt: string | null }> {
-    const activity = new Map<string, { status: string; startedAt: string | null }>();
-    for (const state of this.threads.values()) for (const subagent of state.projection?.subagents ?? [])
-      if (subagent.childThreadId) activity.set(subagent.childThreadId, { status: subagent.status, startedAt: subagent.startedAt ? DateTime.formatIso(subagent.startedAt) : null });
-    for (const thread of this.allThreads()) for (const task of thread.pendingBackgroundTasks ?? [])
-      if (task.kind === "subagent" && "childThreadId" in task && task.childThreadId && !activity.has(task.childThreadId)) activity.set(task.childThreadId, { status: "running", startedAt: null });
-    return activity;
+  private subagentActivity(): Map<
+    string,
+    { readonly status: string; readonly startedAt: string | null }
+  > {
+    const activity = new Map<string, { status: string; startedAt: string | null }>()
+    for (const state of this.threads.values())
+      for (const subagent of state.projection?.subagents ?? [])
+        if (subagent.childThreadId)
+          activity.set(subagent.childThreadId, {
+            status: subagent.status,
+            startedAt: subagent.startedAt ? DateTime.formatIso(subagent.startedAt) : null,
+          })
+    for (const thread of this.allThreads())
+      for (const task of thread.pendingBackgroundTasks ?? [])
+        if (
+          task.kind === 'subagent' &&
+          'childThreadId' in task &&
+          task.childThreadId &&
+          !activity.has(task.childThreadId)
+        )
+          activity.set(task.childThreadId, { status: 'running', startedAt: null })
+    return activity
   }
-  private environmentsSection(): Pick<HostStateSnapshot, "environments"> {
-    const statuses = this.client.remoteStatuses?.();
-    if (!statuses) return {};
-    const now = Date.now(), descriptor = this.server?.descriptor;
-    const rows = statuses.map((entry): EnvironmentRow => {
-      const status = environmentDisplayStatus(entry, now);
-      const detail = status === "expiring" && entry.expiresAt !== null ? expiryLabel(entry.expiresAt, now) : status === "reconnecting" || status === "expired" ? entry.error : undefined;
-      const config = this.client.configForEnvironment?.(entry.environmentId);
-      return { environmentId: entry.environmentId, label: entry.label, host: hostOf(entry.httpBaseUrl), status, expiresAt: entry.expiresAt,
-        ignored: entry.ignoredStatus === status, ...(entry.state === "connected" && config?.environment?.capabilities?.environmentName === true && this.client.settingsWritable?.(entry.environmentId) !== false ? { canRename: true } : {}), ...(this.client.configForEnvironment?.(entry.environmentId)?.managedPolicy?.organization ? { managedOrganization: this.client.configForEnvironment!(entry.environmentId)!.managedPolicy!.organization } : {}), ...(entry.serverVersion ? { serverVersion: entry.serverVersion } : {}), ...(detail ? { detail } : {}) };
-    });
-    return { environments: { rows, indicator: environmentIndicator(rows),
-      ...(descriptor && this.server ? { local: { label: this.localLabel() ?? descriptor.label, host: hostOf(this.server.origin), serverVersion: descriptor.serverVersion,
-        ...(this.client.connected && this.client.config?.environment?.capabilities?.environmentName === true && grantsSettingsWrite(this.localScopes) ? { canRename: true } : {}) } } : {}) } };
+  private environmentsSection(): Pick<HostStateSnapshot, 'environments'> {
+    const statuses = this.client.remoteStatuses?.()
+    if (!statuses) return {}
+    const now = Date.now(),
+      descriptor = this.server?.descriptor
+    const rows = Array.from(statuses, (entry): EnvironmentRow => {
+      const status = environmentDisplayStatus(entry, now)
+      const detail =
+        status === 'expiring' && entry.expiresAt !== null
+          ? expiryLabel(entry.expiresAt, now)
+          : status === 'reconnecting' || status === 'expired'
+            ? entry.error
+            : undefined
+      const config = this.client.configForEnvironment?.(entry.environmentId)
+      return {
+        environmentId: entry.environmentId,
+        label: entry.label,
+        host: hostOf(entry.httpBaseUrl),
+        status,
+        expiresAt: entry.expiresAt,
+        ignored: entry.ignoredStatus === status,
+        ...(entry.state === 'connected' &&
+        config?.environment?.capabilities?.environmentName === true &&
+        this.client.settingsWritable?.(entry.environmentId) !== false
+          ? { canRename: true }
+          : {}),
+        ...(this.client.configForEnvironment?.(entry.environmentId)?.managedPolicy?.organization
+          ? {
+              managedOrganization: this.client.configForEnvironment(entry.environmentId)!
+                .managedPolicy!.organization,
+            }
+          : {}),
+        ...(entry.serverVersion ? { serverVersion: entry.serverVersion } : {}),
+        ...(detail ? { detail } : {}),
+      }
+    })
+    return {
+      environments: {
+        rows,
+        indicator: environmentIndicator(rows),
+        ...(descriptor && this.server
+          ? {
+              local: {
+                label: this.localLabel() ?? descriptor.label,
+                host: hostOf(this.server.origin),
+                serverVersion: descriptor.serverVersion,
+                ...(this.client.connected &&
+                this.client.config?.environment?.capabilities?.environmentName === true &&
+                grantsSettingsWrite(this.localScopes)
+                  ? { canRename: true }
+                  : {}),
+              },
+            }
+          : {}),
+      },
+    }
   }
   /** T3 0.1.15 renames a machine live; its config carries the current name, discovery only the one it started with. */
   private localLabel(): string | undefined {
-    return this.client.config?.environment?.label || undefined;
+    return this.client.config?.environment?.label || undefined
   }
   private remoteConnected(id: string): boolean {
-    const remote = this.remoteThread(id);
-    return !remote || this.client.remoteStatuses?.().some(status => status.environmentId === remote.environmentId && status.state === "connected") === true;
+    const remote = this.remoteThread(id)
+    return (
+      !remote ||
+      this.client
+        .remoteStatuses?.()
+        .some(
+          (status) => status.environmentId === remote.environmentId && status.state === 'connected',
+        ) === true
+    )
   }
 
   private async stopSubscriptions(): Promise<void> {
-    this.archiveGeneration += 1; this.archiveLoad = null; this.archiveError = undefined; this.archiveStale = false;
-    for (const viewId of this.sessionSearches.keys()) this.cancelSessionSearch(viewId);
-    this.scheduledGeneration += 1;
-    await this.scheduledSubscription?.(); this.scheduledSubscription = null;
-    this.scheduledTasks = []; this.scheduledTasksLoading = true; this.scheduledTaskError = undefined;
-    const shell = this.shellSubscription;
-    if (this.archiveRefresh) { clearTimeout(this.archiveRefresh); this.archiveRefresh = null; }
-    const threads = [...this.threads.values()]; this.threads.clear();
-    for (const state of threads) this.retainHistory(state);
-    this.shellSubscription = null;
-    await shell?.();
-    for (const state of threads) { await state.subscription?.(); await state.promptSuggestionSubscription?.(); }
+    this.archiveGeneration += 1
+    this.archiveLoad = null
+    this.archiveError = undefined
+    this.archiveStale = false
+    for (const viewId of this.sessionSearches.keys()) this.cancelSessionSearch(viewId)
+    this.scheduledGeneration += 1
+    await this.scheduledSubscription?.()
+    this.scheduledSubscription = null
+    this.scheduledTasks = []
+    this.scheduledTasksLoading = true
+    this.scheduledTaskError = undefined
+    const shell = this.shellSubscription
+    if (this.archiveRefresh) {
+      clearTimeout(this.archiveRefresh)
+      this.archiveRefresh = null
+    }
+    const threads = [...this.threads.values()]
+    this.threads.clear()
+    for (const state of threads) this.retainHistory(state)
+    this.shellSubscription = null
+    await shell?.()
+    await Promise.all(
+      threads.map(async (state) => {
+        await state.subscription?.()
+        await state.promptSuggestionSubscription?.()
+      }),
+    )
   }
   private async connect(forcePair: boolean): Promise<void> {
     // A session-wide MCP app approval belongs to one connected session, not to the next one.
-    clearMcpAppSessionApprovals();
-    await this.stopSubscriptions();
-    this.peerLists.clear(); this.peerListErrors.clear();
-    await this.client.disconnect();
-    this.setPhase("discovering");
-    const discovered = await (this.options.discover ?? discoverServer)(this.options.home, this.options.serverStartupHint);
-    if (!discovered.ok) { this.setPhase("no-server", discovered.reason, discovered.problem); return; }
-    if (this.server?.descriptor.environmentId !== discovered.server.descriptor.environmentId) {
-      this.shell = null; this.archive = null;
-      this.repositoryIdentities.clear();
-      for (const view of this.views.values()) { delete view.workspaceChoice; Object.assign(view, blankView()); }
-      this.retainedHistory.clear();
+    clearMcpAppSessionApprovals()
+    await this.stopSubscriptions()
+    this.peerLists.clear()
+    this.peerListErrors.clear()
+    await this.client.disconnect()
+    this.setPhase('discovering')
+    const discovered = await (this.options.discover ?? discoverServer)(
+      this.options.home,
+      this.options.serverStartupHint,
+    )
+    if (!discovered.ok) {
+      this.setPhase('no-server', discovered.reason, discovered.problem)
+      return
     }
-    this.server = discovered.server;
+    if (this.server?.descriptor.environmentId !== discovered.server.descriptor.environmentId) {
+      this.shell = null
+      this.archive = null
+      this.repositoryIdentities.clear()
+      this.conversations.reset()
+      this.sidebarChat = false
+      this.restoredEnvironment = undefined
+      this.savedPage = undefined
+      this.pendingPage = undefined
+      for (const view of this.views.values()) {
+        delete view.workspaceChoice
+        Object.assign(view, blankView())
+      }
+      this.retainedHistory.clear()
+    }
+    this.server = discovered.server
     try {
-      const stored = forcePair ? null : await this.options.credentials.get();
-      // Bind the credential to the address it was issued for. The environment id alone is the
-      // server's own claim and is not secret — it travels in every shareable thread link — so a
-      // server that merely asserts a familiar id must not receive this machine's bearer token.
-      const sameServer = stored !== null && stored.environmentId === this.server.descriptor.environmentId
-        && sameOrigin(stored.origin, this.server.origin);
-      if (stored && sameServer) {
-        this.setPhase("connecting");
-        this.localScopes = stored.scopes;
-        try { await this.client.connect(this.server, stored.accessToken); }
-        catch (cause) {
-          if (!authFailure(cause)) throw cause;
-          await this.options.credentials.clear();
-        }
+      this.localScopes = await connectEnvironment(
+        this.options,
+        this.client,
+        this.server,
+        forcePair,
+        (phase) => this.setPhase(phase),
+      )
+      if (this.disposed) {
+        await this.client.disconnect()
+        return
       }
-      if (!this.client.connected) {
-        this.setPhase("pairing");
-        const session = await (this.options.pair ?? pairWithServer)({ home: this.options.home,
-          origin: this.server.origin, environmentId: this.server.descriptor.environmentId });
-        await this.options.credentials.save(session);
-        this.setPhase("connecting");
-        this.localScopes = session.scopes;
-        await this.client.connect(this.server, session.accessToken);
-      }
-      if (this.disposed) { await this.client.disconnect(); return; }
-      this.shell = await this.client.snapshotShell();
-      await this.refreshRepositoryIdentities();
-      this.shellSubscription = await this.client.subscribeShell((item) => this.handleShell(item));
-      await this.reconcileViews(true);
-      this.setPhase("ready");
-      void this.worktrees?.refresh().catch(() => {});
-      void this.fetchArchive().catch(() => {}); // Archive failures must not block chat startup.
-      await this.loadScheduledTasks();
+      this.shell = await this.client.snapshotShell()
+      await this.refreshRepositoryIdentities()
+      const generation = this.archiveGeneration
+      this.shellSubscription = await this.client.subscribeShell((item) => {
+        if (!this.disposed && generation === this.archiveGeneration) this.handleShell(item)
+      })
+      await this.reconcileViews(true)
+      this.setPhase('ready')
+      void this.worktrees?.refresh().catch(() => {})
+      void this.fetchArchive().catch(() => {}) // Archive failures must not block chat startup.
+      await this.loadScheduledTasks()
     } catch (cause) {
-      const kind = cause instanceof PairingError ? cause.kind : this.phase === "pairing" ? "pairing" : "connection";
-      this.setPhase("error", describeError(cause), { kind });
+      const kind =
+        cause instanceof PairingError
+          ? cause.kind
+          : this.phase === 'pairing'
+            ? 'pairing'
+            : 'connection'
+      this.setPhase('error', describeError(cause), { kind })
     }
   }
   private async recoverConnection(): Promise<void> {
+    /* oxlint-disable no-await-in-loop -- Reconnect only if the previous attempt failed. */
     for (let attempt = 0; attempt < 3 && !this.disposed; attempt += 1) {
-      this.setPhase("connecting", "Connection lost. Reconnecting…");
-      await new Promise((resolve) => setTimeout(resolve, (this.options.reconnectDelayMs ?? 1000) * (attempt + 1)));
-      if (this.disposed) return;
-      await this.connect(false); // Re-discovers the origin and recreates every subscription.
-      if (this.client.connected && this.phase === "ready") return;
+      this.setPhase('connecting', 'Connection lost. Reconnecting…')
+      await new Promise((done) =>
+        setTimeout(done, (this.options.reconnectDelayMs ?? 1000) * (attempt + 1)),
+      )
+      if (this.disposed) return
+      await this.connect(false) // Re-discovers the origin and recreates every subscription.
+      if (this.client.connected && this.phase === 'ready') return
     }
+    /* oxlint-enable no-await-in-loop */
   }
   private handleShell(item: OrchestrationV2ShellStreamItem): void {
-    if (item.kind === "synchronized") return;
+    if (item.kind === 'synchronized') return
     // T3 0.1.8 added `snapshot-required`: a resume gap the server cannot replay. It only arrives
     // for a subscription that asked for `httpSnapshotFallback`, which this client never does
     // (`t3Client.subscribeShell`), so there is no cursor to reload. Ignore it rather than treat it
     // as a delta, which would read fields it does not carry.
-    if (item.kind === "snapshot-required") return;
-    const previousWorkspaces = this.worktreeScopeKey();
-    if (item.kind === "snapshot") {
-      this.shell = ShellState.mergeShellSnapshotProjects(this.shell, item.snapshot,
-        item.resolvedRepositoryIdentityRoots === undefined ? undefined : { resolvedRepositoryIdentityRoots: item.resolvedRepositoryIdentityRoots });
+    if (item.kind === 'snapshot-required') return
+    const previousWorkspaces = this.worktreeScopeKey()
+    if (item.kind === 'snapshot') {
+      this.shell = ShellState.mergeShellSnapshotProjects(
+        this.shell,
+        item.snapshot,
+        item.resolvedRepositoryIdentityRoots === undefined
+          ? undefined
+          : { resolvedRepositoryIdentityRoots: item.resolvedRepositoryIdentityRoots },
+      )
     } else if (this.shell) {
       // T3 0.1.5 removed the archive subscription; archive moves arrive here, or only as an active removal.
-      const leavesActive = (item.kind === "thread.updated" && item.location === "archive")
-        || (item.kind === "thread.removed" && this.shell.threads.some((thread) => thread.id === item.threadId));
-      const entersActive = item.kind === "thread.updated" && item.location === "active" && this.archive?.threads.some((thread) => thread.id === item.thread.id);
+      const leavesActive =
+        (item.kind === 'thread.updated' && item.location === 'archive') ||
+        (item.kind === 'thread.removed' &&
+          this.shell.threads.some((thread) => thread.id === item.threadId))
+      const entersActive =
+        item.kind === 'thread.updated' &&
+        item.location === 'active' &&
+        this.archive?.threads.some((thread) => thread.id === item.thread.id)
       // `cursor` and `thread.patched` arrive only for `acceptShellDeltas`, which `t3Client.subscribeShell` never sends.
-      if ((item.kind === "thread.updated" || item.kind === "thread.removed") && item.location === "archive") this.handleArchive(item);
-      this.shell = ShellState.applyShellStreamEvent(this.shell, item);
-      if (entersActive && this.archive) this.archive = { ...this.archive, threads: this.archive.threads.filter((thread) => thread.id !== item.thread.id) };
-      if (leavesActive) this.scheduleArchiveRefresh();
+      if (
+        (item.kind === 'thread.updated' || item.kind === 'thread.removed') &&
+        item.location === 'archive'
+      )
+        this.handleArchive(item)
+      this.shell = ShellState.applyShellStreamEvent(this.shell, item)
+      if (entersActive && this.archive)
+        this.archive = {
+          ...this.archive,
+          threads: this.archive.threads.filter((thread) => thread.id !== item.thread.id),
+        }
+      if (leavesActive) this.scheduleArchiveRefresh()
     }
-    this.reconcileRemovedThreads();
-    this.scheduleEmit();
-    if (previousWorkspaces !== this.worktreeScopeKey()) this.scheduleWorktreeRefresh();
+    this.reconcileRemovedThreads()
+    this.scheduleEmit()
+    if (previousWorkspaces !== this.worktreeScopeKey()) this.scheduleWorktreeRefresh()
   }
   private worktreeScopeKey(): string {
-    const projects = this.visibleProjects();
-    const ids = new Set(projects.map(project => project.id));
+    const projects = this.visibleProjects()
+    const ids = new Set(projects.map((project) => project.id))
     return JSON.stringify([
-      projects.map(project => [project.id, project.workspaceRoot, project.scripts]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
-      [...new Set(this.allThreads().filter(thread => ids.has(thread.projectId) && thread.worktreePath).map(thread => thread.worktreePath!))].sort(),
-    ]);
+      projects
+        .map((project) => [project.id, project.workspaceRoot, project.scripts] as const)
+        .toSorted((a, b) => a[0].localeCompare(b[0])),
+      [
+        ...new Set(
+          this.allThreads()
+            .filter((thread) => ids.has(thread.projectId) && thread.worktreePath)
+            .map((thread) => thread.worktreePath!),
+        ),
+      ].toSorted(),
+    ])
   }
-  loadArchive(): Promise<void> { return this.archive ? Promise.resolve() : this.fetchArchive(); }
+  loadArchive(): Promise<void> {
+    return this.archive ? Promise.resolve() : this.fetchArchive()
+  }
   /** Coalesces archive refetches; the server no longer streams archive changes. */
   private scheduleArchiveRefresh(): void {
-    if (this.archive === null || this.disposed || this.archiveRefresh) return;
+    if (this.archive === null || this.disposed || this.archiveRefresh) return
     this.archiveRefresh = setTimeout(() => {
-      this.archiveRefresh = null;
-      if (this.archiveLoad) { this.archiveStale = true; return; }
-      void this.fetchArchive().catch(() => {});
-    }, this.options.archiveRefreshDelayMs ?? 300);
+      this.archiveRefresh = null
+      if (this.archiveLoad) {
+        this.archiveStale = true
+        return
+      }
+      void this.fetchArchive().catch(() => {})
+    }, this.options.archiveRefreshDelayMs ?? 300)
   }
   private fetchArchive(): Promise<void> {
-    if (this.disposed) return Promise.resolve();
-    if (this.archiveLoad) return this.archiveLoad;
-    const generation = this.archiveGeneration;
-    this.archiveError = undefined;
-    const current = () => !this.disposed && generation === this.archiveGeneration;
+    if (this.disposed) return Promise.resolve()
+    if (this.archiveLoad) return this.archiveLoad
+    const generation = this.archiveGeneration
+    this.archiveError = undefined
+    const current = () => !this.disposed && generation === this.archiveGeneration
     this.archiveLoad = (async () => {
       try {
-        const snapshot = await this.client.snapshotArchive();
-        if (!current()) return;
-        this.archive = snapshot;
-        this.reconcileRemovedThreads();
+        const snapshot = await this.client.snapshotArchive()
+        if (!current()) return
+        this.archive = snapshot
+        // A local archive is not authoritative for a pending remote session.
+        this.reconcileRemovedThreads()
       } catch (cause) {
-        if (current()) this.archiveError = describeError(cause);
-        throw cause;
+        if (current()) this.archiveError = describeError(cause)
+        throw cause
       } finally {
         if (current()) {
-          this.archiveLoad = null; this.emit();
-          if (this.archiveStale) { this.archiveStale = false; this.scheduleArchiveRefresh(); }
+          this.archiveLoad = null
+          this.emit()
+          if (this.archiveStale) {
+            this.archiveStale = false
+            this.scheduleArchiveRefresh()
+          }
         }
       }
-    })();
-    this.emit();
-    return this.archiveLoad;
+    })()
+    this.emit()
+    return this.archiveLoad
   }
-  private handleArchive(item: Extract<OrchestrationV2ShellStreamItem, { kind: "thread.updated" | "thread.removed" }>): void {
+  private handleArchive(
+    item: Extract<OrchestrationV2ShellStreamItem, { kind: 'thread.updated' | 'thread.removed' }>,
+  ): void {
     if (this.archive && item.sequence > this.archive.snapshotSequence) {
-      const id = item.kind === "thread.updated" ? item.thread.id : item.threadId;
-      this.archive = { ...this.archive, snapshotSequence: item.sequence,
-        threads: [...this.archive.threads.filter((thread) => thread.id !== id), ...(item.kind === "thread.updated" ? [item.thread] : [])] };
+      const id = item.kind === 'thread.updated' ? item.thread.id : item.threadId
+      this.archive = {
+        ...this.archive,
+        snapshotSequence: item.sequence,
+        threads: [
+          ...this.archive.threads.filter((thread) => thread.id !== id),
+          ...(item.kind === 'thread.updated' ? [item.thread] : []),
+        ],
+      }
     }
-    this.reconcileRemovedThreads();
-    this.scheduleEmit();
+    this.reconcileRemovedThreads()
+    this.scheduleEmit()
   }
-  private memo<T>(key: string, compute: () => T): T {
-    if (!this.derived) return compute();
-    if (this.derived.has(key)) return this.derived.get(key) as T;
-    const value = compute(); this.derived.set(key, value); return value;
+  private memo<K extends keyof DerivedState>(
+    key: K,
+    compute: () => DerivedState[K],
+  ): DerivedState[K] {
+    if (!this.derived) return compute()
+    return (this.derived[key] ??= compute())
   }
-  private allThreads(): ReadonlyArray<OrchestrationV2ThreadShell> { return this.memo("allThreads", () => this.computeAllThreads()); }
+  private allThreads(): ReadonlyArray<OrchestrationV2ThreadShell> {
+    return this.memo('allThreads', () => this.computeAllThreads())
+  }
   private computeAllThreads(): ReadonlyArray<OrchestrationV2ThreadShell> {
-    const active = this.shell?.threads ?? [];
-    const activeIds = new Set(active.map((thread) => thread.id));
-    return [...active, ...(this.archive?.threads ?? this.shell?.archivedThreads ?? []).filter((thread) => !activeIds.has(thread.id))];
+    const active = this.shell?.threads ?? []
+    const activeIds = new Set(active.map((thread) => thread.id))
+    return [
+      ...active,
+      ...(this.archive?.threads ?? this.shell?.archivedThreads ?? []).filter(
+        (thread) => !activeIds.has(thread.id),
+      ),
+    ]
   }
   private workspaceRoots(): ReadonlyArray<string> {
-    const root = this.options.workspaceRoot?.();
-    return this.options.workspaceRoots?.() ?? (root ? [root] : []);
+    const root = this.options.workspaceRoot?.()
+    return this.options.workspaceRoots?.() ?? (root ? [root] : [])
   }
   private pathIdentity(path: string): string {
-    const absolute = resolve(path);
-    let identity = this.pathIdentities.get(absolute);
+    const absolute = resolve(path)
+    let identity = this.pathIdentities.get(absolute)
     if (!identity) {
-      try { identity = realpathSync.native(absolute); } catch { identity = absolute; }
-      this.pathIdentities.set(absolute, identity);
+      try {
+        identity = realpathSync.native(absolute)
+      } catch {
+        identity = absolute
+      }
+      this.pathIdentities.set(absolute, identity)
     }
-    return identity;
+    return identity
   }
   private pathInWorkspace(path: string): boolean {
-    const roots = this.workspaceRoots();
-    return !roots.length || roots.some((root) => this.pathIdentity(root) === this.pathIdentity(path));
+    const roots = this.workspaceRoots()
+    return (
+      !roots.length || roots.some((root) => this.pathIdentity(root) === this.pathIdentity(path))
+    )
   }
   private async refreshRepositoryIdentities(): Promise<void> {
-    const paths = [...new Set([...this.workspaceRoots(), ...this.localProjects().map(p => p.workspaceRoot)])];
-    await Promise.all(paths.map(async path => { const identity = await repositoryIdentity(path); if (identity) this.repositoryIdentities.set(this.pathIdentity(path), identity.commonDir); else this.repositoryIdentities.delete(this.pathIdentity(path)); }));
-    if (this.client.remoteStatuses?.().length) this.workspaceRemoteKeys = new Map(await Promise.all(this.workspaceRoots().map(async root => [root, new Set(await repositoryRemoteKeys(root).catch(() => []))] as const)));
+    const paths = [
+      ...new Set([...this.workspaceRoots(), ...this.localProjects().map((p) => p.workspaceRoot)]),
+    ]
+    await Promise.all(
+      paths.map(async (path) => {
+        const identity = await repositoryIdentity(path)
+        if (identity) this.repositoryIdentities.set(this.pathIdentity(path), identity.commonDir)
+        else this.repositoryIdentities.delete(this.pathIdentity(path))
+      }),
+    )
+    if (this.client.remoteStatuses?.().length)
+      this.workspaceRemoteKeys = new Map(
+        await Promise.all(
+          this.workspaceRoots().map(
+            async (root) =>
+              [root, new Set(await repositoryRemoteKeys(root).catch(() => []))] as const,
+          ),
+        ),
+      )
   }
-  private projectContainsWorkspace(project: { id: string; workspaceRoot: string; repositoryIdentity?: { readonly canonicalKey: string } | null | undefined }): boolean {
+  private projectContainsWorkspace(project: {
+    id: string
+    workspaceRoot: string
+    repositoryIdentity?: { readonly canonicalKey: string } | null | undefined
+  }): boolean {
     // A remote project's paths name another machine's disk, so only its Git remote can match this window.
     if (this.remoteProject(project.id)) {
-      return !this.workspaceRoots().length || this.repositoryRoot(project) !== undefined;
+      return !this.workspaceRoots().length || this.repositoryRoot(project) !== undefined
     }
-    if (this.pathInWorkspace(project.workspaceRoot)) return true;
-    const common = this.repositoryIdentities.get(this.pathIdentity(project.workspaceRoot));
-    const worktrees = this.projectWorktreeIdentities().get(project.id);
-    return this.workspaceRoots().some(root => common && this.repositoryIdentities.get(this.pathIdentity(root)) === common
-      || !!worktrees?.has(this.pathIdentity(root)));
+    if (this.pathInWorkspace(project.workspaceRoot)) return true
+    const common = this.repositoryIdentities.get(this.pathIdentity(project.workspaceRoot))
+    const worktrees = this.projectWorktreeIdentities().get(project.id)
+    return this.workspaceRoots().some(
+      (root) =>
+        (common && this.repositoryIdentities.get(this.pathIdentity(root)) === common) ||
+        !!worktrees?.has(this.pathIdentity(root)),
+    )
   }
   private projectWorktreeIdentities(): ReadonlyMap<string, ReadonlySet<string>> {
-    return this.memo("projectWorktrees", () => {
-      const result = new Map<string, Set<string>>();
-      for (const thread of this.allThreads()) if (thread.worktreePath) {
-        const set = result.get(thread.projectId) ?? new Set<string>(); set.add(this.pathIdentity(thread.worktreePath)); result.set(thread.projectId, set);
-      }
-      return result;
-    });
+    return this.memo('projectWorktrees', () => {
+      const result = new Map<string, Set<string>>()
+      for (const thread of this.allThreads())
+        if (thread.worktreePath) {
+          const set = result.get(thread.projectId) ?? new Set<string>()
+          set.add(this.pathIdentity(thread.worktreePath))
+          result.set(thread.projectId, set)
+        }
+      return result
+    })
   }
   /** The window folder whose Git remote matches a remote project's repository. */
-  private repositoryRoot(project: { repositoryIdentity?: { readonly canonicalKey: string } | null | undefined }): string | undefined {
-    const key = project.repositoryIdentity?.canonicalKey.toLowerCase();
-    return key ? this.workspaceRoots().find(root => this.workspaceRemoteKeys.get(root)?.has(key)) : undefined;
+  private repositoryRoot(project: {
+    repositoryIdentity?: { readonly canonicalKey: string } | null | undefined
+  }): string | undefined {
+    const key = project.repositoryIdentity?.canonicalKey.toLowerCase()
+    return key
+      ? this.workspaceRoots().find((root) => this.workspaceRemoteKeys.get(root)?.has(key))
+      : undefined
   }
   /** A remote session names paths on its own machine; one inside its checkout opens the same file in this window's checkout. */
   /** True when the thread lives on a paired machine, whose home folder and files are not this machine's. */
-  isRemoteThread(threadId: string | undefined): boolean { return !!this.remoteThread(threadId); }
-  localPathForThread(threadId: string | undefined, path: string): string {
-    if (!this.remoteThread(threadId)) return path;
-    const thread = this.findThread(threadId), project = this.visibleProjects().find(item => item.id === thread?.projectId);
-    const remoteRoot = thread?.worktreePath ?? project?.workspaceRoot, localRoot = project && this.repositoryRoot(project);
-    if (!remoteRoot || !localRoot) return path;
-    const inside = relative(remoteRoot, path);
-    return inside === "" ? localRoot : !inside.startsWith("..") && !isAbsolute(inside) ? join(localRoot, inside) : path;
+  isRemoteThread(threadId: string | undefined): boolean {
+    return !!this.remoteThread(threadId)
   }
-  private visibleProjects() { return this.memo("visibleProjects", () => this.shell?.projects.filter(project => this.projectContainsWorkspace(project)) ?? []); }
-  private localProjects() { return this.shell?.projects.filter(project => !this.remoteProject(project.id)) ?? []; }
+  localPathForThread(threadId: string | undefined, path: string): string {
+    if (!this.remoteThread(threadId)) return path
+    const thread = this.findThread(threadId),
+      project = this.visibleProjects().find((item) => item.id === thread?.projectId)
+    const remoteRoot = thread?.worktreePath ?? project?.workspaceRoot,
+      localRoot = project && this.repositoryRoot(project)
+    if (!remoteRoot || !localRoot) return path
+    const inside = relative(remoteRoot, path)
+    return inside === ''
+      ? localRoot
+      : !inside.startsWith('..') && !isAbsolute(inside)
+        ? join(localRoot, inside)
+        : path
+  }
+  private visibleProjects() {
+    return this.memo(
+      'visibleProjects',
+      () => this.shell?.projects.filter((project) => this.projectContainsWorkspace(project)) ?? [],
+    )
+  }
+  private localProjects() {
+    return this.shell?.projects.filter((project) => !this.remoteProject(project.id)) ?? []
+  }
   /** Projects new conversations, checkouts and file references can use: remote environments are browse-and-reply only. */
-  private visibleLocalProjects() { return this.visibleProjects().filter(project => !this.remoteProject(project.id)); }
-  private visibleThreads(): ReadonlyArray<OrchestrationV2ThreadShell> { return this.memo("visibleThreads", () => this.computeVisibleThreads()); }
+  private visibleLocalProjects() {
+    return this.visibleProjects().filter((project) => !this.remoteProject(project.id))
+  }
+  private visibleThreads(): ReadonlyArray<OrchestrationV2ThreadShell> {
+    return this.memo('visibleThreads', () => this.computeVisibleThreads())
+  }
   private computeVisibleThreads(): ReadonlyArray<OrchestrationV2ThreadShell> {
-    const projects = new Set(this.visibleProjects().map((project) => project.id));
-    const all = this.allThreads().filter(thread => !thread.deletedAt);
-    const byId = new Map(all.map(thread => [thread.id, thread]));
-    const environment = (id: string) => this.remoteThread(id)?.environmentId ?? this.server?.descriptor.environmentId;
-    const children = new Map<string, string[]>();
-    const link = (parent: string, child: string) => { const list = children.get(parent) ?? []; list.push(child); children.set(parent, list); };
+    const projects = new Set(this.visibleProjects().map((project) => project.id))
+    const all = this.allThreads().filter((thread) => !thread.deletedAt)
+    const byId = new Map(all.map((thread) => [thread.id, thread]))
+    const environment = (id: string) =>
+      this.remoteThread(id)?.environmentId ?? this.server?.descriptor.environmentId
+    const children = new Map<string, string[]>()
+    const link = (parent: string, child: string) => {
+      const list = children.get(parent) ?? []
+      list.push(child)
+      children.set(parent, list)
+    }
     // A delegated conversation may use a different repository on the paired machine.
     for (const thread of all) {
-      const lineageParent = (thread.lineage.relationshipToParent === "subagent" || thread.lineage.sideChat === true) && thread.lineage.parentThreadId ? byId.get(thread.lineage.parentThreadId) : undefined;
-      if (lineageParent && lineageParent.projectId === thread.projectId && environment(lineageParent.id) === environment(thread.id)) link(lineageParent.id, thread.id);
-      const from = thread.delegatedFrom;
-      if (from && byId.has(from.threadId) && environment(from.threadId) === from.environmentId) link(from.threadId, thread.id);
-      const projection = this.threads.get(thread.id)?.projection;
-      for (const agent of [...projection?.subagents ?? [], ...(projection?.turnItems ?? []).filter(item => item.type === "subagent")]) {
-        const remote = "remoteChild" in agent ? agent.remoteChild : undefined;
-        if (remote && byId.has(remote.threadId) && environment(remote.threadId) === remote.environmentId) link(thread.id, remote.threadId);
+      const lineageParent =
+        (thread.lineage.relationshipToParent === 'subagent' || thread.lineage.sideChat === true) &&
+        thread.lineage.parentThreadId
+          ? byId.get(thread.lineage.parentThreadId)
+          : undefined
+      if (
+        lineageParent &&
+        lineageParent.projectId === thread.projectId &&
+        environment(lineageParent.id) === environment(thread.id)
+      )
+        link(lineageParent.id, thread.id)
+      const from = thread.delegatedFrom
+      if (from && byId.has(from.threadId) && environment(from.threadId) === from.environmentId)
+        link(from.threadId, thread.id)
+      const projection = this.threads.get(thread.id)?.projection
+      for (const agent of [
+        ...(projection?.subagents ?? []),
+        ...(projection?.turnItems ?? []).filter((item) => item.type === 'subagent'),
+      ]) {
+        const remote = 'remoteChild' in agent ? agent.remoteChild : undefined
+        if (
+          remote &&
+          byId.has(remote.threadId) &&
+          environment(remote.threadId) === remote.environmentId
+        )
+          link(thread.id, remote.threadId)
       }
     }
-    const visible = new Set<string>();
-    const stack = all.filter(thread => projects.has(thread.projectId)).map(thread => thread.id as string);
+    const visible = new Set<string>()
+    const stack = all
+      .filter((thread) => projects.has(thread.projectId))
+      .map((thread) => thread.id as string)
     while (stack.length) {
-      const id = stack.pop()!;
-      if (visible.has(id)) continue;
-      visible.add(id);
-      stack.push(...children.get(id) ?? []);
+      const id = stack.pop()!
+      if (visible.has(id)) continue
+      visible.add(id)
+      stack.push(...(children.get(id) ?? []))
     }
-    return all.filter(thread => {
-      if (!visible.has(thread.id)) return false;
-      if (thread.lineage.sideChat !== true) return true;
-      const parent = thread.lineage.parentThreadId && byId.get(thread.lineage.parentThreadId);
+    return all.filter((thread) => {
+      if (!visible.has(thread.id)) return false
+      if (thread.lineage.sideChat !== true) return true
+      const parent = thread.lineage.parentThreadId && byId.get(thread.lineage.parentThreadId)
       // The server keeps a side chat with running work active when its parent is archived; it stays
       // reachable even while the archived parent is not loaded. Archived side chats follow their parent.
-      if (!parent || !visible.has(parent.id)) return !thread.archivedAt;
+      if (!parent || !visible.has(parent.id)) return !thread.archivedAt
       // With its parent listed, a side chat nests beneath it in that parent's shelf, archived or not, as subagents do.
-      return environment(parent.id) === environment(thread.id);
-    });
+      return environment(parent.id) === environment(thread.id)
+    })
   }
   /** A side chat that is gone or archived, so its draft has nothing left to belong to. */
   sideChatClosed(id: string): boolean {
-    const thread = this.allThreads().find((entry) => entry.id === id);
-    return !thread || !!thread.archivedAt || !!thread.deletedAt;
+    const thread = this.allThreads().find((entry) => entry.id === id)
+    return !thread || !!thread.archivedAt || !!thread.deletedAt
   }
   private findThread(id: string | undefined): OrchestrationV2ThreadShell | undefined {
-    if (!this.derived) return this.visibleThreads().find((thread) => thread.id === id);
-    return id === undefined ? undefined : this.memo("visibleThreadById", () => new Map(this.visibleThreads().map((thread) => [thread.id as string, thread]))).get(id);
+    if (!this.derived) return this.visibleThreads().find((thread) => thread.id === id)
+    return id === undefined
+      ? undefined
+      : this.memo(
+          'visibleThreadById',
+          () => new Map(this.visibleThreads().map((thread) => [thread.id as string, thread])),
+        ).get(id)
   }
   private latestThreadId(): string | undefined {
-    return [...this.visibleThreads()].filter((thread) => !thread.archivedAt)
-      .sort((a, b) => DateTime.toEpochMillis(b.updatedAt) - DateTime.toEpochMillis(a.updatedAt))[0]?.id;
+    return [...this.visibleThreads()]
+      .filter((thread) => !thread.archivedAt)
+      .toSorted(
+        (a, b) => DateTime.toEpochMillis(b.updatedAt) - DateTime.toEpochMillis(a.updatedAt),
+      )[0]?.id
   }
   private reconcileRemovedThreads(): void {
-    if ([...this.views.values()].some((view) => view.activeThreadId && !this.findThread(view.activeThreadId))) {
-      void this.enqueue(() => this.reconcileViews()).catch((cause) => { if (!this.disposed) this.setPhase("error", describeError(cause)); });
+    const machine =
+      this.restoredEnvironment &&
+      this.options.sidebarNavigation?.machine?.(this.restoredEnvironment)
+    const remote = machine
+      ? this.client.remoteStatuses?.().find((row) => row.environmentId === machine)
+      : undefined
+    if (
+      this.pendingPage &&
+      this.findThread(this.pendingPage) &&
+      this.remoteThread(this.pendingPage)?.environmentId === machine
+    ) {
+      const page = this.pendingPage
+      this.pendingPage = undefined
+      void this.selectThread(page).catch(() => this.showSessions())
+    } else if (
+      this.pendingPage &&
+      (machine ? !remote?.enabled || remote.state === 'connected' : this.archive !== null)
+    ) {
+      // Keep the selection while its owning machine is still connecting or reconnecting.
+      this.pendingPage = undefined
+    }
+    if (
+      [...this.views.values()].some(
+        (view) => view.activeThreadId && !this.findThread(view.activeThreadId),
+      )
+    ) {
+      void this.enqueue(() => this.reconcileViews()).catch((cause) => {
+        if (!this.disposed) this.setPhase('error', describeError(cause))
+      })
     }
   }
   private async reconcileViews(selectSidebar = false): Promise<void> {
     for (const [viewId, view] of this.views) {
-      if (view.activeThreadId && !this.findThread(view.activeThreadId)) {
-        view.activeThreadId = viewId === SIDEBAR_VIEW_ID ? this.latestThreadId() : undefined;
+      if (viewId === SIDEBAR_VIEW_ID && this.options.sidebarNavigation) {
+        const env = this.server?.descriptor.environmentId
+        if (selectSidebar && env && env !== this.restoredEnvironment) {
+          this.restoredEnvironment = env
+          const page = this.options.sidebarNavigation.read(env)
+          const machine = this.options.sidebarNavigation.machine?.(env)
+          const available =
+            !!page && !!this.findThread(page) && this.remoteThread(page)?.environmentId === machine
+          this.pendingPage = page && page !== 'new' && !available ? page : undefined
+          if (this.pendingPage) void this.loadArchive().catch(() => undefined)
+          this.savedPage = page
+          this.sidebarChat = page === 'new' || available
+          view.activeThreadId = page && page !== 'new' && this.sidebarChat ? page : undefined
+        }
+        if (view.activeThreadId && !this.findThread(view.activeThreadId)) {
+          this.sidebarChat = false
+          view.activeThreadId = undefined
+        }
+        view.chatActive = this.sidebarChat
+      } else if (view.activeThreadId && !this.findThread(view.activeThreadId)) {
+        view.activeThreadId = viewId === SIDEBAR_VIEW_ID ? this.latestThreadId() : undefined
       } else if (selectSidebar && viewId === SIDEBAR_VIEW_ID && !view.activeThreadId) {
-        view.activeThreadId = this.latestThreadId();
+        view.activeThreadId = this.latestThreadId()
       }
-      view.chatThreadId = view.chatActive ? view.activeThreadId : undefined;
+      view.chatThreadId = view.chatActive ? view.activeThreadId : undefined
     }
-    await this.syncThreadSubscriptions(); this.emit();
+    await this.syncThreadSubscriptions()
+    this.emit()
   }
   workspaceChanged(): Promise<void> {
     return this.enqueue(async () => {
-      this.pathIdentities.clear();
-      this.repositoryIdentities.clear();
-      await this.refreshRepositoryIdentities();
+      this.pathIdentities.clear()
+      this.repositoryIdentities.clear()
+      await this.refreshRepositoryIdentities()
       for (const view of this.views.values()) {
-        delete view.workspaceChoice; view.draftProjectId = undefined; view.draftWorkspaceRoot = undefined;
+        delete view.workspaceChoice
+        view.draftProjectId = undefined
+        view.draftWorkspaceRoot = undefined
       }
-      await this.reconcileViews(true);
-      this.scheduleWorktreeRefresh();
-    });
+      await this.reconcileViews(true)
+      this.scheduleWorktreeRefresh()
+    })
   }
   async conversationPullRequest(id: string, operation: string, number: number, url: string) {
-    if (!pullRequestOperations.includes(operation as PullRequestOperation)) throw new Error("Unsupported pull request operation.");
-    const thread = this.requireThread(id);
-    const link = conversationPullRequests(thread).find(link => link.number === number && link.url === url);
-    if (!link) throw new Error("This pull request is not linked to the conversation.");
-    const definition = pullRequestHost(link.url);
-    const op = operation as PullRequestOperation;
-    const input = op.startsWith("signIn") || op === "appAccess"
-      ? { provider: definition.kind, host: link.host, ...(op === "appAccess" ? { repository: link.repository } : {}) }
-      : { projectId: thread.projectId, host: link.host, repository: link.repository, number: link.number };
-    return this.client.pullRequestRequest(id, op, input);
+    const op = pullRequestOperations.find((candidate) => candidate === operation)
+    if (!op) throw new Error('Unsupported pull request operation.')
+    const thread = this.requireThread(id)
+    const link = conversationPullRequests(thread).find(
+      (candidate) => candidate.number === number && candidate.url === url,
+    )
+    if (!link) throw new Error('This pull request is not linked to the conversation.')
+    const definition = pullRequestHost(link.url)
+    const input =
+      op.startsWith('signIn') || op === 'appAccess'
+        ? {
+            provider: definition.kind,
+            host: link.host,
+            ...(op === 'appAccess' ? { repository: link.repository } : {}),
+          }
+        : {
+            projectId: thread.projectId,
+            host: link.host,
+            repository: link.repository,
+            number: link.number,
+          }
+    return this.client.pullRequestRequest(id, op, input)
   }
   private requireThread(id: string): OrchestrationV2ThreadShell {
-    if (!this.client.connected) throw new Error("T3 is disconnected.");
-    const thread = this.findThread(id);
-    if (!thread) throw new Error("This thread is not available in the current workspace. Refresh the thread list.");
-    return thread;
+    if (!this.client.connected) throw new Error('T3 is disconnected.')
+    const thread = this.findThread(id)
+    if (!thread)
+      throw new Error(
+        'This thread is not available in the current workspace. Refresh the thread list.',
+      )
+    return thread
   }
   selectThread(id: string, viewId = SIDEBAR_VIEW_ID): Promise<void> {
     return this.enqueue(async () => {
-      this.requireThread(id);
-      const view = this.requireView(viewId);
-      if (view.activeThreadId === id && this.threads.get(id)?.subscription) return;
-      const previous = view.chatThreadId;
-      this.cancelSessionSearch(viewId);
-      delete view.workspaceChoice;
-      view.activeThreadId = id;
-      if (view.chatActive) view.chatThreadId = id;
-      await this.syncThreadSubscriptions(); this.emit();
-      if (previous && previous !== id) await this.cleanupEmptyThread(previous);
-    });
+      this.requireThread(id)
+      const view = this.requireView(viewId)
+      if (viewId === SIDEBAR_VIEW_ID && this.options.sidebarNavigation) {
+        this.pendingPage = undefined
+        this.sidebarChat = true
+        view.chatActive = true
+      }
+      if (view.activeThreadId === id && this.threads.get(id)?.subscription) {
+        this.emit()
+        return
+      }
+      const previous = this.openConversation(viewId, view)
+      this.cancelSessionSearch(viewId)
+      delete view.workspaceChoice
+      view.activeThreadId = id
+      if (view.chatActive) view.chatThreadId = id
+      await this.syncThreadSubscriptions()
+      this.emit()
+      if (previous && previous !== id) await this.cleanupEmptyThread(previous)
+    })
   }
   private async syncThreadSubscriptions(): Promise<void> {
-    const watched = new Set([...this.watchedSessions.values()].flatMap((ids) => [...ids]));
-    const selected = new Set<string>(this.client.connected
-      ? [...[...this.views.values()].map((view) => view.activeThreadId), ...watched].map((id) => this.findThread(id)?.id).filter((id) => id !== undefined) : []);
+    const { selected, open, composed } = subscriptionDemand(
+      this.client.connected,
+      this.views,
+      this.watchedSessions,
+      (id) => this.findThread(id)?.id,
+      (id) => this.rendersTranscript(id),
+    )
     // History kept across a reconnect is only for conversations that are open again.
-    if (this.client.connected) for (const id of this.retainedHistory.keys()) if (!selected.has(id)) this.retainedHistory.delete(id);
+    if (this.client.connected)
+      for (const id of this.retainedHistory.keys())
+        if (!selected.has(id)) this.retainedHistory.delete(id)
+    /* oxlint-disable no-await-in-loop -- Retire subscriptions before reconciling the next active thread. */
     for (const [id, state] of this.threads) {
-      if (selected.has(id)) continue;
+      if (selected.has(id)) continue
       // Delete first so callbacks and history responses in flight cannot revive this projection.
-      this.threads.delete(id); this.retainedHistory.delete(id); await state.subscription?.(); await state.promptSuggestionSubscription?.();
+      this.threads.delete(id)
+      this.retainedHistory.delete(id)
+      await state.subscription?.()
+      await state.promptSuggestionSubscription?.()
     }
+    /* oxlint-enable no-await-in-loop */
+    /* oxlint-disable no-await-in-loop -- Stop the previous stream before installing its replacement in the shared registry. */
     for (const id of selected) {
-      const open = [...this.views.values()].some((view) => view.activeThreadId === id);
-      // Only a surface that renders a composer can offer a suggestion; a sessions-only view cannot.
-      const composed = [...this.views.entries()].some(([key, view]) => view.activeThreadId === id && this.options.rendersTranscript?.(key) !== false);
-      if (!open && !watched.has(id)) continue;
-      const previous = this.threads.get(id);
+      const previous = this.threads.get(id)
       // Only a remote stream that ended with its connection is resumed; local subscriptions are never duplicated.
-      if (previous && (previous.subscription || (!this.remoteThread(id) && !previous.streamFailed))) {
+      if (
+        previous &&
+        (previous.subscription || (!this.remoteThread(id) && !previous.streamFailed))
+      ) {
         // A thread first subscribed as watched (an expanded subagent row) and only later opened
         // reaches here, so its suggestion subscription is reconciled rather than never started.
-        if (previous.subscription) this.reconcilePromptSuggestion(id, previous, composed);
-        continue;
+        if (previous.subscription) this.reconcilePromptSuggestion(id, previous, composed.has(id))
+        continue
       }
-      if (!this.remoteConnected(id)) continue;
+      if (!this.remoteConnected(id)) continue
       if (previous) {
-        this.retainHistory(previous);
+        this.retainHistory(previous)
         // The replacement starts its own suggestion subscription; the old one would otherwise never be stopped.
-        const stopSuggestion = previous.promptSuggestionSubscription; previous.promptSuggestionSubscription = null;
-        await stopSuggestion?.().catch(() => undefined);
+        const stopSuggestion = previous.promptSuggestionSubscription
+        previous.promptSuggestionSubscription = null
+        await stopSuggestion?.().catch(() => undefined)
       }
-      const state: ThreadState = previous ? { ...blankThread(), projection: previous.projection } : blankThread(); this.threads.set(id, state);
+      const state: ThreadState = previous
+        ? { ...blankThread(), projection: previous.projection }
+        : blankThread()
+      this.threads.set(id, state)
       try {
-        await this.openThreadStream(id, state);
-        if (state.subscription) this.reconcilePromptSuggestion(id, state, composed);
+        await this.openThreadStream(id, state)
+        if (state.subscription) this.reconcilePromptSuggestion(id, state, composed.has(id))
       } catch (cause) {
-        this.threads.delete(id);
+        this.threads.delete(id)
         // An expanded row only refines subagent status; it must not fail the conversation being opened.
-        if (open) throw cause;
+        if (open.has(id)) throw cause
       }
     }
+    /* oxlint-enable no-await-in-loop */
   }
   /**
    * Start or stop a thread's predicted-next-prompt subscription to match whether it is open.
@@ -1520,908 +3171,1815 @@ export class HostState {
    */
   private reconcilePromptSuggestion(id: string, state: ThreadState, open: boolean): void {
     if (!open) {
-      const stop = state.promptSuggestionSubscription;
-      if (!stop) return;
-      state.promptSuggestionSubscription = null;
-      if (state.promptSuggestion) { state.promptSuggestion = null; this.scheduleEmit(); }
-      void stop().catch(() => undefined);
-      return;
+      const stop = state.promptSuggestionSubscription
+      if (!stop) return
+      state.promptSuggestionSubscription = null
+      if (state.promptSuggestion) {
+        state.promptSuggestion = null
+        this.scheduleEmit()
+      }
+      void stop().catch(() => undefined)
+      return
     }
-    if (state.promptSuggestionSubscription || !this.client.subscribePromptSuggestion) return;
+    if (state.promptSuggestionSubscription || !this.client.subscribePromptSuggestion) return
     // Claimed up front, so a second pass cannot open a duplicate while this one is in flight.
-    state.promptSuggestionSubscription = async () => undefined;
-    void this.client.subscribePromptSuggestion(id, (suggestion) => {
-      if (this.disposed || this.threads.get(id) !== state) return;
-      const next = suggestion ? { runId: suggestion.runId as string, text: suggestion.text } : null;
-      if (next?.text === state.promptSuggestion?.text && next?.runId === state.promptSuggestion?.runId) return;
-      state.promptSuggestion = next; this.scheduleEmit();
-    }).then((stop) => {
-      if (this.disposed || this.threads.get(id) !== state || !state.promptSuggestionSubscription) void stop();
-      else state.promptSuggestionSubscription = stop;
-    }, () => { if (this.threads.get(id) === state) state.promptSuggestionSubscription = null; });
+    state.promptSuggestionSubscription = async () => undefined
+    void this.client
+      .subscribePromptSuggestion(id, (suggestion) => {
+        if (this.disposed || this.threads.get(id) !== state) return
+        const next = suggestion
+          ? { runId: suggestion.runId as string, text: suggestion.text }
+          : null
+        if (
+          next?.text === state.promptSuggestion?.text &&
+          next?.runId === state.promptSuggestion?.runId
+        )
+          return
+        state.promptSuggestion = next
+        this.scheduleEmit()
+      })
+      .then(
+        (stop) => {
+          if (
+            this.disposed ||
+            this.threads.get(id) !== state ||
+            !state.promptSuggestionSubscription
+          )
+            void stop()
+          else state.promptSuggestionSubscription = stop
+        },
+        () => {
+          if (this.threads.get(id) === state) state.promptSuggestionSubscription = null
+        },
+      )
   }
   private async openThreadStream(id: string, state: ThreadState): Promise<void> {
-    const generation = state.streamGeneration;
-    const current = () => !this.disposed && this.threads.get(id) === state && state.streamGeneration === generation;
-    let failed = false;
-    const subscription = await this.client.subscribeThread(id, (item) => { if (current()) this.handleThread(id, state, item); }, {
-      textDeltas: state.textDeltaResyncs < MAX_TEXT_DELTA_RESYNCS,
-      // A failed stream is never kept as the active one, so it cannot leave the transcript frozen. It is retried once
-      // with full events, keeping what is shown; after that, selecting the conversation again opens a new stream.
-      onFailure: () => {
-        if (!current()) return;
-        failed = true; state.subscription = null;
-        if (state.textDeltaResyncs < MAX_TEXT_DELTA_RESYNCS) { state.textDeltaResyncs = MAX_TEXT_DELTA_RESYNCS - 1; this.resyncThread(id, state); return; }
-        state.streamFailed = true; state.loading = false; this.scheduleEmit();
+    const generation = state.streamGeneration
+    const current = () =>
+      !this.disposed && this.threads.get(id) === state && state.streamGeneration === generation
+    let failed = false
+    const subscription = await this.client.subscribeThread(
+      id,
+      (item) => {
+        if (current()) this.handleThread(id, state, item)
       },
-    });
-    if (current() && !state.subscription && !failed) state.subscription = subscription;
-    else await subscription();
+      {
+        textDeltas: state.textDeltaResyncs < MAX_TEXT_DELTA_RESYNCS,
+        // A failed stream is never kept as the active one, so it cannot leave the transcript frozen. It is retried once
+        // with full events, keeping what is shown; after that, selecting the conversation again opens a new stream.
+        onFailure: () => {
+          if (!current()) return
+          failed = true
+          state.subscription = null
+          if (state.textDeltaResyncs < MAX_TEXT_DELTA_RESYNCS) {
+            state.textDeltaResyncs = MAX_TEXT_DELTA_RESYNCS - 1
+            this.resyncThread(id, state)
+            return
+          }
+          state.streamFailed = true
+          state.loading = false
+          this.scheduleEmit()
+        },
+      },
+    )
+    if (current() && !state.subscription && !failed) state.subscription = subscription
+    else await subscription()
   }
   /** A text delta that does not match the projection needs a fresh snapshot; the transcript stays on screen meanwhile. */
   private resyncThread(id: string, state: ThreadState): void {
-    state.streamGeneration += 1; state.textDeltaResyncs += 1;
-    const stop = state.subscription; state.subscription = null;
+    state.streamGeneration += 1
+    state.textDeltaResyncs += 1
+    const stop = state.subscription
+    state.subscription = null
     void this.enqueue(async () => {
-      await stop?.().catch(() => undefined);
-      if (this.threads.get(id) !== state || state.subscription) return;
-      try { await this.openThreadStream(id, state); }
-      catch {
+      await stop?.().catch(() => undefined)
+      if (this.threads.get(id) !== state || state.subscription) return
+      try {
+        await this.openThreadStream(id, state)
+      } catch {
         // Start over like a newly opened conversation, which reports its own failure.
-        if (this.threads.get(id) === state) { this.retainHistory(state); this.threads.delete(id); await state.promptSuggestionSubscription?.().catch(() => undefined); }
-        await this.syncThreadSubscriptions().catch(() => undefined);
-        this.emit();
+        if (this.threads.get(id) === state) {
+          this.retainHistory(state)
+          this.threads.delete(id)
+          await state.promptSuggestionSubscription?.().catch(() => undefined)
+        }
+        await this.syncThreadSubscriptions().catch(() => undefined)
+        this.emit()
       }
-    }).catch(() => undefined);
+    }).catch(() => undefined)
   }
   /** Earlier pages a user loaded survive a resubscribe; the new snapshot carries only the latest window. */
   private retainHistory(state: ThreadState): void {
-    if (state.projection && state.history.expanded) this.retainedHistory.set(state.projection.thread.id, { projection: state.projection, history: state.history });
+    if (state.projection && state.history.expanded)
+      this.retainedHistory.set(state.projection.thread.id, {
+        projection: state.projection,
+        history: state.history,
+      })
   }
-  private handleThread(id: string, state: ThreadState, item: OrchestrationV2ThreadStreamItem): void {
-    if (item.kind === "snapshot") {
-      const id = item.projection.thread.id;
-      const loaded = state.history.expanded && state.projection ? { projection: state.projection, history: state.history } : this.retainedHistory.get(id);
-      this.retainedHistory.delete(id);
-      state.projection = item.projection; state.sequence = item.snapshotSequence; state.loading = false;
-      state.history = { ...EMPTY_THREAD_HISTORY_META, historyCursor: item.historyCursor ?? null,
-        hasMoreHistory: item.hasMoreHistory ?? false, latestLocalTurnOrdinal: item.latestLocalTurnOrdinal ?? null };
-      const first = item.projection.visibleTurnItems[0];
-      const overlap = first && state.history.hasMoreHistory && loaded ? loaded.projection.visibleTurnItems.findIndex((row) => row.sourceThreadId === first.sourceThreadId && row.sourceItemId === first.sourceItemId) : -1;
+  private handleThread(
+    id: string,
+    state: ThreadState,
+    item: OrchestrationV2ThreadStreamItem,
+  ): void {
+    if (item.kind === 'snapshot') {
+      const targetId = item.projection.thread.id
+      const loaded =
+        state.history.expanded && state.projection
+          ? { projection: state.projection, history: state.history }
+          : this.retainedHistory.get(targetId)
+      this.retainedHistory.delete(targetId)
+      state.projection = item.projection
+      state.sequence = item.snapshotSequence
+      state.loading = false
+      state.history = {
+        ...EMPTY_THREAD_HISTORY_META,
+        historyCursor: item.historyCursor ?? null,
+        hasMoreHistory: item.hasMoreHistory ?? false,
+        latestLocalTurnOrdinal: item.latestLocalTurnOrdinal ?? null,
+      }
+      const first = item.projection.visibleTurnItems[0]
+      const overlap =
+        first && state.history.hasMoreHistory && loaded
+          ? loaded.projection.visibleTurnItems.findIndex(
+              (row) =>
+                row.sourceThreadId === first.sourceThreadId &&
+                row.sourceItemId === first.sourceItemId,
+            )
+          : -1
       // Only a contiguous window can be stitched; otherwise "Load earlier" starts again from the snapshot's cursor.
       if (loaded && overlap > 0) {
-        state.projection = mergeOlderHistoryIntoProjection(state.projection, loaded.projection.visibleTurnItems.slice(0, overlap));
-        state.history = { ...state.history, historyCursor: loaded.history.historyCursor, hasMoreHistory: loaded.history.hasMoreHistory, expanded: true };
+        state.projection = mergeOlderHistoryIntoProjection(
+          state.projection,
+          loaded.projection.visibleTurnItems.slice(0, overlap),
+        )
+        state.history = {
+          ...state.history,
+          historyCursor: loaded.history.historyCursor,
+          hasMoreHistory: loaded.history.hasMoreHistory,
+          expanded: true,
+        }
       }
-    } else if (item.kind === "event" && item.sequence > state.sequence) {
+    } else if (item.kind === 'event' && item.sequence > state.sequence) {
       state.projection = applyOrchestrationV2ProjectionEvent(state.projection, item.event, {
         partialTimeline: state.history.hasMoreHistory || state.history.expanded,
         latestLocalTurnOrdinal: state.history.latestLocalTurnOrdinal,
-      });
-      state.sequence = item.sequence;
-      if (item.event.type === "turn-item.updated") {
-        state.history = { ...state.history, latestLocalTurnOrdinal: Math.max(state.history.latestLocalTurnOrdinal ?? 0, item.event.payload.ordinal) };
+      })
+      state.sequence = item.sequence
+      if (item.event.type === 'turn-item.updated') {
+        state.history = {
+          ...state.history,
+          latestLocalTurnOrdinal: Math.max(
+            state.history.latestLocalTurnOrdinal ?? 0,
+            item.event.payload.ordinal,
+          ),
+        }
       }
-    } else if (item.kind === "text-delta" && item.sequence > state.sequence) {
+    } else if (item.kind === 'text-delta' && item.sequence > state.sequence) {
       const next = applyOrchestrationV2ThreadTextDelta(state.projection, item, {
         partialTimeline: state.history.hasMoreHistory || state.history.expanded,
         latestLocalTurnOrdinal: state.history.latestLocalTurnOrdinal,
-      });
-      if (!next) { this.resyncThread(id, state); return; }
-      state.projection = next; state.sequence = item.sequence;
-    } else if (item.kind === "synchronized") { state.loading = false; }
-    if (state.projection) for (const job of this.sessionSearches.values()) {
-      if (job.threadId === state.projection.thread.id) job.refresh(state.projection.visibleTurnItems);
+      })
+      if (!next) {
+        this.resyncThread(id, state)
+        return
+      }
+      state.projection = next
+      state.sequence = item.sequence
+    } else if (item.kind === 'synchronized') {
+      state.loading = false
     }
-    this.scheduleEmit();
+    if (state.projection)
+      for (const job of this.sessionSearches.values()) {
+        if (job.threadId === state.projection.thread.id)
+          job.refresh(state.projection.visibleTurnItems)
+      }
+    this.scheduleEmit()
   }
-  newThread(projectId?: string, viewId = SIDEBAR_VIEW_ID): Promise<string> { return this.enqueue(() => this.createThread(projectId, viewId)); }
-  private availableModel(preferred?: ModelSelection | null, config = this.client.config): ModelSelection | null {
-    const providers = config?.providers.filter((provider) => provider.enabled && provider.installed && provider.availability !== "unavailable" && isManagedDriverAllowed(config?.managedPolicy, provider.driver)) ?? [];
-    if (preferred && providers.some((provider) => provider.instanceId === preferred.instanceId && provider.models.some((model) => model.slug === preferred.model))) return preferred;
+  newThread(projectId?: string, viewId = SIDEBAR_VIEW_ID): Promise<string> {
+    return this.enqueue(() => this.createThread(projectId, viewId))
+  }
+  private availableModel(
+    preferred?: ModelSelection | null,
+    config = this.client.config,
+  ): ModelSelection | null {
+    const providers =
+      config?.providers.filter(
+        (provider) =>
+          provider.enabled &&
+          provider.installed &&
+          provider.availability !== 'unavailable' &&
+          isManagedDriverAllowed(config?.managedPolicy, provider.driver),
+      ) ?? []
+    if (
+      preferred &&
+      providers.some(
+        (provider) =>
+          provider.instanceId === preferred.instanceId &&
+          provider.models.some((model) => model.slug === preferred.model),
+      )
+    )
+      return preferred
     for (const provider of providers) {
-      const model = provider.models.find((item) => item.isDefault) ?? provider.models[0];
-      if (model) return { instanceId: provider.instanceId, model: model.slug };
+      const model = provider.models.find((item) => item.isDefault) ?? provider.models[0]
+      if (model) return { instanceId: provider.instanceId, model: model.slug }
     }
-    return null;
+    return null
   }
-  private chooseModel(preferred?: ModelSelection | null, config = this.client.config): ModelSelection {
-    const model = this.availableModel(preferred, config);
-    if (!model) throw new Error("No available provider models. Configure a provider in T3 Code, then reconnect.");
-    return model;
+  private chooseModel(
+    preferred?: ModelSelection | null,
+    config = this.client.config,
+  ): ModelSelection {
+    const model = this.availableModel(preferred, config)
+    if (!model)
+      throw new Error(
+        'No available provider models. Configure a provider in T3 Code, then reconnect.',
+      )
+    return model
   }
-  private compatibleRuntimeMode(selection: ModelSelection | null, preferred: RuntimeMode, config = this.client.config): RuntimeMode {
-    const supported = config?.providers.find((provider) => provider.instanceId === selection?.instanceId)?.supportedRuntimeModes;
-    const modes = supported?.length ? supported : RuntimeMode.literals;
-    const compatible = modes.includes(preferred) ? preferred : modes.includes("approval-required") ? "approval-required" : modes[0]!;
-    return clampManagedRuntimeMode(config?.managedPolicy, compatible, modes) ?? compatible;
+  private compatibleRuntimeMode(
+    selection: ModelSelection | null,
+    preferred: RuntimeMode,
+    config = this.client.config,
+  ): RuntimeMode {
+    const supported = config?.providers.find(
+      (provider) => provider.instanceId === selection?.instanceId,
+    )?.supportedRuntimeModes
+    const modes = supported?.length ? supported : RuntimeMode.literals
+    const compatible = modes.includes(preferred)
+      ? preferred
+      : modes.includes('approval-required')
+        ? 'approval-required'
+        : modes[0]!
+    return clampManagedRuntimeMode(config?.managedPolicy, compatible, modes) ?? compatible
   }
   private conversationDraft(view: ViewState): ConversationDraft {
-    const machine = this.draftMachine(view), machines = this.machineChoices(machine);
+    const machine = this.draftMachine(view),
+      machines = this.machineChoices(machine)
     if (machine) {
       // The machine's own copy of the repository; its checkouts, models and modes come from its server.
       // While it is away its projects may be unknown, so the draft keeps the project it chose.
-      const projects = this.machineProjects(machine), project = projects.find((item) => item.id === view.draftProjectId) ?? projects[0];
-      const config = this.draftConfig(view);
-      const modelSelection = this.availableModel(view.draftModelSelection ?? project?.defaultModelSelection, config);
-      return { environmentId: machine, ...(machines ? { machines } : {}), ...(project ? { remoteCheckouts: this.remoteCheckoutsFor(machine, project.id, project.workspaceRoot) } : {}),
-        workspace: view.workspaceChoice ?? { type: "root" }, projectId: project?.id ?? view.draftProjectId ?? null, workspaceRoot: project?.workspaceRoot ?? view.draftWorkspaceRoot ?? null, supportsNoProject: false,
-        modelSelection, runtimeMode: this.compatibleRuntimeMode(modelSelection, view.draftRuntimeMode, config), interactionMode: view.draftInteractionMode };
+      const projects = this.machineProjects(machine),
+        project = projects.find((item) => item.id === view.draftProjectId) ?? projects[0]
+      const config = this.draftConfig(view)
+      const modelSelection = this.availableModel(
+        view.draftModelSelection ?? project?.defaultModelSelection,
+        config,
+      )
+      return {
+        environmentId: machine,
+        ...(machines ? { machines } : {}),
+        ...(project
+          ? { remoteCheckouts: this.remoteCheckoutsFor(machine, project.id, project.workspaceRoot) }
+          : {}),
+        workspace: view.workspaceChoice ?? { type: 'root' },
+        projectId: project?.id ?? view.draftProjectId ?? null,
+        workspaceRoot: project?.workspaceRoot ?? view.draftWorkspaceRoot ?? null,
+        supportsNoProject: false,
+        modelSelection,
+        runtimeMode: this.compatibleRuntimeMode(modelSelection, view.draftRuntimeMode, config),
+        interactionMode: view.draftInteractionMode,
+      }
     }
-    const roots = this.workspaceRoots();
-    const chosenRoot = view.draftWorkspaceRoot === undefined ? roots[0] ?? null : view.draftWorkspaceRoot;
-    const root = roots.length && (!chosenRoot || !this.pathInWorkspace(chosenRoot)) ? roots[0]! : chosenRoot;
-    const active = this.findThread(view.activeThreadId);
-    const projects = this.visibleLocalProjects();
-    const project = projects.find((item) => item.id === view.draftProjectId)
-      ?? (root ? projects.find((item) => this.pathIdentity(item.workspaceRoot) === this.pathIdentity(root) || this.repositoryIdentities.get(this.pathIdentity(root)) !== undefined && this.repositoryIdentities.get(this.pathIdentity(item.workspaceRoot)) === this.repositoryIdentities.get(this.pathIdentity(root)) || this.allThreads().some(t => t.projectId === item.id && t.worktreePath && this.pathIdentity(t.worktreePath) === this.pathIdentity(root)))
-        : view.draftWorkspaceRoot === null ? undefined : projects.find((item) => item.id === active?.projectId));
-    const modelSelection = this.availableModel(view.draftModelSelection ?? project?.defaultModelSelection ?? active?.modelSelection);
-    const supportsNoProject = !roots.length && availableScratchWorkspaceRoot(this.client.connected ? "connected" : null, this.client.config) !== null;
-    const windowWorktree = project && roots.find(path => this.pathIdentity(path) !== this.pathIdentity(project.workspaceRoot)
-      && (this.repositoryIdentities.get(this.pathIdentity(path)) !== undefined && this.repositoryIdentities.get(this.pathIdentity(path)) === this.repositoryIdentities.get(this.pathIdentity(project.workspaceRoot))
-        || this.allThreads().some(t => t.projectId === project.id && t.worktreePath && this.pathIdentity(t.worktreePath) === this.pathIdentity(path))));
-    return { ...(machines ? { machines } : {}), workspace: view.workspaceChoice ?? (active ? active.worktreePath ? { type: "existing", path: active.worktreePath, ...(active.branch ? { branch: active.branch } : {}) } : { type: "root" } : windowWorktree ? { type: "existing", path: windowWorktree } : { type: "root" }), projectId: project?.id ?? null, workspaceRoot: project?.workspaceRoot ?? root, supportsNoProject, modelSelection,
-      runtimeMode: this.compatibleRuntimeMode(modelSelection, view.draftRuntimeMode), interactionMode: view.draftInteractionMode };
+    const roots = this.workspaceRoots()
+    const chosenRoot =
+      view.draftWorkspaceRoot === undefined ? (roots[0] ?? null) : view.draftWorkspaceRoot
+    const root =
+      roots.length && (!chosenRoot || !this.pathInWorkspace(chosenRoot)) ? roots[0]! : chosenRoot
+    const active = this.findThread(view.activeThreadId)
+    const projects = this.visibleLocalProjects()
+    const project =
+      projects.find((item) => item.id === view.draftProjectId) ??
+      (root
+        ? projects.find(
+            (item) =>
+              this.pathIdentity(item.workspaceRoot) === this.pathIdentity(root) ||
+              (this.repositoryIdentities.get(this.pathIdentity(root)) !== undefined &&
+                this.repositoryIdentities.get(this.pathIdentity(item.workspaceRoot)) ===
+                  this.repositoryIdentities.get(this.pathIdentity(root))) ||
+              this.allThreads().some(
+                (t) =>
+                  t.projectId === item.id &&
+                  t.worktreePath &&
+                  this.pathIdentity(t.worktreePath) === this.pathIdentity(root),
+              ),
+          )
+        : view.draftWorkspaceRoot === null
+          ? undefined
+          : projects.find((item) => item.id === active?.projectId))
+    const modelSelection = this.availableModel(
+      view.draftModelSelection ?? project?.defaultModelSelection ?? active?.modelSelection,
+    )
+    const supportsNoProject =
+      !roots.length &&
+      availableScratchWorkspaceRoot(
+        this.client.connected ? 'connected' : null,
+        this.client.config,
+      ) !== null
+    const windowWorktree =
+      project &&
+      roots.find(
+        (path) =>
+          this.pathIdentity(path) !== this.pathIdentity(project.workspaceRoot) &&
+          ((this.repositoryIdentities.get(this.pathIdentity(path)) !== undefined &&
+            this.repositoryIdentities.get(this.pathIdentity(path)) ===
+              this.repositoryIdentities.get(this.pathIdentity(project.workspaceRoot))) ||
+            this.allThreads().some(
+              (t) =>
+                t.projectId === project.id &&
+                t.worktreePath &&
+                this.pathIdentity(t.worktreePath) === this.pathIdentity(path),
+            )),
+      )
+    return {
+      ...(machines ? { machines } : {}),
+      workspace:
+        view.workspaceChoice ??
+        (active
+          ? active.worktreePath
+            ? {
+                type: 'existing',
+                path: active.worktreePath,
+                ...(active.branch ? { branch: active.branch } : {}),
+              }
+            : { type: 'root' }
+          : windowWorktree
+            ? { type: 'existing', path: windowWorktree }
+            : { type: 'root' }),
+      projectId: project?.id ?? null,
+      workspaceRoot: project?.workspaceRoot ?? root,
+      supportsNoProject,
+      modelSelection,
+      runtimeMode: this.compatibleRuntimeMode(modelSelection, view.draftRuntimeMode),
+      interactionMode: view.draftInteractionMode,
+    }
   }
   chooseProject(projectId?: string, viewId = SIDEBAR_VIEW_ID): Promise<void> {
     return this.enqueue(async () => {
-      const view = this.requireView(viewId);
-      if (projectId) this.applyProjectSelection(view, { projectId });
-      else await this.pickDraftProject(viewId);
-      this.emit();
-    });
+      const view = this.requireView(viewId)
+      if (projectId) this.applyProjectSelection(view, { projectId })
+      else await this.pickDraftProject(viewId)
+      this.emit()
+    })
   }
   private applyProjectSelection(view: ViewState, selection: ProjectSelection): void {
-    delete view.workspaceChoice;
-    if ("noProject" in selection) {
-      if (!this.conversationDraft(view).supportsNoProject) throw new Error("This server requires a project. Choose a project folder.");
-      view.draftProjectId = undefined; view.draftWorkspaceRoot = null;
-    } else if ("projectId" in selection) {
-      const project = this.visibleLocalProjects().find((item) => item.id === selection.projectId);
-      if (!project) throw new Error(this.remoteProject(selection.projectId) ? "That project is on another machine. Choose the machine above the message box." : "Project not found in the current workspace.");
-      view.draftProjectId = project.id; view.draftWorkspaceRoot = project.workspaceRoot;
+    delete view.workspaceChoice
+    if ('noProject' in selection) {
+      if (!this.conversationDraft(view).supportsNoProject)
+        throw new Error('This server requires a project. Choose a project folder.')
+      view.draftProjectId = undefined
+      view.draftWorkspaceRoot = null
+    } else if ('projectId' in selection) {
+      const project = this.visibleLocalProjects().find((item) => item.id === selection.projectId)
+      if (!project)
+        throw new Error(
+          this.remoteProject(selection.projectId)
+            ? 'That project is on another machine. Choose the machine above the message box.'
+            : 'Project not found in the current workspace.',
+        )
+      view.draftProjectId = project.id
+      view.draftWorkspaceRoot = project.workspaceRoot
     } else {
-      if (!isAbsolute(selection.workspaceRoot)) throw new Error("Choose an absolute project folder.");
-      if (!this.pathInWorkspace(selection.workspaceRoot)) throw new Error("Choose a folder from the current VS Code workspace.");
-      view.draftProjectId = undefined; view.draftWorkspaceRoot = resolve(selection.workspaceRoot);
+      if (!isAbsolute(selection.workspaceRoot))
+        throw new Error('Choose an absolute project folder.')
+      if (!this.pathInWorkspace(selection.workspaceRoot))
+        throw new Error('Choose a folder from the current VS Code workspace.')
+      view.draftProjectId = undefined
+      view.draftWorkspaceRoot = resolve(selection.workspaceRoot)
     }
   }
   private async pickDraftProject(viewId: string): Promise<boolean> {
-    const view = this.requireView(viewId);
-    const projects = this.visibleLocalProjects().map((project) => ({ id: project.id, title: project.title, workspaceRoot: project.workspaceRoot }));
-    const selected = await this.options.pickProject?.(projects, this.conversationDraft(view).supportsNoProject, this.workspaceRoots());
-    if (!selected) return false;
-    this.applyProjectSelection(this.requireView(viewId), selected);
-    return true;
+    const view = this.requireView(viewId)
+    const projects = this.visibleLocalProjects().map((project) => ({
+      id: project.id,
+      title: project.title,
+      workspaceRoot: project.workspaceRoot,
+    }))
+    const selected = await this.options.pickProject?.(
+      projects,
+      this.conversationDraft(view).supportsNoProject,
+      this.workspaceRoots(),
+    )
+    if (!selected) return false
+    this.applyProjectSelection(this.requireView(viewId), selected)
+    return true
   }
-  private async createThread(requestedProjectId: string | undefined, viewId: string, activate = true): Promise<string> {
-    const view = this.requireView(viewId);
-    if (!this.client.connected) throw new Error("T3 is disconnected.");
-    this.chooseModel();
-    let draft = this.conversationDraft(view);
-    let projectId = requestedProjectId ?? draft.projectId ?? undefined;
+  private async createThread(
+    requestedProjectId: string | undefined,
+    viewId: string,
+    activate = true,
+  ): Promise<string> {
+    const view = this.requireView(viewId)
+    if (!this.client.connected) throw new Error('T3 is disconnected.')
+    this.chooseModel()
+    let draft = this.conversationDraft(view)
+    let projectId = requestedProjectId ?? draft.projectId ?? undefined
     // A conversation on another machine starts with its first message, which that machine's server prepares in one step.
-    if (projectId && this.remoteProject(projectId)) throw new Error("Send the first message to start a conversation on another machine.");
-    if (projectId && !this.visibleProjects().some((project) => project.id === projectId)) throw new Error("Project not found in the current workspace.");
+    if (projectId && this.remoteProject(projectId))
+      throw new Error('Send the first message to start a conversation on another machine.')
+    if (projectId && !this.visibleProjects().some((project) => project.id === projectId))
+      throw new Error('Project not found in the current workspace.')
     if (!projectId && !draft.workspaceRoot) {
-      if (draft.supportsNoProject) projectId = await this.client.ensureScratchProject();
+      if (draft.supportsNoProject) projectId = await this.client.ensureScratchProject()
       else {
-        if (!await this.pickDraftProject(viewId)) throw new Error("Choose a project or open a folder before starting a conversation.");
-        draft = this.conversationDraft(view);
-        projectId = draft.projectId ?? undefined;
+        if (!(await this.pickDraftProject(viewId)))
+          throw new Error('Choose a project or open a folder before starting a conversation.')
+        draft = this.conversationDraft(view)
+        projectId = draft.projectId ?? undefined
       }
     }
     if (!projectId) {
-      const root = draft.workspaceRoot;
+      const root = draft.workspaceRoot
       if (root) {
-        projectId = this.visibleLocalProjects().find((project) => this.pathIdentity(project.workspaceRoot) === this.pathIdentity(root))?.id;
-        if (!projectId) projectId = await this.client.createProject(root, basename(root));
+        projectId = this.visibleLocalProjects().find(
+          (project) => this.pathIdentity(project.workspaceRoot) === this.pathIdentity(root),
+        )?.id
+        if (!projectId) projectId = await this.client.createProject(root, basename(root))
       }
     }
-    if (!projectId) throw new Error("Choose a project before starting a conversation.");
-    this.shell = await this.client.snapshotShell();
-    const project = this.shell.projects.find((candidate) => candidate.id === projectId);
-    this.requireView(viewId);
-    const model = this.chooseModel(view.draftModelSelection ?? project?.defaultModelSelection ?? draft.modelSelection);
-    const id = randomUUID();
-    this.placeholders.add(id);
-    await this.client.dispatch({ type: "thread.create", commandId: randomUUID(), threadId: id, projectId,
-      createdBy: "user", creationSource: "web", title: "New thread", modelSelection: model,
-      runtimeMode: this.compatibleRuntimeMode(model, draft.runtimeMode), interactionMode: draft.interactionMode,
+    if (!projectId) throw new Error('Choose a project before starting a conversation.')
+    this.shell = await this.client.snapshotShell()
+    const project = this.shell.projects.find((candidate) => candidate.id === projectId)
+    this.requireView(viewId)
+    const model = this.chooseModel(
+      view.draftModelSelection ?? project?.defaultModelSelection ?? draft.modelSelection,
+    )
+    const id = randomUUID()
+    this.placeholders.add(id)
+    await this.client.dispatch({
+      type: 'thread.create',
+      commandId: randomUUID(),
+      threadId: id,
+      projectId,
+      createdBy: 'user',
+      creationSource: 'web',
+      title: 'New thread',
+      modelSelection: model,
+      runtimeMode: this.compatibleRuntimeMode(model, draft.runtimeMode),
+      interactionMode: draft.interactionMode,
       // Bind the directory now, but publish the branch only when a send prepares it.
       // T3's worktree-on-delete policy requires a branch: closing an untouched tab
       // must delete only this new conversation, never its existing checkout.
       branch: null,
-      worktreePath: draft.workspace?.type === "existing" ? draft.workspace.path ?? null : null });
-    this.shell = await this.client.snapshotShell();
-    this.emptyThreads.add(id);
-    const previous = view.chatThreadId;
-    if (activate && this.views.get(viewId) === view) { view.activeThreadId = id; if (view.chatActive) view.chatThreadId = id; }
-    await this.syncThreadSubscriptions(); this.emit();
-    if (activate && previous) await this.cleanupEmptyThread(previous);
-    if (!this.views.has(viewId)) await this.cleanupEmptyThread(id);
-    return id;
+      worktreePath: draft.workspace?.type === 'existing' ? (draft.workspace.path ?? null) : null,
+    })
+    this.shell = await this.client.snapshotShell()
+    this.emptyThreads.add(id)
+    const previous = this.openConversation(viewId, view)
+    if (activate && viewId === SIDEBAR_VIEW_ID && this.options.sidebarNavigation) {
+      this.pendingPage = undefined
+      this.sidebarChat = true
+      view.chatActive = true
+    }
+    if (activate && this.views.get(viewId) === view) {
+      view.activeThreadId = id
+      if (view.chatActive) view.chatThreadId = id
+    }
+    await this.syncThreadSubscriptions()
+    this.emit()
+    if (activate && previous) await this.cleanupEmptyThread(previous)
+    if (!this.views.has(viewId)) await this.cleanupEmptyThread(id)
+    return id
   }
-  sendMessage(text: string, targetThreadId?: string, viewId = SIDEBAR_VIEW_ID, mode = "auto", attachmentIds: ReadonlyArray<string> = [], attachmentReferences: ReadonlyArray<AttachmentReference> = [], responseRecords: ReadonlyArray<ResponseContextRecord> = [], threadRecords: ReadonlyArray<ThreadContextRecord> = [], fromQuestion = false): Promise<string | void> {
+  sendMessage(
+    text: string,
+    targetThreadId?: string,
+    viewId = SIDEBAR_VIEW_ID,
+    mode = 'auto',
+    attachmentIds: ReadonlyArray<string> = [],
+    attachmentReferences: ReadonlyArray<AttachmentReference> = [],
+    responseRecords: ReadonlyArray<ResponseContextRecord> = [],
+    threadRecords: ReadonlyArray<ThreadContextRecord> = [],
+    fromQuestion = false,
+  ): Promise<string | void> {
     return this.enqueue(async () => {
-      this.requireView(viewId);
-      if (!["auto", "queue", "steer"].includes(mode)) throw new Error("Unknown message delivery mode.");
-      if (new Set(attachmentIds).size !== attachmentIds.length) throw new Error("Duplicate attachments are not allowed.");
+      this.requireView(viewId)
+      if (!['auto', 'queue', 'steer'].includes(mode))
+        throw new Error('Unknown message delivery mode.')
+      if (new Set(attachmentIds).size !== attachmentIds.length)
+        throw new Error('Duplicate attachments are not allowed.')
       const attachments = attachmentIds.map((id) => {
-        const upload = this.uploads.get(id);
-        if (!upload?.owners.has(viewId) || upload.environmentId !== this.attachmentEnvironment(targetThreadId, viewId)) throw new Error("This attachment is not available in the current chat. Remove it and attach it again.");
-        return upload.attachment;
-      });
-      const limitError = getProviderAttachmentLimitError(attachments); if (limitError) throw new Error(limitError);
-      const side = parseSideChatMessage(text);
-      const parent = this.findThread(targetThreadId);
+        const upload = this.uploads.get(id)
+        if (
+          !upload?.owners.has(viewId) ||
+          upload.environmentId !== this.attachmentEnvironment(targetThreadId, viewId)
+        )
+          throw new Error(
+            'This attachment is not available in the current chat. Remove it and attach it again.',
+          )
+        return upload.attachment
+      })
+      const limitError = getProviderAttachmentLimitError(attachments)
+      if (limitError) throw new Error(limitError)
+      const side = parseSideChatMessage(text)
+      const parent = this.findThread(targetThreadId)
       if (fromQuestion) {
-        const projection = parent && this.threads.get(parent.id)?.projection;
-        if (!side || targetThreadId !== this.requireView(viewId).activeThreadId || !projection || !derivePendingThreadRequests(projection).userInputs.length)
-          throw new Error("This side question is no longer available.");
+        const projection = parent && this.threads.get(parent.id)?.projection
+        if (
+          !side ||
+          targetThreadId !== this.requireView(viewId).activeThreadId ||
+          !projection ||
+          !derivePendingThreadRequests(projection).userInputs.length
+        )
+          throw new Error('This side question is no longer available.')
       }
       if (side) {
-        const reason = this.sideChatReason(parent, parent ? this.configForThread(parent.id) : this.draftConfig(this.requireView(viewId)));
-        if (reason || !parent) throw new Error(reason ?? "Side chats start after the first message.");
-        text = side.prompt;
+        const reason = this.sideChatReason(
+          parent,
+          parent ? this.configForThread(parent.id) : this.draftConfig(this.requireView(viewId)),
+        )
+        if (reason || !parent)
+          throw new Error(reason ?? 'Side chats start after the first message.')
+        text = side.prompt
       }
-      const context = messageContextWithSideChats(messageContextWithReplies(attachmentMessageContext(text, attachments, attachmentReferences), text, responseRecords), text, threadRecords);
-      if (context?.records.some(record => record.kind === "thread" && "threadId" in record
-        && (!parent || !this.sideChatsOf(parent.id).some(child => child.id === record.threadId && !child.archivedAt && this.hasUserMessage(child))
-          || record.environmentId !== this.attachmentEnvironment(parent.id)))) throw new Error("Only this conversation's side chats can be attached.");
-      const replying = !!context?.records.some((record) => record.kind === "response");
-      if (replying && !targetThreadId) throw new Error("A reply can only be sent in the conversation it replies to.");
-      if (!side && !text.trim() && !attachments.length) throw new Error("Enter a message or attach a file.");
-      const machine = targetThreadId ? undefined : this.draftMachine(this.requireView(viewId));
-      if (machine) { await this.launchOnMachine(machine, text, attachments, context, viewId, attachmentIds); return; }
-      const id = targetThreadId ?? await this.createThread(undefined, viewId, false);
-      const view = this.requireView(viewId);
-      let thread = this.requireThread(id);
-      if (thread.archivedAt) throw new Error("Restore this thread before sending a message.");
-      const config = this.configForThread(id);
+      const context = messageContextWithSideChats(
+        messageContextWithReplies(
+          attachmentMessageContext(text, attachments, attachmentReferences),
+          text,
+          responseRecords,
+        ),
+        text,
+        threadRecords,
+      )
+      if (
+        context?.records.some(
+          (record) =>
+            record.kind === 'thread' &&
+            'threadId' in record &&
+            (!parent ||
+              !this.sideChatsOf(parent.id).some(
+                (child) =>
+                  child.id === record.threadId && !child.archivedAt && this.hasUserMessage(child),
+              ) ||
+              record.environmentId !== this.attachmentEnvironment(parent.id)),
+        )
+      )
+        throw new Error("Only this conversation's side chats can be attached.")
+      const replying = !!context?.records.some((record) => record.kind === 'response')
+      if (replying && !targetThreadId)
+        throw new Error('A reply can only be sent in the conversation it replies to.')
+      if (!side && !text.trim() && !attachments.length)
+        throw new Error('Enter a message or attach a file.')
+      const machine = targetThreadId ? undefined : this.draftMachine(this.requireView(viewId))
+      if (machine) {
+        await this.launchOnMachine(machine, text, attachments, context, viewId, attachmentIds)
+        return undefined
+      }
+      const id = targetThreadId ?? (await this.createThread(undefined, viewId, false))
+      const view = this.requireView(viewId)
+      let thread = this.requireThread(id)
+      if (thread.archivedAt) throw new Error('Restore this thread before sending a message.')
+      const config = this.configForThread(id)
       // An older server drops the reply's record without an error, so the message would lose what it replies to.
-      if (replying && !responseRepliesSupported(config?.environment?.serverVersion)) throw new Error(`Replying to a response needs T3 Code ${RESPONSE_REPLY_MINIMUM_SERVER_VERSION} or later on this machine. Remove the reply, or update T3 Code.`);
+      if (replying && !responseRepliesSupported(config?.environment?.serverVersion))
+        throw new Error(
+          `Replying to a response needs T3 Code ${RESPONSE_REPLY_MINIMUM_SERVER_VERSION} or later on this machine. Remove the reply, or update T3 Code.`,
+        )
       // A reply names a response in this conversation only, with no more of it than the composer captures: the record
       // tells the agent to read that response, so it must not point elsewhere or smuggle in extra hidden text.
-      const ownEnvironments = new Set([this.server?.descriptor?.environmentId, config?.environment?.environmentId].filter(Boolean));
-      const sentReplies = new Set(context?.records.flatMap((record) => record.kind === "response" ? [record.contextId as string] : []));
+      const ownEnvironments = new Set(
+        [this.server?.descriptor?.environmentId, config?.environment?.environmentId].filter(
+          Boolean,
+        ),
+      )
+      const sentReplies = new Set(
+        context?.records.flatMap((record) =>
+          record.kind === 'response' ? [record.contextId] : [],
+        ),
+      )
       // A fork or copy shows its source's earlier responses under the source's thread id, so a response counts as this
       // conversation's when its own transcript holds it, not only when the ids match.
-      const rows = this.threads.get(id)?.projection?.visibleTurnItems ?? [];
-      const inConversation = (record: ResponseContextRecord) => record.citation.threadId === id
-        || rows.some((row) => row.sourceThreadId === record.citation.threadId && row.item.type === "assistant_message" && row.item.messageId === record.citation.messageId);
-      const refused = responseRecords.find((record) => sentReplies.has(record.contextId) && (!inConversation(record) || !ownEnvironments.has(record.citation.environmentId) || record.citation.text.length > RESPONSE_OPENING_MAX_CHARS));
+      const rows = this.threads.get(id)?.projection?.visibleTurnItems ?? []
+      const inConversation = (record: ResponseContextRecord) =>
+        record.citation.threadId === id ||
+        rows.some(
+          (row) =>
+            row.sourceThreadId === record.citation.threadId &&
+            row.item.type === 'assistant_message' &&
+            row.item.messageId === record.citation.messageId,
+        )
+      const refused = responseRecords.find(
+        (record) =>
+          sentReplies.has(record.contextId) &&
+          (!inConversation(record) ||
+            !ownEnvironments.has(record.citation.environmentId) ||
+            record.citation.text.length > RESPONSE_OPENING_MAX_CHARS),
+      )
       if (refused) {
         // A saved draft can reply to a carried-over response on a history page that is not loaded since a reload.
-        const unloaded = ownEnvironments.has(refused.citation.environmentId) && refused.citation.text.length <= RESPONSE_OPENING_MAX_CHARS && this.threads.get(id)?.history.hasMoreHistory === true;
-        throw new Error(unloaded ? "A reply can only be sent in the conversation it replies to. If its response is further up, load earlier messages, then send again." : "A reply can only be sent in the conversation it replies to.");
+        const unloaded =
+          ownEnvironments.has(refused.citation.environmentId) &&
+          refused.citation.text.length <= RESPONSE_OPENING_MAX_CHARS &&
+          this.threads.get(id)?.history.hasMoreHistory === true
+        throw new Error(
+          unloaded
+            ? 'A reply can only be sent in the conversation it replies to. If its response is further up, load earlier messages, then send again.'
+            : 'A reply can only be sent in the conversation it replies to.',
+        )
       }
-      const modeDenial = managedRuntimeModeDenial(config?.managedPolicy, thread.runtimeMode);
-      if (modeDenial) throw new Error(modeDenial);
-      const currentProvider = config?.providers.find((provider) => provider.instanceId === thread.modelSelection.instanceId);
-      if (currentProvider && !isManagedDriverAllowed(config?.managedPolicy, currentProvider.driver)) throw new Error(managedPolicyDeniedMessage(config!.managedPolicy!.organization, `${currentProvider.driver} providers`));
-      if (thread.lineage.relationshipToParent === "subagent" && thread.creationSource === "provider") throw new Error("This subagent conversation is controlled by its provider. Return to the parent conversation to send instructions.");
-      view.sending = true; this.emit();
+      const modeDenial = managedRuntimeModeDenial(config?.managedPolicy, thread.runtimeMode)
+      if (modeDenial) throw new Error(modeDenial)
+      const currentProvider = config?.providers.find(
+        (provider) => provider.instanceId === thread.modelSelection.instanceId,
+      )
+      if (currentProvider && !isManagedDriverAllowed(config?.managedPolicy, currentProvider.driver))
+        throw new Error(
+          managedPolicyDeniedMessage(
+            config!.managedPolicy!.organization,
+            `${currentProvider.driver} providers`,
+          ),
+        )
+      if (
+        thread.lineage.relationshipToParent === 'subagent' &&
+        thread.creationSource === 'provider'
+      )
+        throw new Error(
+          'This subagent conversation is controlled by its provider. Return to the parent conversation to send instructions.',
+        )
+      view.sending = true
+      this.emit()
       try {
         if (side) {
-          const created = await this.createSideChat(thread, text.trim() || attachments.length ? { text, attachments, context } : undefined);
-          if (!fromQuestion) await this.completeSentDraft(attachmentIds, id, viewId);
-          return created;
+          const created = await this.createSideChat(
+            thread,
+            text.trim() || attachments.length ? { text, attachments, context } : undefined,
+          )
+          if (!fromQuestion) await this.completeSentDraft(attachmentIds, id, viewId)
+          return created
         }
         // A remote session's checkout is on its own machine; its server prepares the workspace.
-        const local = !this.remoteThread(id);
-        const choice = view.workspaceChoice ?? this.conversationDraft(view).workspace;
-        if (!local) delete view.workspaceChoice;
-        else if (this.worktrees && choice && (this.emptyThreads.has(id) || thread.itemCount === 0)) {
-          const allocations = choice.runs?.flatMap(run => Array.from({ length: run.count }, () => run.modelSelection)) ?? [thread.modelSelection];
-          for (const model of allocations) this.assertWorktreeModel(model);
+        const local = !this.remoteThread(id)
+        const choice = view.workspaceChoice ?? this.conversationDraft(view).workspace
+        if (!local) delete view.workspaceChoice
+        else if (
+          this.worktrees &&
+          choice &&
+          (this.emptyThreads.has(id) || thread.itemCount === 0)
+        ) {
+          const allocations = choice.runs?.flatMap((run) =>
+            Array.from({ length: run.count }, () => run.modelSelection),
+          ) ?? [thread.modelSelection]
+          for (const model of allocations) this.assertWorktreeModel(model)
           if (allocations.length > 1) {
-            await this.sendParallelWorktrees(id, choice, allocations, text, attachments, context, viewId, targetThreadId ?? "new");
-            delete view.workspaceChoice;
-            await this.completeSentDraft(attachmentIds, targetThreadId ?? "new", viewId);
-            return;
+            await this.sendParallelWorktrees(
+              id,
+              choice,
+              allocations,
+              text,
+              attachments,
+              context,
+              viewId,
+              targetThreadId ?? 'new',
+            )
+            delete view.workspaceChoice
+            await this.completeSentDraft(attachmentIds, targetThreadId ?? 'new', viewId)
+            return undefined
           }
-          if (choice.runs?.length) await this.applyModelSelection(id, allocations[0], viewId);
-          await this.prepareThreadWorkspace(id, choice);
-          thread = this.requireThread(id);
-          delete view.workspaceChoice;
-        } else if (this.worktrees && thread.worktreePath && !thread.activeRunId && !this.acceptedMessages.has(id)) {
-          const tree = this.worktrees.snapshot().items.find(w => w.projectId === thread.projectId && w.path === thread.worktreePath);
-          if (tree?.missing) await this.worktrees.restore(thread.projectId, thread.worktreePath);
+          if (choice.runs?.length) await this.applyModelSelection(id, allocations[0], viewId)
+          await this.prepareThreadWorkspace(id, choice)
+          thread = this.requireThread(id)
+          delete view.workspaceChoice
+        } else if (
+          this.worktrees &&
+          thread.worktreePath &&
+          !thread.activeRunId &&
+          !this.acceptedMessages.has(id)
+        ) {
+          const tree = this.worktrees
+            .snapshot()
+            .items.find((w) => w.projectId === thread.projectId && w.path === thread.worktreePath)
+          if (tree?.missing) await this.worktrees.restore(thread.projectId, thread.worktreePath)
           // Check before preparation so a pinned mismatch does not leave a failed setup attempt behind.
-          const checkout = await this.worktrees.requireCheckout(thread.projectId, thread.worktreePath).catch(() => undefined);
-          if (checkout && !checkout.tree.root) await this.reconcileThreadBranch(id, checkout.tree.branch || null);
-          await this.prepareThreadWorkspace(id, { type: "existing", path: thread.worktreePath });
+          const checkout = await this.worktrees
+            .requireCheckout(thread.projectId, thread.worktreePath)
+            .catch(() => undefined)
+          if (checkout && !checkout.tree.root)
+            await this.reconcileThreadBranch(id, checkout.tree.branch || null)
+          await this.prepareThreadWorkspace(id, { type: 'existing', path: thread.worktreePath })
         }
-        const instructions = local && thread.worktreePath ? await this.worktrees?.environmentInstructions(thread.projectId, thread.worktreePath) : undefined;
-        const dispatchText = instructions ? `${text}\n\n<worktree_environment>\n${instructions}\n</worktree_environment>` : text;
-        const messageId = randomUUID(), alreadyWorking = !!thread.activeRunId || !!(this.threads.get(id)?.projection && deriveThreadQueueWorkflowState(this.threads.get(id)!.projection!).activeRun) || this.acceptedMessages.has(id);
-        const cwd = local ? this.workspaceForThread(id) : null;
+        const instructions =
+          local && thread.worktreePath
+            ? await this.worktrees?.environmentInstructions(thread.projectId, thread.worktreePath)
+            : undefined
+        const dispatchText = instructions
+          ? `${text}\n\n<worktree_environment>\n${instructions}\n</worktree_environment>`
+          : text
+        const messageId = randomUUID(),
+          alreadyWorking =
+            !!thread.activeRunId ||
+            !!(
+              this.threads.get(id)?.projection &&
+              deriveThreadQueueWorkflowState(this.threads.get(id)!.projection!).activeRun
+            ) ||
+            this.acceptedMessages.has(id)
+        const cwd = local ? this.workspaceForThread(id) : null
         // Queued/steered runs have no reliable pre-execution boundary on the client.
         // Failure to capture must never prevent sending a message.
-        if (!alreadyWorking && mode === "auto" && cwd)
-          await this.client.captureTurnBaseline(cwd, id, messageId).catch(() => undefined);
-        await this.client.dispatch({ type: "message.dispatch", commandId: randomUUID(), threadId: id,
-          createdBy: "user", creationSource: "web", messageId, text: dispatchText, attachments, ...(context ? { context } : {}),
-          titleSeed: deriveThreadTitleSeed({ text, attachments }), ...(mode !== "queue" ? { deliveryIntent: mode } : {}), dispatchMode: { type: mode === "queue" ? "queue_after_active" : "start_immediately" } });
-        this.emptyThreads.delete(id);
-        if (!alreadyWorking) this.acceptedMessages.set(id, { messageId, startedAt: new Date().toISOString() });
-        await this.completeSentDraft(attachmentIds, targetThreadId ?? "new", viewId);
-        if (!targetThreadId && this.views.get(viewId) === view) { view.activeThreadId = id; if (view.chatActive) view.chatThreadId = id; await this.syncThreadSubscriptions(); }
+        if (!alreadyWorking && mode === 'auto' && cwd)
+          await this.client.captureTurnBaseline(cwd, id, messageId).catch(() => undefined)
+        await this.client.dispatch({
+          type: 'message.dispatch',
+          commandId: randomUUID(),
+          threadId: id,
+          createdBy: 'user',
+          creationSource: 'web',
+          messageId,
+          text: dispatchText,
+          attachments,
+          ...(context ? { context } : {}),
+          titleSeed: deriveThreadTitleSeed({ text, attachments }),
+          ...(mode !== 'queue' ? { deliveryIntent: mode } : {}),
+          dispatchMode: { type: mode === 'queue' ? 'queue_after_active' : 'start_immediately' },
+        })
+        this.emptyThreads.delete(id)
+        if (!alreadyWorking)
+          this.acceptedMessages.set(id, { messageId, startedAt: new Date().toISOString() })
+        await this.completeSentDraft(attachmentIds, targetThreadId ?? 'new', viewId)
+        if (!targetThreadId && this.views.get(viewId) === view) {
+          view.activeThreadId = id
+          if (view.chatActive) view.chatThreadId = id
+          await this.syncThreadSubscriptions()
+        }
       } catch (cause) {
-        if (!targetThreadId && !this.findThread(id)?.worktreePath) await this.cleanupEmptyThread(id).catch(() => undefined);
-        throw cause;
-      } finally { view.sending = false; this.emit(); }
-    });
+        if (!targetThreadId && !this.findThread(id)?.worktreePath)
+          await this.cleanupEmptyThread(id).catch(() => undefined)
+        throw cause
+      } finally {
+        view.sending = false
+        this.emit()
+      }
+      return undefined
+    })
   }
   /**
    * The first message of a conversation on a paired machine. That machine's server creates the thread,
    * prepares its checkout (root, an existing worktree or a new one) and sends the message in one step,
    * so no empty conversation is left behind if anything fails.
    */
-  private async launchOnMachine(environmentId: string, text: string, attachments: ReadonlyArray<ChatAttachment>, context: ReturnType<typeof attachmentMessageContext>, viewId: string, attachmentIds: ReadonlyArray<string>): Promise<void> {
-    const view = this.requireView(viewId), label = this.client.remoteStatuses?.().find((entry) => entry.environmentId === environmentId)?.label ?? "That machine";
-    if (!this.machineConnected(environmentId)) throw new Error(`${label} is reconnecting. Your draft is kept; send it once it is back.`);
-    const waiting = this.cloneBlocksSend(this.viewClone(view));
-    if (waiting) throw new Error(`${waiting} on ${label}. Your draft is kept; send it once it is ready.`);
-    const calls = this.client.environmentCalls?.(environmentId);
-    if (!calls) throw new Error("This connection cannot start conversations on other machines.");
-    const draft = this.conversationDraft(view), config = this.draftConfig(view);
-    if (!draft.projectId) throw new Error(`${label} does not have this repository.`);
-    const model = this.chooseModel(draft.modelSelection, config);
-    const workspaceStrategy = remoteWorkspaceStrategy(view.workspaceChoice ?? draft.workspace ?? { type: "root" });
-    view.sending = true; this.emit();
+  private async launchOnMachine(
+    environmentId: string,
+    text: string,
+    attachments: ReadonlyArray<ChatAttachment>,
+    context: ReturnType<typeof attachmentMessageContext>,
+    viewId: string,
+    attachmentIds: ReadonlyArray<string>,
+  ): Promise<void> {
+    const view = this.requireView(viewId),
+      label =
+        this.client.remoteStatuses?.().find((entry) => entry.environmentId === environmentId)
+          ?.label ?? 'That machine'
+    if (!this.machineConnected(environmentId))
+      throw new Error(`${label} is reconnecting. Your draft is kept; send it once it is back.`)
+    const waiting = this.cloneBlocksSend(this.viewClone(view))
+    if (waiting)
+      throw new Error(`${waiting} on ${label}. Your draft is kept; send it once it is ready.`)
+    const calls = this.client.environmentCalls?.(environmentId)
+    if (!calls) throw new Error('This connection cannot start conversations on other machines.')
+    const draft = this.conversationDraft(view),
+      config = this.draftConfig(view)
+    if (!draft.projectId) throw new Error(`${label} does not have this repository.`)
+    const model = this.chooseModel(draft.modelSelection, config)
+    const workspaceStrategy = remoteWorkspaceStrategy(
+      view.workspaceChoice ?? draft.workspace ?? { type: 'root' },
+    )
+    view.sending = true
+    this.emit()
     try {
-      const messageId = randomUUID();
-      const result = await calls.launchThread({ commandId: randomUUID(), creationSource: "web", projectId: draft.projectId, title: "New thread", generateTitle: true,
-        modelSelection: model, runtimeMode: this.compatibleRuntimeMode(model, draft.runtimeMode, config), interactionMode: draft.interactionMode, workspaceStrategy,
-        initialMessage: { messageId, text, attachments, ...(context ? { context } : {}) } });
+      const messageId = randomUUID()
+      const result = await calls.launchThread({
+        commandId: randomUUID(),
+        creationSource: 'web',
+        projectId: draft.projectId,
+        title: 'New thread',
+        generateTitle: true,
+        modelSelection: model,
+        runtimeMode: this.compatibleRuntimeMode(model, draft.runtimeMode, config),
+        interactionMode: draft.interactionMode,
+        workspaceStrategy,
+        initialMessage: { messageId, text, attachments, ...(context ? { context } : {}) },
+      })
       // The message is on that machine now: clear the draft so a retry cannot send it twice.
-      delete view.workspaceChoice;
-      this.acceptedMessages.set(result.threadId, { messageId, startedAt: new Date().toISOString() });
-      await this.completeSentDraft(attachmentIds, "new", viewId);
+      delete view.workspaceChoice
+      this.acceptedMessages.set(result.threadId, { messageId, startedAt: new Date().toISOString() })
+      await this.completeSentDraft(attachmentIds, 'new', viewId)
       // Follow the new conversation once that machine's shell lists it. The wait is bounded because it holds the shared
       // queue; a machine slower than that still has the message, and the conversation joins Sessions when it reports it.
-      const deadline = Date.now() + 10_000;
+      const deadline = Date.now() + 10_000
+      /* oxlint-disable no-await-in-loop -- Poll the shell until it includes the new thread. */
       while (!this.findThread(result.threadId) && Date.now() < deadline) {
-        this.shell = await this.client.snapshotShell().catch(() => this.shell);
-        if (!this.findThread(result.threadId)) await new Promise((resolve) => setTimeout(resolve, 500));
+        this.shell = await this.client.snapshotShell().catch(() => this.shell)
+        if (!this.findThread(result.threadId)) await new Promise((done) => setTimeout(done, 500))
       }
-      if (this.findThread(result.threadId) && this.views.get(viewId) === view) { view.activeThreadId = result.threadId; if (view.chatActive) view.chatThreadId = result.threadId; await this.syncThreadSubscriptions(); }
-    } finally { view.sending = false; this.emit(); }
+      /* oxlint-enable no-await-in-loop */
+      if (this.findThread(result.threadId) && this.views.get(viewId) === view) {
+        view.activeThreadId = result.threadId
+        if (view.chatActive) view.chatThreadId = result.threadId
+        await this.syncThreadSubscriptions()
+      }
+    } finally {
+      view.sending = false
+      this.emit()
+    }
   }
   startSideChat(id: string, viewId = SIDEBAR_VIEW_ID): Promise<string> {
     return this.enqueue(async () => {
-      this.requireView(viewId);
-      return this.createSideChat(this.requireThread(id));
-    });
+      this.requireView(viewId)
+      return this.createSideChat(this.requireThread(id))
+    })
   }
   private async clearSideChatDraft(id: string): Promise<void> {
     for (const record of this.composerDrafts.clearThread(this.draftScope(), id)) {
-      for (const attachmentId of record.attachmentIds) await this.releaseAttachment(attachmentId, `draft:${record.id}`);
+      for (const attachmentId of record.attachmentIds)
+        // oxlint-disable-next-line no-await-in-loop -- Attachments can share a lease across draft records.
+        await this.releaseAttachment(attachmentId, `draft:${record.id}`)
     }
   }
-  private async createSideChat(parent: OrchestrationV2ThreadShell, message?: {
-    text: string;
-    attachments: ReadonlyArray<ChatAttachment>;
-    context: OrchestrationMessageContext | undefined;
-  }): Promise<string> {
-    const reason = this.sideChatReason(parent);
-    if (reason || parent.archivedAt) throw new Error(reason ?? "Restore this thread before starting a side chat.");
-    const modeDenial = managedRuntimeModeDenial(this.configForThread(parent.id)?.managedPolicy, parent.runtimeMode);
-    if (modeDenial) throw new Error(modeDenial);
-    const remote = this.remoteThread(parent.id);
-    const calls = remote ? this.client.environmentCalls?.(remote.environmentId) : this.client;
-    if (!calls?.dispatch) throw new Error("Could not start a side chat.");
-    const dispatch = calls.dispatch.bind(calls);
-    const id = randomUUID();
-    const discard = () => dispatch({ type: "thread.delete", commandId: randomUUID(), threadId: id, onlyIfUnused: true }).catch(() => {});
-    const step = async <T>(operation: () => Promise<T>, fallback: string): Promise<T> => {
-      try { return await operation(); }
-      catch (cause) { throw new Error(cause instanceof Error && cause.message ? cause.message : fallback); }
-    };
-    await step(() => dispatch({ type: "thread.fork", commandId: randomUUID(), createdBy: "user", creationSource: "web",
-      sourceThreadId: parent.id, targetThreadId: id, sourcePoint: { type: "latest_stable" }, sideChat: true, title: "Side chat" }), "Could not start a side chat.");
+  private async createSideChat(
+    parent: OrchestrationV2ThreadShell,
+    message?: {
+      text: string
+      attachments: ReadonlyArray<ChatAttachment>
+      context: OrchestrationMessageContext | undefined
+    },
+  ): Promise<string> {
+    const reason = this.sideChatReason(parent)
+    if (reason || parent.archivedAt)
+      throw new Error(reason ?? 'Restore this thread before starting a side chat.')
+    const modeDenial = managedRuntimeModeDenial(
+      this.configForThread(parent.id)?.managedPolicy,
+      parent.runtimeMode,
+    )
+    if (modeDenial) throw new Error(modeDenial)
+    const remote = this.remoteThread(parent.id)
+    const calls = remote ? this.client.environmentCalls?.(remote.environmentId) : this.client
+    if (!calls?.dispatch) throw new Error('Could not start a side chat.')
+    const dispatch = calls.dispatch.bind(calls)
+    const id = randomUUID()
+    const discard = () =>
+      dispatch({
+        type: 'thread.delete',
+        commandId: randomUUID(),
+        threadId: id,
+        onlyIfUnused: true,
+      }).catch(() => {})
+
+    await step(
+      () =>
+        dispatch({
+          type: 'thread.fork',
+          commandId: randomUUID(),
+          createdBy: 'user',
+          creationSource: 'web',
+          sourceThreadId: parent.id,
+          targetThreadId: id,
+          sourcePoint: { type: 'latest_stable' },
+          sideChat: true,
+          title: 'Side chat',
+        }),
+      'Could not start a side chat.',
+    )
     try {
       // The live list usually has the fork already; fetch a full shell only while it does not, backing off.
-      const deadline = Date.now() + 5000;
-      for (let wait = 100; !this.findThread(id) && Date.now() < deadline; wait = Math.min(wait * 2, 800)) {
-        this.shell = await this.client.snapshotShell().catch(() => this.shell);
-        if (!this.findThread(id)) await new Promise(resolve => setTimeout(resolve, wait));
+      const deadline = Date.now() + 5000
+      /* oxlint-disable no-await-in-loop -- Retry the shell snapshot with backoff until the child appears. */
+      for (
+        let wait = 100;
+        !this.findThread(id) && Date.now() < deadline;
+        wait = Math.min(wait * 2, 800)
+      ) {
+        this.shell = await this.client.snapshotShell().catch(() => this.shell)
+        if (!this.findThread(id)) await new Promise((done) => setTimeout(done, wait))
       }
-      const child = this.findThread(id);
-      if (!child) throw new Error("The side chat was created, but it did not reach this client.");
+      /* oxlint-enable no-await-in-loop */
+      const child = this.findThread(id)
+      if (!child) throw new Error('The side chat was created, but it did not reach this client.')
       if (child.runtimeMode !== parent.runtimeMode)
-        await step(() => dispatch({ type: "thread.runtime-mode.set", commandId: randomUUID(), threadId: id, runtimeMode: parent.runtimeMode }), "Could not set the side chat's permission mode.");
-      if (child.interactionMode !== "default")
-        await step(() => dispatch({ type: "thread.interaction-mode.set", commandId: randomUUID(), threadId: id, interactionMode: "default" }), "Could not set the side chat's interaction mode.");
+        await step(
+          () =>
+            dispatch({
+              type: 'thread.runtime-mode.set',
+              commandId: randomUUID(),
+              threadId: id,
+              runtimeMode: parent.runtimeMode,
+            }),
+          "Could not set the side chat's permission mode.",
+        )
+      if (child.interactionMode !== 'default')
+        await step(
+          () =>
+            dispatch({
+              type: 'thread.interaction-mode.set',
+              commandId: randomUUID(),
+              threadId: id,
+              interactionMode: 'default',
+            }),
+          "Could not set the side chat's interaction mode.",
+        )
       if (message) {
-        const messageId = randomUUID();
-        await step(() => dispatch({ type: "message.dispatch", commandId: randomUUID(), threadId: id, messageId,
-          createdBy: "user", creationSource: "web", text: message.text || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
-          attachments: message.attachments, ...(message.context ? { context: message.context } : {}),
-          modelSelection: parent.modelSelection, titleSeed: deriveThreadTitleSeed(message), deliveryIntent: "auto",
-          dispatchMode: { type: "start_immediately" } }), "Could not send the side chat message.");
-        this.acceptedMessages.set(id, { messageId, startedAt: new Date().toISOString() });
+        const messageId = randomUUID()
+        await step(
+          () =>
+            dispatch({
+              type: 'message.dispatch',
+              commandId: randomUUID(),
+              threadId: id,
+              messageId,
+              createdBy: 'user',
+              creationSource: 'web',
+              text: message.text || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+              attachments: message.attachments,
+              ...(message.context ? { context: message.context } : {}),
+              modelSelection: parent.modelSelection,
+              titleSeed: deriveThreadTitleSeed(message),
+              deliveryIntent: 'auto',
+              dispatchMode: { type: 'start_immediately' },
+            }),
+          'Could not send the side chat message.',
+        )
+        this.acceptedMessages.set(id, { messageId, startedAt: new Date().toISOString() })
       } else if (JSON.stringify(child.modelSelection) !== JSON.stringify(parent.modelSelection)) {
-        await step(() => dispatch({ type: "thread.model-selection.set", commandId: randomUUID(), threadId: id, modelSelection: parent.modelSelection }), "Could not set the side chat's model.");
+        await step(
+          () =>
+            dispatch({
+              type: 'thread.model-selection.set',
+              commandId: randomUUID(),
+              threadId: id,
+              modelSelection: parent.modelSelection,
+            }),
+          "Could not set the side chat's model.",
+        )
       }
-      this.emit();
-      return id;
+      this.emit()
+      return id
     } catch (cause) {
-      await discard();
-      this.shell = await this.client.snapshotShell().catch(() => this.shell);
-      this.emit();
-      throw cause;
+      await discard()
+      this.shell = await this.client.snapshotShell().catch(() => this.shell)
+      this.emit()
+      throw cause
     }
   }
   discardUnusedSideChat(id: string): Promise<void> {
     return this.enqueue(async () => {
-      const thread = this.findThread(id);
-      if (thread?.lineage.sideChat !== true || thread.archivedAt || this.hasUserMessage(thread)) return;
+      const thread = this.findThread(id)
+      if (thread?.lineage.sideChat !== true || thread.archivedAt || this.hasUserMessage(thread))
+        return
       // As with other untouched chats, a typed but unsent draft keeps it (T3 deletes it with the draft);
       // it stays under its conversation in Sessions to come back to.
-      if (this.composerDrafts.hasContent(this.draftScope(), id)) return;
-      await this.client.dispatch({ type: "thread.delete", commandId: randomUUID(), threadId: id, onlyIfUnused: true });
-      this.shell = await this.client.snapshotShell();
-      if (!this.findThread(id)) await this.clearSideChatDraft(id);
-      await this.reconcileViews();
-    });
+      if (this.composerDrafts.hasContent(this.draftScope(), id)) return
+      await this.client.dispatch({
+        type: 'thread.delete',
+        commandId: randomUUID(),
+        threadId: id,
+        onlyIfUnused: true,
+      })
+      this.shell = await this.client.snapshotShell()
+      if (!this.findThread(id)) await this.clearSideChatDraft(id)
+      await this.reconcileViews()
+    })
   }
-  private async completeSentDraft(attachmentIds: ReadonlyArray<string>, draftKey: string, owner: string): Promise<void> {
-    for (const id of attachmentIds) { const upload = this.uploads.get(id); if (upload) upload.sent = true; }
-    const record = this.composerDrafts.owned(this.draftScope(), draftKey, owner);
+  private async completeSentDraft(
+    attachmentIds: ReadonlyArray<string>,
+    draftKey: string,
+    owner: string,
+  ): Promise<void> {
+    for (const id of attachmentIds) {
+      const upload = this.uploads.get(id)
+      if (upload) upload.sent = true
+    }
+    const record = this.composerDrafts.owned(this.draftScope(), draftKey, owner)
     if (record) {
-      for (const file of record.draft.attachments ?? []) if (file.attachment) await this.releaseAttachment(file.attachment.id, `draft:${record.id}`);
-      this.composerDrafts.save(record, { text: "", contexts: [] }); this.composerDrafts.flush();
+      for (const file of record.draft.attachments ?? [])
+        if (file.attachment) await this.releaseAttachment(file.attachment.id, `draft:${record.id}`)
+      this.composerDrafts.save(record, { text: '', contexts: [] })
+      this.composerDrafts.flush()
     }
   }
   async refreshWorktrees(cleanupEnvironments = false): Promise<void> {
-    this.shell = await this.client.snapshotShell(); await this.refreshRepositoryIdentities(); await this.worktrees?.refresh(); this.emit();
-    if (cleanupEnvironments) { await this.worktrees?.cleanupMissingEnvironments(); this.emit(); }
+    this.shell = await this.client.snapshotShell()
+    await this.refreshRepositoryIdentities()
+    await this.worktrees?.refresh()
+    this.emit()
+    if (cleanupEnvironments) {
+      await this.worktrees?.cleanupMissingEnvironments()
+      this.emit()
+    }
   }
-  async configureWorktree(input: unknown, projectId: string | undefined, viewId = SIDEBAR_VIEW_ID): Promise<void> {
-    if (!this.worktrees) throw new Error("Worktree support is unavailable.");
-    const choice = parseWorktreeChoice(input), view = this.requireView(viewId), thread = this.findThread(view.activeThreadId);
-    this.assertLocalThread(thread?.id, "Choosing a checkout");
-    if (thread && !this.emptyThreads.has(thread.id) && thread.itemCount > 0) throw new Error("An existing conversation keeps its checkout. Start a new conversation or use Continue in worktree.");
-    if (thread?.activeRunId || view.sending) throw new Error("Wait for the current operation before changing the workspace.");
-    const machine = this.draftMachine(view);
+  async configureWorktree(
+    input: unknown,
+    projectId: string | undefined,
+    viewId = SIDEBAR_VIEW_ID,
+  ): Promise<void> {
+    if (!this.worktrees) throw new Error('Worktree support is unavailable.')
+    const choice = parseWorktreeChoice(input),
+      view = this.requireView(viewId),
+      thread = this.findThread(view.activeThreadId)
+    this.assertLocalThread(thread?.id, 'Choosing a checkout')
+    if (thread && !this.emptyThreads.has(thread.id) && thread.itemCount > 0)
+      throw new Error(
+        'An existing conversation keeps its checkout. Start a new conversation or use Continue in worktree.',
+      )
+    if (thread?.activeRunId || view.sending)
+      throw new Error('Wait for the current operation before changing the workspace.')
+    const machine = this.draftMachine(view)
     if (machine) {
       // The machine's server prepares this checkout when the first message is sent.
-      if (projectId && this.remoteProject(projectId)?.environmentId !== machine) throw new Error("Choose a checkout on the machine this chat runs on.");
-      remoteWorkspaceStrategy(choice);
-      const listed = this.conversationDraft(view).remoteCheckouts?.items ?? [];
-      if (choice.type === "existing" && !listed.some((item) => !item.root && item.path === choice.path)) throw new Error("Choose a worktree listed on that machine.");
-      view.workspaceChoice = choice; this.emit(); return;
+      if (projectId && this.remoteProject(projectId)?.environmentId !== machine)
+        throw new Error('Choose a checkout on the machine this chat runs on.')
+      remoteWorkspaceStrategy(choice)
+      const listed = this.conversationDraft(view).remoteCheckouts?.items ?? []
+      if (
+        choice.type === 'existing' &&
+        !listed.some((item) => !item.root && item.path === choice.path)
+      )
+        throw new Error('Choose a worktree listed on that machine.')
+      view.workspaceChoice = choice
+      this.emit()
+      return
     }
-    if (projectId && thread && thread.projectId !== projectId) throw new Error("Open a new chat for another project.");
-    if (projectId) this.applyProjectSelection(view, { projectId });
-    const project = projectId ?? thread?.projectId ?? this.conversationDraft(view).projectId;
-    if (!project) throw new Error("Choose a project first.");
-    if (choice.type === "existing") await this.worktrees.requireCheckout(project, choice.path!);
-    for (const run of choice.runs ?? []) this.assertWorktreeModel(run.modelSelection);
-    view.workspaceChoice = choice; this.emit();
+    if (projectId && thread && thread.projectId !== projectId)
+      throw new Error('Open a new chat for another project.')
+    if (projectId) this.applyProjectSelection(view, { projectId })
+    const project = projectId ?? thread?.projectId ?? this.conversationDraft(view).projectId
+    if (!project) throw new Error('Choose a project first.')
+    if (choice.type === 'existing') await this.worktrees.requireCheckout(project, choice.path!)
+    for (const run of choice.runs ?? []) this.assertWorktreeModel(run.modelSelection)
+    view.workspaceChoice = choice
+    this.emit()
   }
   private assertWorktreeModel(selection: ModelSelection) {
-    const provider = this.client.config?.providers.find(p => p.instanceId === selection.instanceId);
-    const model = provider?.models.find(m => m.slug === selection.model);
-    if (!provider?.enabled || !provider.installed || provider.availability === "unavailable" || !model) throw new Error("Choose an available model for each run.");
-    Schema.decodeUnknownSync(ModelSelectionSchema)(selection);
+    const provider = this.client.config?.providers.find(
+      (p) => p.instanceId === selection.instanceId,
+    )
+    const model = provider?.models.find((m) => m.slug === selection.model)
+    if (
+      !provider?.enabled ||
+      !provider.installed ||
+      provider.availability === 'unavailable' ||
+      !model
+    )
+      throw new Error('Choose an available model for each run.')
+    Schema.decodeUnknownSync(ModelSelectionSchema)(selection)
     for (const option of selection.options ?? []) {
-      const descriptor = model.capabilities?.optionDescriptors?.find(d => d.id === option.id);
-      if (!descriptor || (descriptor.type === "boolean" ? typeof option.value !== "boolean" : typeof option.value !== "string" || !descriptor.options.some(o => o.id === option.value) || descriptor.promptInjectedValues?.includes(option.value))) throw new Error("A run uses an unsupported model option.");
+      const descriptor = model.capabilities?.optionDescriptors?.find((d) => d.id === option.id)
+      if (
+        !descriptor ||
+        (descriptor.type === 'boolean'
+          ? typeof option.value !== 'boolean'
+          : typeof option.value !== 'string' ||
+            !descriptor.options.some((o) => o.id === option.value) ||
+            descriptor.promptInjectedValues?.includes(option.value))
+      )
+        throw new Error('A run uses an unsupported model option.')
     }
   }
-  private async bindEmptyThread(id: string, path: string | null, branch: string | null): Promise<void> {
-    const current = this.requireThread(id);
-    const existing = !!(current.activeRunId || this.acceptedMessages.has(id) || (!this.emptyThreads.has(id) && current.itemCount > 0));
+  private async bindEmptyThread(
+    id: string,
+    path: string | null,
+    branch: string | null,
+  ): Promise<void> {
+    const current = this.requireThread(id)
+    const existing = !!(
+      current.activeRunId ||
+      this.acceptedMessages.has(id) ||
+      (!this.emptyThreads.has(id) && current.itemCount > 0)
+    )
     // The folder is the binding; a branch switched inside it follows the session's branch policy.
-    if (existing && path && current.worktreePath === path) await this.reconcileThreadBranch(id, branch || null);
+    if (existing && path && current.worktreePath === path)
+      await this.reconcileThreadBranch(id, branch || null)
     else if (current.worktreePath !== path || current.branch !== branch) {
-      if (existing) throw new Error("Cannot change an existing conversation’s checkout.");
-      await this.client.dispatch({ type: "thread.metadata.update", commandId: randomUUID(), threadId: id, worktreePath: path, branch, expectedWorktreePath: current.worktreePath, expectedEmpty: true });
-      this.shell = await this.client.snapshotShell(); await this.syncThreadSubscriptions();
+      if (existing) throw new Error('Cannot change an existing conversation’s checkout.')
+      await this.client.dispatch({
+        type: 'thread.metadata.update',
+        commandId: randomUUID(),
+        threadId: id,
+        worktreePath: path,
+        branch,
+        expectedWorktreePath: current.worktreePath,
+        expectedEmpty: true,
+      })
+      this.shell = await this.client.snapshotShell()
+      await this.syncThreadSubscriptions()
     }
     // Once a checkout exists, a failed preparation retries it instead of creating another.
-    for (const view of this.views.values()) if (view.activeThreadId === id) view.workspaceChoice = path ? { type: "existing", path, ...(branch ? { branch } : {}) } : { type: "root" };
-    this.emit();
+    for (const view of this.views.values())
+      if (view.activeThreadId === id)
+        view.workspaceChoice = path
+          ? { type: 'existing', path, ...(branch ? { branch } : {}) }
+          : { type: 'root' }
+    this.emit()
   }
   /** Applies the session branch policy when its checkout is on another branch than the session records. */
   private async reconcileThreadBranch(id: string, branch: string | null): Promise<void> {
-    const current = this.requireThread(id);
-    if (current.branch === branch || !current.worktreePath) return;
-    if (await this.worktrees!.branchPolicy(current.projectId, id) === "pinned")
-      throw new Error(`This session is pinned to ${current.branch ? `branch ${current.branch}` : "a detached checkout"}, but its checkout is on ${branch ? `branch ${branch}` : "a detached HEAD"}. Open Session checkout to use the current branch or switch the checkout back.`);
+    const current = this.requireThread(id)
+    if (current.branch === branch || !current.worktreePath) return
+    if ((await this.worktrees!.branchPolicy(current.projectId, id)) === 'pinned')
+      throw new Error(
+        `This session is pinned to ${current.branch ? `branch ${current.branch}` : 'a detached checkout'}, but its checkout is on ${branch ? `branch ${branch}` : 'a detached HEAD'}. Open Session checkout to use the current branch or switch the checkout back.`,
+      )
     // Same compare-and-set T3 uses when it renames a shared worktree branch.
-    await this.client.dispatch({ type: "thread.metadata.update", commandId: randomUUID(), threadId: id, branch, expectedWorktreePath: current.worktreePath });
-    this.shell = await this.client.snapshotShell(); this.emit();
+    await this.client.dispatch({
+      type: 'thread.metadata.update',
+      commandId: randomUUID(),
+      threadId: id,
+      branch,
+      expectedWorktreePath: current.worktreePath,
+    })
+    this.shell = await this.client.snapshotShell()
+    this.emit()
   }
   /** Records the checkout's current branch as this session's branch. */
   adoptCheckoutBranch(threadId: string): Promise<void> {
     return this.enqueue(async () => {
-      if (!this.worktrees) throw new Error("Worktree support is unavailable.");
-      const thread = this.requireThread(threadId);
-      this.assertLocalThread(threadId, "Checkout actions");
-      if (!thread.worktreePath) throw new Error("This session uses the main checkout.");
-      const { tree } = await this.worktrees.requireCheckout(thread.projectId, thread.worktreePath);
-      if (thread.branch === (tree.branch || null)) return;
-      await this.client.dispatch({ type: "thread.metadata.update", commandId: randomUUID(), threadId, branch: tree.branch || null, expectedWorktreePath: thread.worktreePath });
-      this.shell = await this.client.snapshotShell(); this.emit();
-    });
+      if (!this.worktrees) throw new Error('Worktree support is unavailable.')
+      const thread = this.requireThread(threadId)
+      this.assertLocalThread(threadId, 'Checkout actions')
+      if (!thread.worktreePath) throw new Error('This session uses the main checkout.')
+      const { tree } = await this.worktrees.requireCheckout(thread.projectId, thread.worktreePath)
+      if (thread.branch === (tree.branch || null)) return
+      await this.client.dispatch({
+        type: 'thread.metadata.update',
+        commandId: randomUUID(),
+        threadId,
+        branch: tree.branch || null,
+        expectedWorktreePath: thread.worktreePath,
+      })
+      this.shell = await this.client.snapshotShell()
+      this.emit()
+    })
   }
   /** Switches the session's checkout back to the branch the session records. */
   switchCheckoutToSessionBranch(threadId: string): Promise<void> {
     return this.enqueue(async () => {
-      if (!this.worktrees) throw new Error("Worktree support is unavailable.");
-      const thread = this.requireThread(threadId);
-      this.assertLocalThread(threadId, "Checkout actions");
-      if (!thread.worktreePath) throw new Error("This session uses the main checkout.");
-      if (!thread.branch) throw new Error("This session does not record a branch.");
+      if (!this.worktrees) throw new Error('Worktree support is unavailable.')
+      const thread = this.requireThread(threadId)
+      this.assertLocalThread(threadId, 'Checkout actions')
+      if (!thread.worktreePath) throw new Error('This session uses the main checkout.')
+      if (!thread.branch) throw new Error('This session does not record a branch.')
       // Another session in the same folder may have a message accepted before its run appears.
-      if ((this.shell?.threads ?? []).some(t => t.worktreePath === thread.worktreePath && !this.remoteThread(t.id) && (t.activeRunId || this.acceptedMessages.has(t.id)))) throw new Error("Wait for the current run before switching branches.");
-      await this.worktrees.switchBranch(thread.projectId, thread.worktreePath, thread.branch);
-      this.emit();
-    });
+      if (
+        (this.shell?.threads ?? []).some(
+          (t) =>
+            t.worktreePath === thread.worktreePath &&
+            !this.remoteThread(t.id) &&
+            (t.activeRunId || this.acceptedMessages.has(t.id)),
+        )
+      )
+        throw new Error('Wait for the current run before switching branches.')
+      await this.worktrees.switchBranch(thread.projectId, thread.worktreePath, thread.branch)
+      this.emit()
+    })
   }
   async setSessionBranchPolicy(threadId: string, policy: unknown): Promise<void> {
-    if (!this.worktrees) throw new Error("Worktree support is unavailable.");
-    if (policy !== null && policy !== "follow" && policy !== "pinned") throw new Error("Invalid branch policy.");
-    const thread = this.requireThread(threadId);
-    this.assertLocalThread(threadId, "Checkout actions");
-    await this.worktrees.setSessionBranchPolicy(thread.projectId, threadId, policy);
+    if (!this.worktrees) throw new Error('Worktree support is unavailable.')
+    if (policy !== null && policy !== 'follow' && policy !== 'pinned')
+      throw new Error('Invalid branch policy.')
+    const thread = this.requireThread(threadId)
+    this.assertLocalThread(threadId, 'Checkout actions')
+    await this.worktrees.setSessionBranchPolicy(thread.projectId, threadId, policy)
   }
-  async prepareThreadWorkspace(id: string, choice: WorktreeChoice, group?: { groupId: string; title: string }): Promise<void> {
-    if (!this.worktrees) throw new Error("Worktree support is unavailable.");
-    const thread = this.requireThread(id);
-    this.assertLocalThread(id, "Checkout actions");
+  async prepareThreadWorkspace(
+    id: string,
+    choice: WorktreeChoice,
+    group?: { groupId: string; title: string },
+  ): Promise<void> {
+    if (!this.worktrees) throw new Error('Worktree support is unavailable.')
+    const thread = this.requireThread(id)
+    this.assertLocalThread(id, 'Checkout actions')
     // A preparation attempt represents user work even when setup fails before a run starts.
-    this.emptyThreads.delete(id);
-    await this.worktrees.prepare(thread.projectId, id, choice, (path, branch) => this.bindEmptyThread(id, path, branch), group);
+    this.emptyThreads.delete(id)
+    await this.worktrees.prepare(
+      thread.projectId,
+      id,
+      choice,
+      (path, branch) => this.bindEmptyThread(id, path, branch),
+      group,
+    )
   }
   async retryWorktreePreparation(id: string): Promise<void> {
-    if (!this.worktrees) throw new Error("Worktree support is unavailable.");
-    const preparation = this.worktrees.snapshot().preparations.find(p => p.id === id);
-    if (!preparation) throw new Error("Refresh worktrees before retrying setup.");
-    const handoff = this.worktrees.handoffFor(id);
-    await this.worktrees.retry(id, preparation.threadId && !preparation.threadId.startsWith("checkout:") ? (path, branch) => handoff
-      ? this.bindContinuedThread(preparation.threadId!, path, branch, handoff)
-      : this.bindEmptyThread(preparation.threadId!, path, branch) : undefined);
+    if (!this.worktrees) throw new Error('Worktree support is unavailable.')
+    const preparation = this.worktrees.snapshot().preparations.find((p) => p.id === id)
+    if (!preparation) throw new Error('Refresh worktrees before retrying setup.')
+    const handoff = this.worktrees.handoffFor(id)
+    await this.worktrees.retry(
+      id,
+      preparation.threadId && !preparation.threadId.startsWith('checkout:')
+        ? (path, branch) =>
+            handoff
+              ? this.bindContinuedThread(preparation.threadId!, path, branch, handoff)
+              : this.bindEmptyThread(preparation.threadId!, path, branch)
+        : undefined,
+    )
   }
-  private async bindContinuedThread(id: string, path: string | null, branch: string | null, handoff: WorktreeHandoff): Promise<void> {
-    if (!path) throw new Error("A worktree is required to continue.");
-    this.shell = await this.client.snapshotShell();
-    const current = this.requireThread(id);
-    if (current.worktreePath === path) return; // The metadata response may have been lost after commit.
-    if (current.worktreePath || current.activeRunId || current.archivedAt || this.acceptedMessages.has(id)) throw new Error("The conversation changed while preparing its worktree.");
-    const root = this.visibleProjects().find(p => p.id === current.projectId)?.workspaceRoot;
-    if (!root) throw new Error("The project is no longer available.");
+  private async bindContinuedThread(
+    id: string,
+    path: string | null,
+    branch: string | null,
+    handoff: WorktreeHandoff,
+  ): Promise<void> {
+    if (!path) throw new Error('A worktree is required to continue.')
+    this.shell = await this.client.snapshotShell()
+    const current = this.requireThread(id)
+    if (current.worktreePath === path) return // The metadata response may have been lost after commit.
+    if (
+      current.worktreePath ||
+      current.activeRunId ||
+      current.archivedAt ||
+      this.acceptedMessages.has(id)
+    )
+      throw new Error('The conversation changed while preparing its worktree.')
+    const root = this.visibleProjects().find((p) => p.id === current.projectId)?.workspaceRoot
+    if (!root) throw new Error('The project is no longer available.')
     if (handoff.copyEdits && handoff.files.length) {
-      if ((await worktreeChanges({ projectRoot: root, path: root, baseRef: "HEAD" })).baseRef !== handoff.baseRef) throw new Error("The source branch changed during handoff. Restore the original branch before retrying.");
-      await applyWorktreeFiles({ projectRoot: root, path: root, destination: path, baseRef: handoff.baseRef, files: [...handoff.files], allowAlreadyApplied: true });
+      if (
+        (await worktreeChanges({ projectRoot: root, path: root, baseRef: 'HEAD' })).baseRef !==
+        handoff.baseRef
+      )
+        throw new Error(
+          'The source branch changed during handoff. Restore the original branch before retrying.',
+        )
+      await applyWorktreeFiles({
+        projectRoot: root,
+        path: root,
+        destination: path,
+        baseRef: handoff.baseRef,
+        files: [...handoff.files],
+        allowAlreadyApplied: true,
+      })
     }
-    await this.client.dispatch({ type: "thread.metadata.update", commandId: randomUUID(), threadId: id, worktreePath: path, branch, expectedWorktreePath: null });
-    this.shell = await this.client.snapshotShell(); await this.syncThreadSubscriptions();
-    for (const view of this.views.values()) if (view.activeThreadId === id) view.workspaceChoice = { type: "existing", path, ...(branch ? { branch } : {}) };
-    this.emit();
+    await this.client.dispatch({
+      type: 'thread.metadata.update',
+      commandId: randomUUID(),
+      threadId: id,
+      worktreePath: path,
+      branch,
+      expectedWorktreePath: null,
+    })
+    this.shell = await this.client.snapshotShell()
+    await this.syncThreadSubscriptions()
+    for (const view of this.views.values())
+      if (view.activeThreadId === id)
+        view.workspaceChoice = { type: 'existing', path, ...(branch ? { branch } : {}) }
+    this.emit()
   }
   continueInWorktree(viewId = SIDEBAR_VIEW_ID, copyEdits = false): Promise<void> {
     return this.enqueue(async () => {
-      if (!this.worktrees) throw new Error("Worktree support is unavailable.");
-      const view = this.requireView(viewId), id = view.activeThreadId;
-      if (!id) throw new Error("Open a conversation first.");
-      const thread = this.requireThread(id);
-      this.assertLocalThread(id, "Checkout actions");
-      if (thread.lineage.relationshipToParent === "subagent" && thread.creationSource === "provider") throw new Error("This subagent conversation is controlled by its provider. Continue from its parent conversation.");
-      if (thread.worktreePath || thread.activeRunId || thread.archivedAt || this.acceptedMessages.has(id) || view.sending) throw new Error("Only an idle conversation in the main checkout can continue in a new worktree.");
-      const root = this.workspaceForThread(id)!;
-      const changes = await worktreeChanges({ projectRoot: root, path: root, baseRef: "HEAD" });
-      const handoff: WorktreeHandoff = { copyEdits, baseRef: changes.baseRef, files: changes.files.map(f => f.path) };
-      view.sending = true; this.emit();
+      if (!this.worktrees) throw new Error('Worktree support is unavailable.')
+      const view = this.requireView(viewId),
+        id = view.activeThreadId
+      if (!id) throw new Error('Open a conversation first.')
+      const thread = this.requireThread(id)
+      this.assertLocalThread(id, 'Checkout actions')
+      if (
+        thread.lineage.relationshipToParent === 'subagent' &&
+        thread.creationSource === 'provider'
+      )
+        throw new Error(
+          'This subagent conversation is controlled by its provider. Continue from its parent conversation.',
+        )
+      if (
+        thread.worktreePath ||
+        thread.activeRunId ||
+        thread.archivedAt ||
+        this.acceptedMessages.has(id) ||
+        view.sending
+      )
+        throw new Error(
+          'Only an idle conversation in the main checkout can continue in a new worktree.',
+        )
+      const root = this.workspaceForThread(id)!
+      const changes = await worktreeChanges({ projectRoot: root, path: root, baseRef: 'HEAD' })
+      const handoff: WorktreeHandoff = {
+        copyEdits,
+        baseRef: changes.baseRef,
+        files: changes.files.map((f) => f.path),
+      }
+      view.sending = true
+      this.emit()
       try {
-        await this.worktrees.prepare(thread.projectId, id, { type: "new", baseRef: changes.baseRef, startFromOrigin: false },
-          (path, branch) => this.bindContinuedThread(id, path, branch, handoff), { handoff });
-      } finally { view.sending = false; this.emit(); }
-    });
+        await this.worktrees.prepare(
+          thread.projectId,
+          id,
+          { type: 'new', baseRef: changes.baseRef, startFromOrigin: false },
+          (path, branch) => this.bindContinuedThread(id, path, branch, handoff),
+          { handoff },
+        )
+      } finally {
+        view.sending = false
+        this.emit()
+      }
+    })
   }
-  private async sendParallelWorktrees(firstId: string, choice: WorktreeChoice, models: ReadonlyArray<ModelSelection>, text: string, attachments: ReadonlyArray<ChatAttachment>, context: unknown, viewId: string, draftKey: string) {
-    const initial = this.requireThread(firstId), view = this.requireView(viewId), ids = [firstId], group = { groupId: randomUUID(), title: deriveThreadTitleSeed({ text, attachments }) };
-    const sourceDraft = this.composerDrafts.owned(this.draftScope(), draftKey, viewId);
-    const pendingDraft = sourceDraft?.draft ?? { text, contexts: [] };
-    const titles = new Map<string, string>();
+  private async sendParallelWorktrees(
+    firstId: string,
+    choice: WorktreeChoice,
+    models: ReadonlyArray<ModelSelection>,
+    text: string,
+    attachments: ReadonlyArray<ChatAttachment>,
+    context: unknown,
+    viewId: string,
+    draftKey: string,
+  ) {
+    const initial = this.requireThread(firstId),
+      view = this.requireView(viewId),
+      ids = [firstId],
+      group = { groupId: randomUUID(), title: deriveThreadTitleSeed({ text, attachments }) }
+    const sourceDraft = this.composerDrafts.owned(this.draftScope(), draftKey, viewId)
+    const pendingDraft = sourceDraft?.draft ?? { text, contexts: [] }
+    const titles = new Map<string, string>()
     try {
       for (let i = 1; i < models.length; i++) {
-        const id = randomUUID(), title = `${group.title} · ${i + 1}`;
-        ids.push(id); titles.set(id, title); this.emptyThreads.add(id);
-        await this.client.dispatch({ type: "thread.create", commandId: randomUUID(), threadId: id, projectId: initial.projectId,
-          createdBy: "user", creationSource: "web", title, modelSelection: models[i],
-          runtimeMode: this.compatibleRuntimeMode(models[i]!, initial.runtimeMode), interactionMode: initial.interactionMode, branch: null, worktreePath: null });
+        const id = randomUUID(),
+          title = `${group.title} · ${i + 1}`
+        ids.push(id)
+        titles.set(id, title)
+        this.emptyThreads.add(id)
+        // oxlint-disable-next-line no-await-in-loop -- Stop creating siblings at the first error so rollback sees every created thread.
+        await this.client.dispatch({
+          type: 'thread.create',
+          commandId: randomUUID(),
+          threadId: id,
+          projectId: initial.projectId,
+          createdBy: 'user',
+          creationSource: 'web',
+          title,
+          modelSelection: models[i],
+          runtimeMode: this.compatibleRuntimeMode(models[i]!, initial.runtimeMode),
+          interactionMode: initial.interactionMode,
+          branch: null,
+          worktreePath: null,
+        })
       }
-      this.shell = await this.client.snapshotShell();
+      this.shell = await this.client.snapshotShell()
     } catch (cause) {
       // Nothing has been prepared or sent yet. Re-read even after a lost create response
       // and remove only our still-untouched siblings, before claiming any draft leases.
-      this.shell = await this.client.snapshotShell().catch(() => this.shell);
-      for (const id of ids.slice(1)) await this.cleanupEmptyThread(id, titles.get(id)!).catch(() => undefined);
-      throw cause;
+      this.shell = await this.client.snapshotShell().catch(() => this.shell)
+      for (const id of ids.slice(1))
+        // oxlint-disable-next-line no-await-in-loop -- Roll back empty threads against the same shell snapshot.
+        await this.cleanupEmptyThread(id, titles.get(id)).catch(() => undefined)
+      throw cause
     }
-    let results: PromiseSettledResult<void>[];
+    let results: PromiseSettledResult<void>[]
     try {
       for (const id of ids) {
-        if (id === firstId && draftKey === firstId) continue;
-        const owner = id === firstId ? viewId : `worktree-run:${id}`, draft = this.composerDrafts.claim(this.draftScope(), id, owner);
-        this.composerDrafts.save(draft, structuredClone(pendingDraft), sourceDraft?.selection);
-        for (const file of draft.draft.attachments ?? []) if (file.attachment) {
-          this.composerDrafts.copyAttachmentFile(draft, file.key, file.attachment.id);
-          this.uploads.get(file.attachment.id)?.owners.add(`draft:${draft.id}`);
-        }
+        if (id === firstId && draftKey === firstId) continue
+        const owner = id === firstId ? viewId : `worktree-run:${id}`,
+          draft = this.composerDrafts.claim(this.draftScope(), id, owner)
+        this.composerDrafts.save(draft, structuredClone(pendingDraft), sourceDraft?.selection)
+        for (const file of draft.draft.attachments ?? [])
+          if (file.attachment) {
+            this.composerDrafts.copyAttachmentFile(draft, file.key, file.attachment.id)
+            this.uploads.get(file.attachment.id)?.owners.add(`draft:${draft.id}`)
+          }
       }
-      this.composerDrafts.flush();
-      results = await Promise.allSettled(ids.map(async (id, i) => {
-        await this.applyModelSelection(id, models[i], viewId);
-        const { runs: _runs, ...single } = choice;
-        await this.prepareThreadWorkspace(id, { ...single, ...(choice.branch ? { branch: `${choice.branch}-${i + 1}` } : {}) }, group);
-        const t = this.requireThread(id), instructions = t.worktreePath ? await this.worktrees?.environmentInstructions(t.projectId, t.worktreePath) : undefined;
-        const messageId = randomUUID();
-        if (t.worktreePath) await this.client.captureTurnBaseline(t.worktreePath, id, messageId).catch(() => undefined);
-        await this.client.dispatch({ type: "message.dispatch", commandId: randomUUID(), threadId: id, createdBy: "user", creationSource: "web", messageId,
-          text: instructions ? `${text}\n\n<worktree_environment>\n${instructions}\n</worktree_environment>` : text, attachments, ...(context ? { context } : {}), titleSeed: deriveThreadTitleSeed({ text, attachments }), dispatchMode: { type: "start_immediately" } });
-        this.emptyThreads.delete(id); this.acceptedMessages.set(id, { messageId, startedAt: new Date().toISOString() });
-        for (const attachment of attachments) { const upload = this.uploads.get(attachment.id); if (upload) upload.sent = true; }
-        if (id !== firstId || draftKey !== firstId) await this.completeSentDraft(attachments.map(a => a.id), id, id === firstId ? viewId : `worktree-run:${id}`);
-      }));
+      this.composerDrafts.flush()
+      results = await Promise.allSettled(
+        ids.map(async (id, i) => {
+          await this.applyModelSelection(id, models[i], viewId)
+          const { runs: _runs, ...single } = choice
+          await this.prepareThreadWorkspace(
+            id,
+            { ...single, ...(choice.branch ? { branch: `${choice.branch}-${i + 1}` } : {}) },
+            group,
+          )
+          const t = this.requireThread(id),
+            instructions = t.worktreePath
+              ? await this.worktrees?.environmentInstructions(t.projectId, t.worktreePath)
+              : undefined
+          const messageId = randomUUID()
+          if (t.worktreePath)
+            await this.client
+              .captureTurnBaseline(t.worktreePath, id, messageId)
+              .catch(() => undefined)
+          await this.client.dispatch({
+            type: 'message.dispatch',
+            commandId: randomUUID(),
+            threadId: id,
+            createdBy: 'user',
+            creationSource: 'web',
+            messageId,
+            text: instructions
+              ? `${text}\n\n<worktree_environment>\n${instructions}\n</worktree_environment>`
+              : text,
+            attachments,
+            ...(context ? { context } : {}),
+            titleSeed: deriveThreadTitleSeed({ text, attachments }),
+            dispatchMode: { type: 'start_immediately' },
+          })
+          this.emptyThreads.delete(id)
+          this.acceptedMessages.set(id, { messageId, startedAt: new Date().toISOString() })
+          for (const attachment of attachments) {
+            const upload = this.uploads.get(attachment.id)
+            if (upload) upload.sent = true
+          }
+          if (id !== firstId || draftKey !== firstId)
+            await this.completeSentDraft(
+              attachments.map((a) => a.id),
+              id,
+              id === firstId ? viewId : `worktree-run:${id}`,
+            )
+        }),
+      )
     } finally {
-      for (const id of ids.slice(1)) this.composerDrafts.release(`worktree-run:${id}`);
+      for (const id of ids.slice(1)) this.composerDrafts.release(`worktree-run:${id}`)
     }
-    const failed = results.flatMap((r, i) => r.status === "rejected" ? [`Run ${i + 1}: ${describeError(r.reason)}`] : []);
-    if (failed.length) this.notice = `${failed.join("; ")}. Successful runs were not repeated. Retry preparation in the failed checkout, then send its prompt.`;
-    view.activeThreadId = firstId; if (view.chatActive) view.chatThreadId = firstId;
-    await this.syncThreadSubscriptions(); this.emit();
-    if (results[0]?.status === "rejected") throw new Error(this.notice);
+    const failed = results.flatMap((r, i) =>
+      r.status === 'rejected' ? [`Run ${i + 1}: ${describeError(r.reason)}`] : [],
+    )
+    if (failed.length)
+      this.notice = `${failed.join('; ')}. Successful runs were not repeated. Retry preparation in the failed checkout, then send its prompt.`
+    view.activeThreadId = firstId
+    if (view.chatActive) view.chatThreadId = firstId
+    await this.syncThreadSubscriptions()
+    this.emit()
+    if (results[0]?.status === 'rejected') throw new Error(this.notice)
   }
   referenceForView(reference: FileReference, viewId: string): FileReference {
-    const root = this.remoteReferenceRoot(viewId) ?? this.referenceRoot(viewId);
-    const label = root ? relative(root, reference.path).replaceAll("\\", "/") : reference.path;
-    return { ...reference, label: !root || label === ".." || label.startsWith("../") || isAbsolute(label) ? reference.path : label };
+    const root = this.remoteReferenceRoot(viewId) ?? this.referenceRoot(viewId)
+    const label = root ? relative(root, reference.path).replaceAll('\\', '/') : reference.path
+    return {
+      ...reference,
+      label:
+        !root || label === '..' || label.startsWith('../') || isAbsolute(label)
+          ? reference.path
+          : label,
+    }
   }
   /**
    * For a conversation on another machine, local editor files are written as paths inside this computer's copy of the
    * repository, which name the same files in that machine's copy.
    */
   private remoteReferenceRoot(viewId: string): string | undefined {
-    const view = this.requireView(viewId), thread = this.findThread(view.activeThreadId);
-    if (!(thread ? this.remoteThread(thread.id) : this.draftMachine(view))) return undefined;
-    const project = this.visibleProjects().find((item) => item.id === (thread?.projectId ?? this.conversationDraft(view).projectId));
-    return project ? this.repositoryRoot(project) ?? undefined : undefined;
+    const view = this.requireView(viewId),
+      thread = this.findThread(view.activeThreadId)
+    if (!(thread ? this.remoteThread(thread.id) : this.draftMachine(view))) return undefined
+    const project = this.visibleProjects().find(
+      (item) => item.id === (thread?.projectId ?? this.conversationDraft(view).projectId),
+    )
+    return project ? (this.repositoryRoot(project) ?? undefined) : undefined
   }
   private referenceRoot(viewId: string): string | null {
-    const view = this.requireView(viewId), thread = this.findThread(view.activeThreadId), draft = this.conversationDraft(view);
-    if (thread && thread.itemCount > 0) return this.workspaceForThread(thread.id);
-    const choice = view.workspaceChoice ?? draft.workspace;
-    if (choice?.type === "new" || choice?.type === "pr" || choice?.type === "branch") return null;
-    if (choice?.type === "existing") return choice.path ?? null;
-    return this.visibleProjects().find(p => p.id === (thread?.projectId ?? draft.projectId))?.workspaceRoot ?? draft.workspaceRoot;
+    const view = this.requireView(viewId),
+      thread = this.findThread(view.activeThreadId),
+      draft = this.conversationDraft(view)
+    if (thread && thread.itemCount > 0) return this.workspaceForThread(thread.id)
+    const choice = view.workspaceChoice ?? draft.workspace
+    if (choice?.type === 'new' || choice?.type === 'pr' || choice?.type === 'branch') return null
+    if (choice?.type === 'existing') return choice.path ?? null
+    return (
+      this.visibleProjects().find((p) => p.id === (thread?.projectId ?? draft.projectId))
+        ?.workspaceRoot ?? draft.workspaceRoot
+    )
   }
   setModel(id: string | undefined, input: unknown, viewId = SIDEBAR_VIEW_ID): Promise<void> {
-    return this.enqueue(() => this.applyModelSelection(id, input, viewId));
+    return this.enqueue(() => this.applyModelSelection(id, input, viewId))
   }
-  private async applyModelSelection(id: string | undefined, input: unknown, viewId: string): Promise<void> {
-      const view = this.requireView(viewId);
-      const selection = Schema.decodeUnknownSync(ModelSelectionSchema)(input);
-      const config = id === undefined ? this.draftConfig(view) : this.configForThread(id);
-      const provider = config?.providers.find((item) => item.instanceId === selection.instanceId);
-      if (provider && !isManagedDriverAllowed(config?.managedPolicy, provider.driver)) throw new Error(managedPolicyDeniedMessage(config!.managedPolicy!.organization, `${provider.driver} providers`));
-      if (!provider?.enabled || !provider.installed || provider.availability === "unavailable" || !provider.models.some((model) => model.slug === selection.model)) throw new Error("This model is unavailable.");
-      if (id === undefined) {
-        view.draftModelSelection = selection;
-        view.draftRuntimeMode = this.compatibleRuntimeMode(selection, view.draftRuntimeMode, config);
-        this.emit(); return;
-      }
-      const thread = this.requireThread(id);
-      await this.client.dispatch({ type: "thread.model-selection.set", commandId: randomUUID(), threadId: id, modelSelection: selection });
+  private async applyModelSelection(
+    id: string | undefined,
+    input: unknown,
+    viewId: string,
+  ): Promise<void> {
+    const view = this.requireView(viewId)
+    const selection = Schema.decodeUnknownSync(ModelSelectionSchema)(input)
+    const config = id === undefined ? this.draftConfig(view) : this.configForThread(id)
+    const provider = config?.providers.find((item) => item.instanceId === selection.instanceId)
+    if (provider && !isManagedDriverAllowed(config?.managedPolicy, provider.driver))
+      throw new Error(
+        managedPolicyDeniedMessage(
+          config!.managedPolicy!.organization,
+          `${provider.driver} providers`,
+        ),
+      )
+    if (
+      !provider?.enabled ||
+      !provider.installed ||
+      provider.availability === 'unavailable' ||
+      !provider.models.some((model) => model.slug === selection.model)
+    )
+      throw new Error('This model is unavailable.')
+    if (id === undefined) {
+      view.draftModelSelection = selection
+      view.draftRuntimeMode = this.compatibleRuntimeMode(selection, view.draftRuntimeMode, config)
+      this.emit()
+      return
+    }
+    this.requireThread(id)
+    await this.client.dispatch({
+      type: 'thread.model-selection.set',
+      commandId: randomUUID(),
+      threadId: id,
+      modelSelection: selection,
+    })
   }
-  setModelOption(id: string | undefined, optionId: string, value: unknown, viewId = SIDEBAR_VIEW_ID): Promise<void> {
+  setModelOption(
+    id: string | undefined,
+    optionId: string,
+    value: unknown,
+    viewId = SIDEBAR_VIEW_ID,
+  ): Promise<void> {
     return this.enqueue(async () => {
-      const view = this.requireView(viewId);
-      const selection = id === undefined ? this.conversationDraft(view).modelSelection : this.requireThread(id).modelSelection;
-      if (!selection) throw new Error("Choose a model first.");
-      const model = (id === undefined ? this.draftConfig(view) : this.configForThread(id))?.providers.find((provider) => provider.instanceId === selection.instanceId)?.models.find((model) => model.slug === selection.model);
-      const descriptor = model?.capabilities?.optionDescriptors?.find((option) => option.id === optionId);
-      if (!descriptor || (descriptor.type === "boolean" ? typeof value !== "boolean" : typeof value !== "string" || !descriptor.options.some((option) => option.id === value))) throw new Error("This model does not support that option value.");
-      if (descriptor.type === "select" && typeof value === "string" && descriptor.promptInjectedValues?.includes(value)) throw new Error("This effort is controlled by the message text.");
-      const options = [...(selection.options ?? []).filter((option) => option.id !== optionId), { id: optionId, value: value as string | boolean }];
-      await this.applyModelSelection(id, { ...selection, options }, viewId);
-    });
-  }
-  private sharedModelPreferencesEnabled(config: HostTransport["config"]): boolean {
-    return forkFeatureEnabled("sharedModelPreferences", this.options.forkFeaturesEnabled?.() === true, config?.environment?.serverVersion);
+      const view = this.requireView(viewId)
+      const selection =
+        id === undefined
+          ? this.conversationDraft(view).modelSelection
+          : this.requireThread(id).modelSelection
+      if (!selection) throw new Error('Choose a model first.')
+      const model = (
+        id === undefined ? this.draftConfig(view) : this.configForThread(id)
+      )?.providers
+        .find((provider) => provider.instanceId === selection.instanceId)
+        ?.models.find((candidate) => candidate.slug === selection.model)
+      const descriptor = model?.capabilities?.optionDescriptors?.find(
+        (option) => option.id === optionId,
+      )
+      if (
+        !descriptor ||
+        (descriptor.type === 'boolean'
+          ? typeof value !== 'boolean'
+          : typeof value !== 'string' || !descriptor.options.some((option) => option.id === value))
+      )
+        throw new Error('This model does not support that option value.')
+      if (
+        descriptor.type === 'select' &&
+        typeof value === 'string' &&
+        descriptor.promptInjectedValues?.includes(value)
+      )
+        throw new Error('This effort is controlled by the message text.')
+      if (typeof value !== 'string' && typeof value !== 'boolean')
+        throw new Error('Unsupported model option.')
+      const options = [
+        ...(selection.options ?? []).filter((option) => option.id !== optionId),
+        { id: optionId, value },
+      ]
+      await this.applyModelSelection(id, { ...selection, options }, viewId)
+    })
   }
   private modelPreferenceContext(viewId: string) {
-    const view = this.requireView(viewId), thread = this.findThread(view.activeThreadId);
-    const environmentId = thread ? this.remoteThread(thread.id)?.environmentId : this.draftMachine(view);
-    const config = thread ? this.configForThread(thread.id) : this.draftConfig(view);
-    const shared = this.sharedModelPreferencesEnabled(config);
-    return { environmentId, config, shared, preferences: this.modelPreferences(config) };
+    const view = this.requireView(viewId)
+    const config = view.activeThreadId
+      ? this.configForThread(view.activeThreadId)
+      : this.draftConfig(view)
+    return { config, preferences: this.modelPreferences() }
   }
-  private readonly sharedPreferences = new WeakMap<ServerSettings, ModelPickerPreferences>();
-  private modelPreferences(config: HostTransport["config"]): ModelPickerPreferences {
-    const settings = config?.settings;
-    if (settings && this.sharedModelPreferencesEnabled(config)) {
-      const cached = this.sharedPreferences.get(settings);
-      if (cached) return cached;
-      const preferences = resolveModelPreferences(settings);
-      const result = { favoriteModels: preferences.favorites.map(({ provider, model }) => ({ instanceId: provider, model })), providerModelPreferences: preferences.providerModelPreferences };
-      this.sharedPreferences.set(settings, result);
-      return result;
-    }
-    return this.options.modelPreferences?.() ?? { favoriteModels: this.options.favoriteModels?.() ?? [], providerModelPreferences: {} };
-  }
-  private async saveSharedModelPreferences(context: ReturnType<HostState["modelPreferenceContext"]>, patch: ServerSettingsPatch) {
-    const { environmentId: sourceId, config: source } = context;
-    if (!source?.settings) throw new Error("T3 has not sent its settings yet.");
-    const drivers = new Map(source.providers.map(provider => [provider.instanceId, provider.driver]));
-    const targets = [
-      { id: sourceId, label: source.environment?.label ?? "This machine", patch },
-    ];
-    const otherEnvironments = [
-      ...(sourceId && this.client.connected ? [{ id: undefined, label: this.client.config?.environment?.label ?? "This machine", config: this.client.config }] : []),
-      ...(this.client.remoteStatuses?.() ?? []).filter(entry => entry.enabled && entry.state === "connected" && entry.environmentId !== sourceId)
-        .map(entry => ({ id: entry.environmentId, label: entry.label, config: this.client.configForEnvironment?.(entry.environmentId) ?? null })),
-    ];
-    for (const target of otherEnvironments) {
-      if (!target.config?.settings || !this.sharedModelPreferencesEnabled(target.config)) continue;
-      let targetPatch = filterModelPreferencesPatch(patch, instanceId => target.config!.providers.some(provider => provider.instanceId === instanceId && provider.driver === drivers.get(instanceId)));
-      if (!Object.keys(targetPatch).length) continue;
-      const order = targetPatch.setProviderModelOrder;
-      const current = order && getProviderModelPreference(target.config.settings.providerModelPreferences ?? {}, order.provider)?.modelOrder;
-      if (order && current) targetPatch = { ...targetPatch, setProviderModelOrder: { ...order, modelOrder: mergeModelOrder(current, order.modelOrder) } };
-      targets.push({ id: target.id, label: target.label, patch: targetPatch });
-    }
-    const outcomes = await Promise.allSettled(targets.map(async target => {
-      const transport = target.id ? this.client.environmentCalls?.(target.id) : this.client;
-      if (!transport?.updateSettings) throw new Error("Settings are unavailable for this environment.");
-      await transport.updateSettings(target.patch);
-    }));
-    this.emit();
-    const failures = outcomes.flatMap((outcome, index) => outcome.status === "rejected" ? [`${targets[index]!.label}: ${describeError(outcome.reason)}`] : []);
-    if (failures.length) throw new Error(`Could not save model preferences on ${failures.join("; ")}`);
+  private modelPreferences(): ModelPickerPreferences {
+    return (
+      this.options.modelPreferences?.() ?? {
+        favoriteModels: this.options.favoriteModels?.() ?? [],
+        providerModelPreferences: {},
+      }
+    )
   }
   toggleFavoriteModel(instanceId: string, model: string, viewId = SIDEBAR_VIEW_ID): Promise<void> {
     return this.enqueue(async () => {
-      const context = this.modelPreferenceContext(viewId);
-      const { preferences } = context, favorites = preferences.favoriteModels;
-      const exists = favorites.some((favorite) => favorite.instanceId === instanceId && favorite.model === model);
-      const config = context.shared ? context.config : this.client.config;
-      if (!exists && !config?.providers.some((provider) => provider.instanceId === instanceId && provider.models.some((entry) => entry.slug === model))) throw new Error("Model not found.");
-      if (context.shared) {
-        await this.saveSharedModelPreferences(context, { setModelFavorites: [{ provider: ProviderInstanceId.make(instanceId), model, favorite: !exists }] });
-        return;
-      }
-      const next = exists ? favorites.filter((favorite) => favorite.instanceId !== instanceId || favorite.model !== model) : [...favorites, { instanceId, model }];
-      if (this.options.saveModelPreferences) await this.options.saveModelPreferences({ ...preferences, favoriteModels: next });
-      else if (this.options.saveFavoriteModels) await this.options.saveFavoriteModels(next);
-      else throw new Error("Model favorites are unavailable.");
-      this.emit();
-    });
+      const context = this.modelPreferenceContext(viewId)
+      const { preferences } = context,
+        favorites = preferences.favoriteModels
+      const exists = favorites.some(
+        (favorite) => favorite.instanceId === instanceId && favorite.model === model,
+      )
+      const config = context.config
+      if (
+        !exists &&
+        !config?.providers.some(
+          (provider) =>
+            provider.instanceId === instanceId &&
+            provider.models.some((entry) => entry.slug === model),
+        )
+      )
+        throw new Error('Model not found.')
+      const next = exists
+        ? favorites.filter(
+            (favorite) => favorite.instanceId !== instanceId || favorite.model !== model,
+          )
+        : [...favorites, { instanceId, model }]
+      if (this.options.saveModelPreferences)
+        await this.options.saveModelPreferences({ ...preferences, favoriteModels: next })
+      else if (this.options.saveFavoriteModels) await this.options.saveFavoriteModels(next)
+      else throw new Error('Model favorites are unavailable.')
+      this.emit()
+    })
   }
   private async saveModelPreferences(preferences: ModelPickerPreferences): Promise<void> {
-    if (!this.options.saveModelPreferences) throw new Error("Model preferences are unavailable.");
-    await this.options.saveModelPreferences(preferences);
-    this.emit();
+    if (!this.options.saveModelPreferences) throw new Error('Model preferences are unavailable.')
+    await this.options.saveModelPreferences(preferences)
+    this.emit()
   }
-  setModelVisibility(instanceId: string, model: string, visible: unknown, viewId = SIDEBAR_VIEW_ID): Promise<void> {
+  setModelVisibility(
+    instanceId: string,
+    model: string,
+    visible: unknown,
+    viewId = SIDEBAR_VIEW_ID,
+  ): Promise<void> {
     return this.enqueue(async () => {
-      if (typeof visible !== "boolean") throw new Error("Invalid model visibility.");
-      const context = this.modelPreferenceContext(viewId);
-      const provider = (context.shared ? context.config : this.client.config)?.providers.find((provider) => provider.instanceId === instanceId);
-      if (!provider?.models.some((entry) => entry.slug === model)) throw new Error("Model not found.");
-      if (context.shared) {
-        await this.saveSharedModelPreferences(context, { setModelsHidden: [{ provider: provider.instanceId, model, hidden: !visible }] });
-        return;
-      }
-      const current = context.preferences;
-      const previous = getProviderModelPreference(current.providerModelPreferences, instanceId) ?? defaultProviderModelPreference(provider);
-      const hiddenModels = previous.hiddenModels.filter((slug) => slug !== model);
-      if (!visible) hiddenModels.push(model);
-      await this.saveModelPreferences({ ...current, providerModelPreferences: { ...current.providerModelPreferences,
-        [instanceId]: { ...previous, hiddenModels } } });
-    });
+      if (typeof visible !== 'boolean') throw new Error('Invalid model visibility.')
+      const context = this.modelPreferenceContext(viewId)
+      const provider = context.config?.providers.find(
+        (candidate) => candidate.instanceId === instanceId,
+      )
+      if (!provider?.models.some((entry) => entry.slug === model))
+        throw new Error('Model not found.')
+      const current = context.preferences
+      const previous =
+        getProviderModelPreference(current.providerModelPreferences, instanceId) ??
+        defaultProviderModelPreference(provider)
+      const hiddenModels = previous.hiddenModels.filter((slug) => slug !== model)
+      if (!visible) hiddenModels.push(model)
+      await this.saveModelPreferences({
+        ...current,
+        providerModelPreferences: {
+          ...current.providerModelPreferences,
+          [instanceId]: { ...previous, hiddenModels },
+        },
+      })
+    })
   }
-  private async saveModelOrder(context: ReturnType<HostState["modelPreferenceContext"]>, provider: ProviderInstanceId, previous: ReturnType<typeof defaultProviderModelPreference>, order: string[]) {
-    if (context.shared) {
-      await this.saveSharedModelPreferences(context, { setProviderModelOrder: { provider, modelOrder: order } });
-    } else {
-      await this.saveModelPreferences({ ...context.preferences, providerModelPreferences: { ...context.preferences.providerModelPreferences,
-        [provider]: { ...previous, modelOrder: order } } });
-    }
+  private async saveModelOrder(
+    context: ReturnType<HostState['modelPreferenceContext']>,
+    provider: ProviderInstanceId,
+    previous: ReturnType<typeof defaultProviderModelPreference>,
+    order: string[],
+  ) {
+    await this.saveModelPreferences({
+      ...context.preferences,
+      providerModelPreferences: {
+        ...context.preferences.providerModelPreferences,
+        [provider]: { ...previous, modelOrder: order },
+      },
+    })
   }
-  moveModel(instanceId: string, model: string, direction: unknown, viewId = SIDEBAR_VIEW_ID): Promise<void> {
+  moveModel(
+    instanceId: string,
+    model: string,
+    direction: unknown,
+    viewId = SIDEBAR_VIEW_ID,
+  ): Promise<void> {
     return this.enqueue(async () => {
-      if (direction !== "up" && direction !== "down") throw new Error("Invalid model direction.");
-      const context = this.modelPreferenceContext(viewId);
-      const provider = (context.shared ? context.config : this.client.config)?.providers.find((provider) => provider.instanceId === instanceId);
-      if (!provider?.models.some((entry) => entry.slug === model)) throw new Error("Model not found.");
-      const previous = getProviderModelPreference(context.preferences.providerModelPreferences, instanceId) ?? defaultProviderModelPreference(provider);
-      const order = orderedProviderModels(provider, previous).map((entry) => entry.slug);
-      const from = order.indexOf(model), to = from + (direction === "up" ? -1 : 1);
-      if (to < 0 || to >= order.length) return;
-      [order[from], order[to]] = [order[to]!, order[from]!];
-      await this.saveModelOrder(context, provider.instanceId, previous, [...order, ...previous.modelOrder.filter((slug) => !order.includes(slug))]);
-    });
+      if (direction !== 'up' && direction !== 'down') throw new Error('Invalid model direction.')
+      const context = this.modelPreferenceContext(viewId)
+      const provider = context.config?.providers.find(
+        (candidate) => candidate.instanceId === instanceId,
+      )
+      if (!provider?.models.some((entry) => entry.slug === model))
+        throw new Error('Model not found.')
+      const previous =
+        getProviderModelPreference(context.preferences.providerModelPreferences, instanceId) ??
+        defaultProviderModelPreference(provider)
+      const order = orderedProviderModels(provider, previous).map((entry) => entry.slug)
+      const from = order.indexOf(model),
+        to = from + (direction === 'up' ? -1 : 1)
+      if (to < 0 || to >= order.length) return
+      ;[order[from], order[to]] = [order[to]!, order[from]!]
+      await this.saveModelOrder(context, provider.instanceId, previous, [
+        ...order,
+        ...previous.modelOrder.filter((slug) => !order.includes(slug)),
+      ])
+    })
   }
-  reorderModel(instanceId: string, model: string, before: unknown, expectedOrder: unknown, viewId = SIDEBAR_VIEW_ID): Promise<void> {
+  reorderModel(
+    instanceId: string,
+    model: string,
+    before: unknown,
+    expectedOrder: unknown,
+    viewId = SIDEBAR_VIEW_ID,
+  ): Promise<void> {
     return this.enqueue(async () => {
-      const context = this.modelPreferenceContext(viewId);
-      const provider = (context.shared ? context.config : this.client.config)?.providers.find((entry) => entry.instanceId === instanceId);
-      if (!provider?.models.some((entry) => entry.slug === model)) throw new Error("Model not found.");
-      const previous = getProviderModelPreference(context.preferences.providerModelPreferences, instanceId) ?? defaultProviderModelPreference(provider);
-      const order = orderedProviderModels(provider, previous).map((entry) => entry.slug);
-      if (!Array.isArray(expectedOrder) || JSON.stringify(expectedOrder) !== JSON.stringify(order)) throw new Error("Model order changed. Try the move again.");
-      if (before !== null && (typeof before !== "string" || !order.includes(before))) throw new Error("Invalid model destination.");
-      if (before === model) return;
-      const next = order.filter((slug) => slug !== model);
-      next.splice(before === null ? next.length : next.indexOf(before as string), 0, model);
-      if (next.every((slug, index) => slug === order[index])) return;
-      await this.saveModelOrder(context, provider.instanceId, previous, [...next, ...previous.modelOrder.filter((slug) => !order.includes(slug))]);
-    });
+      const context = this.modelPreferenceContext(viewId)
+      const provider = context.config?.providers.find((entry) => entry.instanceId === instanceId)
+      if (!provider?.models.some((entry) => entry.slug === model))
+        throw new Error('Model not found.')
+      const previous =
+        getProviderModelPreference(context.preferences.providerModelPreferences, instanceId) ??
+        defaultProviderModelPreference(provider)
+      const order = orderedProviderModels(provider, previous).map((entry) => entry.slug)
+      if (!Array.isArray(expectedOrder) || JSON.stringify(expectedOrder) !== JSON.stringify(order))
+        throw new Error('Model order changed. Try the move again.')
+      if (before !== null && (typeof before !== 'string' || !order.includes(before)))
+        throw new Error('Invalid model destination.')
+      if (before === model) return
+      const next = order.filter((slug) => slug !== model)
+      next.splice(before === null ? next.length : next.indexOf(before), 0, model)
+      if (next.every((slug, index) => slug === order[index])) return
+      await this.saveModelOrder(context, provider.instanceId, previous, [
+        ...next,
+        ...previous.modelOrder.filter((slug) => !order.includes(slug)),
+      ])
+    })
   }
-  setModes(id: string | undefined, input: { runtimeMode?: unknown; interactionMode?: unknown }, viewId = SIDEBAR_VIEW_ID): Promise<void> {
+  setModes(
+    id: string | undefined,
+    input: { runtimeMode?: unknown; interactionMode?: unknown },
+    viewId = SIDEBAR_VIEW_ID,
+  ): Promise<void> {
     return this.enqueue(async () => {
-      const view = this.requireView(viewId);
+      const view = this.requireView(viewId)
       if (id === undefined) {
-        const draft = this.conversationDraft(view);
-        const mode = input.runtimeMode === undefined ? draft.runtimeMode : Schema.decodeUnknownSync(RuntimeMode)(input.runtimeMode);
-        const interaction = input.interactionMode === undefined ? draft.interactionMode : Schema.decodeUnknownSync(ProviderInteractionMode)(input.interactionMode);
-        const denial = managedRuntimeModeDenial(this.draftConfig(view)?.managedPolicy, mode); if (denial) throw new Error(denial);
-        if (this.compatibleRuntimeMode(draft.modelSelection, mode, this.draftConfig(view)) !== mode) throw new Error("This provider does not support that permission mode.");
-        view.draftRuntimeMode = mode; view.draftInteractionMode = interaction; this.emit(); return;
+        const draft = this.conversationDraft(view)
+        const mode =
+          input.runtimeMode === undefined
+            ? draft.runtimeMode
+            : Schema.decodeUnknownSync(RuntimeMode)(input.runtimeMode)
+        const interaction =
+          input.interactionMode === undefined
+            ? draft.interactionMode
+            : Schema.decodeUnknownSync(ProviderInteractionMode)(input.interactionMode)
+        const denial = managedRuntimeModeDenial(this.draftConfig(view)?.managedPolicy, mode)
+        if (denial) throw new Error(denial)
+        if (this.compatibleRuntimeMode(draft.modelSelection, mode, this.draftConfig(view)) !== mode)
+          throw new Error('This provider does not support that permission mode.')
+        view.draftRuntimeMode = mode
+        view.draftInteractionMode = interaction
+        this.emit()
+        return
       }
-      const thread = this.requireThread(id);
+      const thread = this.requireThread(id)
       if (input.runtimeMode !== undefined) {
-        const mode = Schema.decodeUnknownSync(RuntimeMode)(input.runtimeMode);
-        const denial = managedRuntimeModeDenial(this.configForThread(id)?.managedPolicy, mode); if (denial) throw new Error(denial);
-        const supported = this.configForThread(id)?.providers.find((provider) => provider.instanceId === thread.modelSelection.instanceId)?.supportedRuntimeModes;
-        if (supported && !supported.includes(mode)) throw new Error("This provider does not support that permission mode.");
-        await this.client.dispatch({ type: "thread.runtime-mode.set", commandId: randomUUID(), threadId: id, runtimeMode: mode });
+        const mode = Schema.decodeUnknownSync(RuntimeMode)(input.runtimeMode)
+        const denial = managedRuntimeModeDenial(this.configForThread(id)?.managedPolicy, mode)
+        if (denial) throw new Error(denial)
+        const supported = this.configForThread(id)?.providers.find(
+          (provider) => provider.instanceId === thread.modelSelection.instanceId,
+        )?.supportedRuntimeModes
+        if (supported && !supported.includes(mode))
+          throw new Error('This provider does not support that permission mode.')
+        await this.client.dispatch({
+          type: 'thread.runtime-mode.set',
+          commandId: randomUUID(),
+          threadId: id,
+          runtimeMode: mode,
+        })
       }
-      if (input.interactionMode !== undefined) await this.client.dispatch({ type: "thread.interaction-mode.set", commandId: randomUUID(), threadId: id,
-        interactionMode: Schema.decodeUnknownSync(ProviderInteractionMode)(input.interactionMode) });
-    });
+      if (input.interactionMode !== undefined)
+        await this.client.dispatch({
+          type: 'thread.interaction-mode.set',
+          commandId: randomUUID(),
+          threadId: id,
+          interactionMode: Schema.decodeUnknownSync(ProviderInteractionMode)(input.interactionMode),
+        })
+    })
   }
-  interrupt(id: string): Promise<void> {
+  interrupt(
+    id: string,
+    expectedRun?: string | null,
+    expectedMessage?: string | null,
+  ): Promise<void> {
     return this.enqueue(async () => {
-      this.requireThread(id);
+      this.requireThread(id)
+      const ensureSameRun = () => {
+        if (
+          expectedRun !== undefined &&
+          ((this.requireThread(id).activeRunId ??
+            threadActiveRun(this.threads.get(id)?.projection)?.id ??
+            null) !== expectedRun ||
+            (this.acceptedMessages.get(id)?.messageId ?? null) !== (expectedMessage ?? null))
+        )
+          throw new Error('The active run changed. Check the conversation before stopping.')
+      }
+      ensureSameRun()
       // thread.stop only holds a run that is still queued, so a just-sent message is cancelled instead.
-      const accepted = this.acceptedMessages.get(id);
+      const accepted = this.acceptedMessages.get(id)
       if (accepted) {
         // If the run cannot be read, or starts before the cancel lands, Stop falls back to thread.stop.
         const cancelled = await (async () => {
-          const run = (await this.client.getThreadProjection(id)).runs.find(run => run.userMessageId === accepted.messageId);
-          if (run?.status !== "queued") return false;
-          await this.client.dispatch({ type: "queued-run.cancel", commandId: randomUUID(), threadId: id, runId: run.id });
-          return true;
-        })().catch(() => false);
-        if (cancelled) { this.acceptedMessages.delete(id); this.emit(); return; }
+          const run = (await this.client.getThreadProjection(id)).runs.find(
+            (candidate) => candidate.userMessageId === accepted.messageId,
+          )
+          if (run?.status !== 'queued') return false
+          await this.client.dispatch({
+            type: 'queued-run.cancel',
+            commandId: randomUUID(),
+            threadId: id,
+            runId: run.id,
+          })
+          return true
+        })().catch(() => false)
+        if (cancelled) {
+          this.acceptedMessages.delete(id)
+          this.emit()
+          return
+        }
       }
+      ensureSameRun()
       // Thread-wide Stop includes work omitted from paginated history and delegated tasks.
-      await this.client.dispatch({ type: "thread.stop", commandId: randomUUID(), threadId: id });
-    });
+      await this.client.dispatch({ type: 'thread.stop', commandId: randomUUID(), threadId: id })
+    })
   }
   private forceStopRun(id: string) {
-    const projection = this.threads.get(id)?.projection;
-    const stop = projection ? presentRunStop(projection) : null;
-    const background = this.findThread(id)?.pendingBackgroundTasks ?? [];
-    return stop?.state === "unresponsive" && (!stop.background || background.length > 0)
-      && this.supports(id, "threadForceStop") ? stop : null;
+    const projection = this.threads.get(id)?.projection
+    const stop = projection ? presentRunStop(projection) : null
+    const background = this.findThread(id)?.pendingBackgroundTasks ?? []
+    return stop?.state === 'unresponsive' &&
+      (!stop.background || background.length > 0) &&
+      this.supports(id, 'threadForceStop')
+      ? stop
+      : null
   }
   forceStop(id: string, runId: string): Promise<void> {
     return this.enqueue(async () => {
-      this.requireThread(id);
-      const stop = this.forceStopRun(id);
-      if (!stop || stop.runId !== runId) throw new Error("This agent is no longer waiting for Force stop.");
-      await this.client.forceStopThread({ threadId: id, runId });
-    });
+      this.requireThread(id)
+      const stop = this.forceStopRun(id)
+      if (!stop || stop.runId !== runId)
+        throw new Error('This agent is no longer waiting for Force stop.')
+      await this.client.forceStopThread({ threadId: id, runId })
+    })
   }
   /**
    * The detail of an approval held by a visible descendant, read on demand.
@@ -2430,16 +4988,28 @@ export class HostState {
    * parent does not subscribe to it. The card uses this so the reader sees the command or change
    * being approved instead of only its conversation's title.
    */
-  async childRequestDetail(threadId: string, requestId: string, viewId = SIDEBAR_VIEW_ID): Promise<{ requestKind: string; detail?: string; reason?: string }> {
-    this.requireThread(threadId);
-    const answerable = this.childApprovalRows(this.requireView(viewId).activeThreadId).some((row) => row.threadId === threadId && row.requestId === requestId);
-    if (!answerable) throw new Error("This request does not belong to a delegated conversation here.");
-    const projection = this.threads.get(threadId)?.projection ?? await this.client.getThreadProjection(threadId);
-    const approval = derivePendingThreadRequests(projection).approvals.find((entry) => entry.requestId === requestId);
-    if (!approval) throw new Error("This request is no longer pending.");
-    return { requestKind: approval.requestKind,
+  async childRequestDetail(
+    threadId: string,
+    requestId: string,
+    viewId = SIDEBAR_VIEW_ID,
+  ): Promise<{ requestKind: string; detail?: string; reason?: string }> {
+    this.requireThread(threadId)
+    const answerable = this.childApprovalRows(this.requireView(viewId).activeThreadId).some(
+      (row) => row.threadId === threadId && row.requestId === requestId,
+    )
+    if (!answerable)
+      throw new Error('This request does not belong to a delegated conversation here.')
+    const projection =
+      this.threads.get(threadId)?.projection ?? (await this.client.getThreadProjection(threadId))
+    const approval = derivePendingThreadRequests(projection).approvals.find(
+      (entry) => entry.requestId === requestId,
+    )
+    if (!approval) throw new Error('This request is no longer pending.')
+    return {
+      requestKind: approval.requestKind,
       ...(approval.detail === undefined ? {} : { detail: approval.detail }),
-      ...(approval.reason === undefined ? {} : { reason: approval.reason }) };
+      ...(approval.reason === undefined ? {} : { reason: approval.reason }),
+    }
   }
   /**
    * Approvals held by a visible descendant of `activeThreadId`, read from the shell so no child
@@ -2449,807 +5019,1788 @@ export class HostState {
    * snapshot to answer one card's question is the per-emit cost this client is trying to avoid.
    */
   private childApprovalRows(activeThreadId: string | undefined): ChildRequestSummary[] {
-    if (!activeThreadId) return [];
-    const rows: ChildRequestSummary[] = [];
-    const seen = new Set([activeThreadId]);
-    const queue = [activeThreadId];
-    const byParent = new Map<string, OrchestrationV2ThreadShell[]>();
+    if (!activeThreadId) return []
+    const rows: ChildRequestSummary[] = []
+    const seen = new Set([activeThreadId])
+    const queue = [activeThreadId]
+    const byParent = new Map<string, OrchestrationV2ThreadShell[]>()
     for (const thread of this.visibleThreads()) {
-      const parentId = thread.delegatedFrom?.threadId ?? thread.lineage.parentThreadId;
-      if (parentId === null || parentId === undefined) continue;
-      const siblings = byParent.get(parentId);
-      if (siblings) siblings.push(thread); else byParent.set(parentId, [thread]);
+      const parentId = thread.delegatedFrom?.threadId ?? thread.lineage.parentThreadId
+      if (parentId === null || parentId === undefined) continue
+      const siblings = byParent.get(parentId)
+      if (siblings) siblings.push(thread)
+      else byParent.set(parentId, [thread])
     }
     while (queue.length) {
       for (const child of byParent.get(queue.shift()!) ?? []) {
-        if (seen.has(child.id)) continue;
-        seen.add(child.id); queue.push(child.id);
-        const request = child.pendingRuntimeRequest;
+        if (seen.has(child.id)) continue
+        seen.add(child.id)
+        queue.push(child.id)
+        const request = child.pendingRuntimeRequest
         // Mirror derivePendingThreadRequests: a question belongs to the child, and neither an auth
         // refresh nor a dynamic tool call is an approval the user accepts or declines.
-        if (!request || request.kind === "user_input" || request.kind === "auth_refresh" || request.kind === "dynamic_tool_call") continue;
-        rows.push({ threadId: child.id, title: child.title || "Untitled", requestId: request.id, kind: request.kind,
-          createdAt: request.createdAt ? DateTime.formatIso(request.createdAt) : null });
+        if (
+          !request ||
+          request.kind === 'user_input' ||
+          request.kind === 'auth_refresh' ||
+          request.kind === 'dynamic_tool_call'
+        )
+          continue
+        rows.push({
+          threadId: child.id,
+          title: child.title || 'Untitled',
+          requestId: request.id,
+          kind: request.kind,
+          createdAt: request.createdAt ? DateTime.formatIso(request.createdAt) : null,
+        })
       }
     }
-    return rows;
+    return rows
   }
   respondToRequest(input: RequestResponse, viewId = SIDEBAR_VIEW_ID): Promise<void> {
     return this.enqueue(async () => {
-      this.requireThread(input.threadId);
-      const subscribed = this.threads.get(input.threadId)?.projection;
+      this.requireThread(input.threadId)
+      const subscribed = this.threads.get(input.threadId)?.projection
       // A child's approval can be answered from its parent (T3 0.1.7), where the child has no
       // subscription of its own. That on-demand read is deliberately narrower than the subscribed
       // path: only an approval, only accept/decline, and only on a conversation the reader can
       // actually see as a descendant. Anything else keeps requiring the conversation's own tab,
       // so a forged or compromised renderer cannot answer arbitrary requests across the workspace.
-      if (!subscribed) {
-        const answerable = this.childApprovalRows(this.requireView(viewId).activeThreadId).some((row) => row.threadId === input.threadId && row.requestId === input.requestId);
-        if (!answerable) throw new Error("Open this conversation to respond to its request.");
-        if (input.decision !== "accept" && input.decision !== "decline") throw new Error("A delegated request can only be approved or declined from its parent.");
+      if (
+        !subscribed ||
+        (this.usesConversationViews && this.requireView(viewId).activeThreadId !== input.threadId)
+      ) {
+        const answerable = this.childApprovalRows(this.requireView(viewId).activeThreadId).some(
+          (row) => row.threadId === input.threadId && row.requestId === input.requestId,
+        )
+        if (!answerable) throw new Error('Open this conversation to respond to its request.')
+        if (input.decision !== 'accept' && input.decision !== 'decline')
+          throw new Error('A delegated request can only be approved or declined from its parent.')
       }
-      const state = subscribed ?? await this.client.getThreadProjection(input.threadId).catch(() => null);
-      const request = state?.runtimeRequests.find((request) => request.id === input.requestId && request.status === "pending");
-      if (!request) throw new Error("This request is no longer pending.");
-      if (request.responseCapability.type === "not_resumable") throw new Error("The provider process has ended. Restart the turn to respond.");
-      const response = input.decision !== undefined
-        ? { decision: Schema.decodeUnknownSync(ProviderApprovalDecision)(input.decision) }
-        : { answers: input.answers ?? {} };
-      await this.client.dispatch({ type: "runtime-request.respond", commandId: randomUUID(), threadId: input.threadId, requestId: input.requestId, ...response,
-        ...(input.decision === "decline" && request.responseCapability.type === "live" && request.responseCapability.supportsFeedback && input.feedback?.trim() ? { feedback: input.feedback.trim() } : {}) });
-    });
+      const state =
+        subscribed ?? (await this.client.getThreadProjection(input.threadId).catch(() => null))
+      const request = state?.runtimeRequests.find(
+        (candidate) => candidate.id === input.requestId && candidate.status === 'pending',
+      )
+      if (!request) throw new Error('This request is no longer pending.')
+      if (request.responseCapability.type === 'not_resumable')
+        throw new Error('The provider process has ended. Restart the turn to respond.')
+      const response =
+        input.decision !== undefined
+          ? { decision: Schema.decodeUnknownSync(ProviderApprovalDecision)(input.decision) }
+          : { answers: input.answers ?? {} }
+      await this.client.dispatch({
+        type: 'runtime-request.respond',
+        commandId: randomUUID(),
+        threadId: input.threadId,
+        requestId: input.requestId,
+        ...response,
+        ...(input.decision === 'decline' &&
+        request.responseCapability.type === 'live' &&
+        request.responseCapability.supportsFeedback &&
+        input.feedback?.trim()
+          ? { feedback: input.feedback.trim() }
+          : {}),
+      })
+    })
   }
   /** The secret is passed straight to T3 and is never stored, logged or echoed in errors. */
   answerSecretRequest(input: SecretRequestAnswerParams): Promise<void> {
     return this.enqueue(async () => {
-      this.requireThread(input.threadId);
-      await this.client.answerSecretRequest(input);
-    });
+      this.requireThread(input.threadId)
+      await this.client.answerSecretRequest(input)
+    })
   }
-  private readonly peerLists = new Map<string, Awaited<ReturnType<T3Client["listPeerLinks"]>>["links"]>();
-  private readonly peerListErrors = new Set<string>();
+  private readonly peerLists = new Map<
+    string,
+    Awaited<ReturnType<T3Client['listPeerLinks']>>['links']
+  >()
+  private readonly peerListErrors = new Set<string>()
   private peerScope(threadId?: string) {
-    const config = threadId && this.client.configForThread ? this.client.configForThread(threadId) : this.client.config;
-    return { config, key: config?.environment?.environmentId ?? "local" };
+    const config =
+      threadId && this.client.configForThread
+        ? this.client.configForThread(threadId)
+        : this.client.config
+    return { config, key: config?.environment?.environmentId ?? 'local' }
   }
   private peerLinksSnapshot(threadId?: string): PeerLinksState {
-    const { config, key } = this.peerScope(threadId), denial = peerLinksDenial(config);
-    const links = denial ? [] : this.peerLists.get(key) ?? [];
-    const remotes = this.client.remoteStatuses?.() ?? [];
-    const pairedIds = new Set(remotes.map(remote => remote.environmentId));
-    const machines = links.filter(link => link.status !== "expired").map(link => ({ environmentId: String(link.environmentId), label: link.label, urls: link.urls, linked: true, paired: pairedIds.has(link.environmentId) }));
+    const { config, key } = this.peerScope(threadId),
+      denial = peerLinksDenial(config)
+    const links = denial ? [] : (this.peerLists.get(key) ?? [])
+    const remotes = this.client.remoteStatuses?.() ?? []
+    const pairedIds = new Set(remotes.map((remote) => remote.environmentId))
+    const machines = links
+      .filter((link) => link.status !== 'expired')
+      .map((link) => ({
+        environmentId: String(link.environmentId),
+        label: link.label,
+        urls: link.urls,
+        linked: true,
+        paired: pairedIds.has(link.environmentId),
+      }))
     for (const remote of remotes) {
-      if (remote.environmentId === key || machines.some(machine => machine.environmentId === remote.environmentId)) continue;
-      const remoteConfig = this.client.configForEnvironment?.(remote.environmentId);
-      machines.push({ environmentId: remote.environmentId, label: remote.label, urls: peerReachableUrls([...(remoteConfig?.directEndpoints ?? []).map(endpoint => endpoint.httpBaseUrl), remote.httpBaseUrl]), linked: false, paired: true });
+      if (
+        remote.environmentId === key ||
+        machines.some((machine) => machine.environmentId === remote.environmentId)
+      )
+        continue
+      const remoteConfig = this.client.configForEnvironment?.(remote.environmentId)
+      machines.push({
+        environmentId: remote.environmentId,
+        label: remote.label,
+        urls: peerReachableUrls([
+          ...(remoteConfig?.directEndpoints ?? []).map((endpoint) => endpoint.httpBaseUrl),
+          remote.httpBaseUrl,
+        ]),
+        linked: false,
+        paired: true,
+      })
     }
     // For remote conversations the local server is also a known machine.
-    const primary = this.client.config?.environment;
-    if (primary && primary.environmentId !== key && !machines.some(machine => machine.environmentId === primary.environmentId)) machines.push({ environmentId: primary.environmentId, label: primary.label, urls: peerReachableUrls(this.client.config?.directEndpoints?.map(endpoint => endpoint.httpBaseUrl) ?? []), linked: false, paired: true });
-    return { environmentId: key, ...(denial ? { denial } : {}), loaded: !denial && this.peerLists.has(key), ...(this.peerListErrors.has(key) && !denial ? { error: "Could not load linked environments." } : {}),
-      links: links.map(link => ({ environmentId: link.environmentId, label: link.label, access: link.access, status: peerLinkHealth(link, DateTime.nowUnsafe()).kind, paired: pairedIds.has(link.environmentId) })), machines: denial ? [] : machines };
+    const primary = this.client.config?.environment
+    if (
+      primary &&
+      primary.environmentId !== key &&
+      !machines.some((machine) => machine.environmentId === primary.environmentId)
+    )
+      machines.push({
+        environmentId: primary.environmentId,
+        label: primary.label,
+        urls: peerReachableUrls(
+          this.client.config?.directEndpoints?.map((endpoint) => endpoint.httpBaseUrl) ?? [],
+        ),
+        linked: false,
+        paired: true,
+      })
+    return {
+      environmentId: key,
+      ...(denial ? { denial } : {}),
+      loaded: !denial && this.peerLists.has(key),
+      ...(this.peerListErrors.has(key) && !denial
+        ? { error: 'Could not load linked environments.' }
+        : {}),
+      links: links.map((link) => ({
+        environmentId: link.environmentId,
+        label: link.label,
+        access: link.access,
+        status: peerLinkHealth(link, DateTime.nowUnsafe()).kind,
+        paired: pairedIds.has(link.environmentId),
+      })),
+      machines: denial ? [] : machines,
+    }
   }
   async refreshPeerLinks(threadId?: string): Promise<void> {
-    if (threadId) this.requireThread(threadId);
-    const { config, key } = this.peerScope(threadId), denial = peerLinksDenial(config);
-    if (denial) { this.peerLists.delete(key); this.emit(); return; }
-    if (!this.client.listPeerLinks) throw new Error("Linked environments are unavailable.");
+    if (threadId) this.requireThread(threadId)
+    const { config, key } = this.peerScope(threadId),
+      denial = peerLinksDenial(config)
+    if (denial) {
+      this.peerLists.delete(key)
+      this.emit()
+      return
+    }
+    if (!this.client.listPeerLinks) throw new Error('Linked environments are unavailable.')
     try {
-      const result = await this.client.listPeerLinks(threadId);
-      if (this.peerScope(threadId).key === key && !peerLinksDenial(this.peerScope(threadId).config)) { this.peerLists.set(key, result.links); this.peerListErrors.delete(key); }
-    } catch { this.peerListErrors.add(key); }
-    this.emit();
+      const result = await this.client.listPeerLinks(threadId)
+      if (
+        this.peerScope(threadId).key === key &&
+        !peerLinksDenial(this.peerScope(threadId).config)
+      ) {
+        this.peerLists.set(key, result.links)
+        this.peerListErrors.delete(key)
+      }
+    } catch {
+      this.peerListErrors.add(key)
+    }
+    this.emit()
   }
   async linkPeer(input: unknown): Promise<void> {
-    const denial = peerLinksDenial(this.client.config);
-    if (denial) throw new Error(denial);
-    if (!this.client.linkPeer) throw new Error("Linked environments are unavailable.");
+    const denial = peerLinksDenial(this.client.config)
+    if (denial) throw new Error(denial)
+    if (!this.client.linkPeer) throw new Error('Linked environments are unavailable.')
     try {
-      const value = input as { environmentId?: string; pairingCode?: string; access: import("@t3tools/contracts").AuthMcpClientAccess };
+      if (!isObject(input)) throw new Error('Invalid machine link')
+      const value = input
       if (value.environmentId && !value.pairingCode) {
-        const machine = this.peerLinksSnapshot().machines.find(machine => machine.environmentId === value.environmentId && machine.paired);
-        if (!machine || !machine.urls[0] || !this.client.mintPeerPairingCodeOn) throw new Error("Unavailable machine");
-        const access = Schema.decodeUnknownSync(AuthMcpClientAccess)(value.access);
-        const pairingCode = await this.client.mintPeerPairingCodeOn(machine.environmentId, access);
-        await this.client.linkPeer({ url: machine.urls[0], alternateUrls: machine.urls.slice(1), expectedEnvironmentId: machine.environmentId, expectedLabel: machine.label, access, pairingCode });
-      } else await this.client.linkPeer(input);
-    } catch { throw new Error("Could not link the machine. Check its address and pairing code."); }
-    await this.refreshPeerLinks();
+        const machine = this.peerLinksSnapshot().machines.find(
+          (candidate) => candidate.environmentId === value.environmentId && candidate.paired,
+        )
+        if (!machine || !machine.urls[0] || !this.client.mintPeerPairingCodeOn)
+          throw new Error('Unavailable machine')
+        const access = Schema.decodeUnknownSync(AuthMcpClientAccess)(value.access)
+        const pairingCode = await this.client.mintPeerPairingCodeOn(machine.environmentId, access)
+        await this.client.linkPeer({
+          url: machine.urls[0],
+          alternateUrls: machine.urls.slice(1),
+          expectedEnvironmentId: machine.environmentId,
+          expectedLabel: machine.label,
+          access,
+          pairingCode,
+        })
+      } else await this.client.linkPeer(input)
+    } catch {
+      throw new Error('Could not link the machine. Check its address and pairing code.')
+    }
+    await this.refreshPeerLinks()
   }
   async unlinkPeer(environmentId: string): Promise<void> {
-    const denial = peerLinksDenial(this.client.config);
-    if (denial) throw new Error(denial);
-    if (!this.client.unlinkPeer) throw new Error("Linked environments are unavailable.");
-    await this.client.unlinkPeer({ environmentId });
-    await this.refreshPeerLinks();
+    const denial = peerLinksDenial(this.client.config)
+    if (denial) throw new Error(denial)
+    if (!this.client.unlinkPeer) throw new Error('Linked environments are unavailable.')
+    await this.client.unlinkPeer({ environmentId })
+    await this.refreshPeerLinks()
   }
   /** Pairing codes go straight to the peer RPC; inherited/resolved requests cannot be answered here. */
-  answerLinkRequest(input: import("@t3tools/contracts").PeerLinkRequestAnswerInput): Promise<void> {
+  answerLinkRequest(input: import('t3-sdk/contracts').PeerLinkRequestAnswerInput): Promise<void> {
     return this.enqueue(async () => {
-      this.requireThread(input.threadId);
-      const row = this.threads.get(input.threadId)?.projection?.visibleTurnItems.find(row => row.item.id === input.turnItemId);
-      if (!row || row.visibility !== "local" || row.item.type !== "link_request" || row.item.linkStatus !== "pending") throw new Error("This link request is no longer pending here.");
-      try { await this.client.answerLinkRequest(input); } catch { throw new Error("Could not answer the request. Try again."); }
-      await this.refreshPeerLinks(input.threadId);
-    });
+      this.requireThread(input.threadId)
+      const row = this.threads
+        .get(input.threadId)
+        ?.projection?.visibleTurnItems.find((candidate) => candidate.item.id === input.turnItemId)
+      if (
+        !row ||
+        row.visibility !== 'local' ||
+        row.item.type !== 'link_request' ||
+        row.item.linkStatus !== 'pending'
+      )
+        throw new Error('This link request is no longer pending here.')
+      try {
+        await this.client.answerLinkRequest(input)
+      } catch {
+        throw new Error('Could not answer the request. Try again.')
+      }
+      await this.refreshPeerLinks(input.threadId)
+    })
   }
   dismissRequest(id: string, requestId: string): Promise<void> {
     return this.enqueue(async () => {
-      this.requireThread(id);
-      await this.client.dispatch({ type: "thread.user-input.dismiss", commandId: randomUUID(), threadId: id, requestId });
-    });
+      this.requireThread(id)
+      await this.client.dispatch({
+        type: 'thread.user-input.dismiss',
+        commandId: randomUUID(),
+        threadId: id,
+        requestId,
+      })
+    })
   }
   /** Full projections carry the share; preserve it too when a shell supplies the field. */
   private threadGuestShare(thread: OrchestrationV2ThreadShell): ThreadGuestShare | null {
-    const projection = this.threads.get(thread.id)?.projection;
-    return (projection ? projection.thread.guestShare : (thread as OrchestrationV2ThreadShell & { guestShare?: ThreadGuestShare | null }).guestShare) ?? null;
+    const projection = this.threads.get(thread.id)?.projection
+    return (
+      (projection
+        ? projection.thread.guestShare
+        : (thread as OrchestrationV2ThreadShell & { guestShare?: ThreadGuestShare | null })
+            .guestShare) ?? null
+    )
   }
   createGuestShare(id: string) {
     return this.enqueue(async () => {
-      this.requireThread(id);
-      const reason = this.guestSharingDisabledReason(id);
-      if (reason) throw new Error(reason);
-      return this.client.createGuestShare(id);
-    });
+      this.requireThread(id)
+      const reason = this.guestSharingDisabledReason(id)
+      if (reason) throw new Error(reason)
+      return this.client.createGuestShare(id)
+    })
   }
   private guestSharingDisabledReason(id: string): string | undefined {
-    const config = this.configForThread(id);
-    return managedCapabilityDenial(config?.managedPolicy, "connect")
-      ?? (config?.settings?.guestSharingEnabled === true ? undefined : "Guest links are off. Turn them on in Settings > Labs.");
+    const config = this.configForThread(id)
+    return (
+      managedCapabilityDenial(config?.managedPolicy, 'connect') ??
+      (config?.settings?.guestSharingEnabled === true
+        ? undefined
+        : 'Guest links are off. Turn them on in Settings > Labs.')
+    )
   }
   /** `value` is the new title for rename and the ISO wake time for snooze. Duplicate resolves to the new thread's id. */
   threadAction(id: string, action: string, value?: string): Promise<string | undefined> {
-    const title = value;
+    const title = value
     return this.enqueue(async () => {
-      this.requireThread(id);
-      let created: string | undefined;
-      if (action !== "delete") this.emptyThreads.delete(id);
-      if (action === "stop-sharing") {
-        await this.client.dispatch({ type: "thread.guest-share.close", commandId: randomUUID(), threadId: id });
-      } else if (action === "send-guest-message" || action === "dismiss-guest-message") {
-        const share = this.threadGuestShare(this.requireThread(id)) ?? (await this.client.getThreadProjection(id)).thread.guestShare;
-        if (!share?.messages.some((message) => message.id === value && message.status === "pending")) throw new Error("This guest message is no longer waiting.");
-        const commandId = randomUUID();
-        await this.client.dispatch(action === "dismiss-guest-message"
-          ? { type: "thread.guest-message.dismiss", commandId, threadId: id, guestMessageId: value }
-          : { type: "message.dispatch", commandId, threadId: id, messageId: commandId, guestMessageId: value, text: "", attachments: [], dispatchMode: { type: "queue_after_active" }, createdBy: "user", creationSource: "web" });
-      } else if (action === "tag-add" || action === "tag-remove") {
-        const tag = Schema.decodeUnknownSync(ThreadTag)(value);
-        await this.client.dispatch({ type: "thread.tag.set", commandId: randomUUID(), threadId: id, tag, tagged: action === "tag-add" });
-      } else if (["hide-tag", "show-tag", "toggle-tag-hiding"].includes(action)) {
-        const settings = this.configForThread(id)?.settings;
-        if (!settings) throw new Error("T3 has not sent its settings yet.");
-        const tag = action === "toggle-tag-hiding" ? undefined : Schema.decodeUnknownSync(ThreadTag)(value);
-        const hiddenTags = settings.hiddenThreadTags.map(tag => tag.trim()).filter(Boolean);
-        const patch = tag === undefined ? { hideTaggedThreads: !settings.hideTaggedThreads }
-          : { hiddenThreadTags: action === "hide-tag" ? [...new Set([...hiddenTags, tag])] : hiddenTags.filter(entry => entry !== tag) };
-        const remote = this.remoteThread(id);
-        const calls = remote ? this.client.environmentCalls?.(remote.environmentId) : this.client;
-        if (!calls?.updateSettings) throw new Error("Settings are unavailable for this environment.");
-        await calls.updateSettings(patch);
-      } else if (action === "rename") {
-        if (!title?.trim()) throw new Error("Enter a thread title.");
-        await this.client.dispatch({ type: "thread.metadata.update", commandId: randomUUID(), threadId: id, title });
-      } else if (action === "regenerate-title" || action === "stop-title-regeneration") {
+      this.requireThread(id)
+      let created: string | undefined
+      if (action !== 'delete') this.emptyThreads.delete(id)
+      if (action === 'stop-sharing') {
+        await this.client.dispatch({
+          type: 'thread.guest-share.close',
+          commandId: randomUUID(),
+          threadId: id,
+        })
+      } else if (action === 'send-guest-message' || action === 'dismiss-guest-message') {
+        const share =
+          this.threadGuestShare(this.requireThread(id)) ??
+          (await this.client.getThreadProjection(id)).thread.guestShare
+        if (
+          !share?.messages.some((message) => message.id === value && message.status === 'pending')
+        )
+          throw new Error('This guest message is no longer waiting.')
+        const commandId = randomUUID()
+        await this.client.dispatch(
+          action === 'dismiss-guest-message'
+            ? {
+                type: 'thread.guest-message.dismiss',
+                commandId,
+                threadId: id,
+                guestMessageId: value,
+              }
+            : {
+                type: 'message.dispatch',
+                commandId,
+                threadId: id,
+                messageId: commandId,
+                guestMessageId: value,
+                text: '',
+                attachments: [],
+                dispatchMode: { type: 'queue_after_active' },
+                createdBy: 'user',
+                creationSource: 'web',
+              },
+        )
+      } else if (action === 'tag-add' || action === 'tag-remove') {
+        const tag = Schema.decodeUnknownSync(ThreadTag)(value)
+        await this.client.dispatch({
+          type: 'thread.tag.set',
+          commandId: randomUUID(),
+          threadId: id,
+          tag,
+          tagged: action === 'tag-add',
+        })
+      } else if (['hide-tag', 'show-tag', 'toggle-tag-hiding'].includes(action)) {
+        const settings = this.configForThread(id)?.settings
+        if (!settings) throw new Error('T3 has not sent its settings yet.')
+        const tag =
+          action === 'toggle-tag-hiding' ? undefined : Schema.decodeUnknownSync(ThreadTag)(value)
+        const hiddenTags = settings.hiddenThreadTags
+          .map((threadTag) => threadTag.trim())
+          .filter(Boolean)
+        const patch =
+          tag === undefined
+            ? { hideTaggedThreads: !settings.hideTaggedThreads }
+            : {
+                hiddenThreadTags:
+                  action === 'hide-tag'
+                    ? [...new Set([...hiddenTags, tag])]
+                    : hiddenTags.filter((entry) => entry !== tag),
+              }
+        const remote = this.remoteThread(id)
+        const calls = remote ? this.client.environmentCalls?.(remote.environmentId) : this.client
+        if (!calls?.updateSettings)
+          throw new Error('Settings are unavailable for this environment.')
+        await calls.updateSettings(patch)
+      } else if (action === 'rename') {
+        if (!title?.trim()) throw new Error('Enter a thread title.')
+        await this.client.dispatch({
+          type: 'thread.metadata.update',
+          commandId: randomUUID(),
+          threadId: id,
+          title,
+        })
+      } else if (action === 'regenerate-title' || action === 'stop-title-regeneration') {
         // T3 generates the title asynchronously, as for a first message; the shell's marker reports it until the title lands.
-        if (!this.canRegenerateTitle(id)) throw new Error("This T3 server cannot regenerate titles. Update T3 Code, then retry.");
-        const thread = this.requireThread(id);
-        if (thread.lineage.relationshipToParent === "subagent" && thread.creationSource === "provider") throw new Error("This subagent conversation is controlled by its provider.");
-        await this.client.dispatch({ type: "thread.metadata.update", commandId: randomUUID(), threadId: id, regenerateTitle: action === "regenerate-title" });
-      } else if (["archive", "unarchive", "pin", "unpin", "delete", "settle", "unsettle"].includes(action)) {
-        const closing = action === "archive" || action === "delete";
-        const sideChatIds = closing ? this.sideChatsOf(id).map(child => child.id) : [];
-        if (closing && this.requireThread(id).lineage.sideChat === true) sideChatIds.push(ThreadId.make(id));
-        await this.client.dispatch({ type: `thread.${action}`, commandId: randomUUID(), threadId: id, ...(action === "unsettle" ? { reason: "user" } : {}) });
+        if (!this.canRegenerateTitle(id))
+          throw new Error('This T3 server cannot regenerate titles. Update T3 Code, then retry.')
+        const thread = this.requireThread(id)
+        if (
+          thread.lineage.relationshipToParent === 'subagent' &&
+          thread.creationSource === 'provider'
+        )
+          throw new Error('This subagent conversation is controlled by its provider.')
+        await this.client.dispatch({
+          type: 'thread.metadata.update',
+          commandId: randomUUID(),
+          threadId: id,
+          regenerateTitle: action === 'regenerate-title',
+        })
+      } else if (
+        ['archive', 'unarchive', 'pin', 'unpin', 'delete', 'settle', 'unsettle'].includes(action)
+      ) {
+        const closing = action === 'archive' || action === 'delete'
+        const sideChatIds = closing ? this.sideChatsOf(id).map((child) => child.id) : []
+        if (closing && this.requireThread(id).lineage.sideChat === true)
+          sideChatIds.push(ThreadId.make(id))
+        await this.client.dispatch({
+          type: `thread.${action}`,
+          commandId: randomUUID(),
+          threadId: id,
+          ...(action === 'unsettle' ? { reason: 'user' } : {}),
+        })
         if (sideChatIds.length) {
           // The server keeps a side chat with running work active; only drafts of side chats it closed go.
-          this.shell = await this.client.snapshotShell().catch(() => this.shell);
-          for (const childId of sideChatIds) if (this.sideChatClosed(childId)) await this.clearSideChatDraft(childId);
+          this.shell = await this.client.snapshotShell().catch(() => this.shell)
+          for (const childId of sideChatIds)
+            if (this.sideChatClosed(childId)) await this.clearSideChatDraft(childId)
         }
-      } else if (action === "snooze" || action === "unsnooze") {
-        if (!this.supports(id, "threadSnooze")) throw new Error("This T3 server cannot snooze threads. Update T3 Code, then retry.");
-        if (action === "unsnooze") await this.client.dispatch({ type: "thread.unsnooze", commandId: randomUUID(), threadId: id, reason: "user" });
+      } else if (action === 'snooze' || action === 'unsnooze') {
+        if (!this.supports(id, 'threadSnooze'))
+          throw new Error('This T3 server cannot snooze threads. Update T3 Code, then retry.')
+        if (action === 'unsnooze')
+          await this.client.dispatch({
+            type: 'thread.unsnooze',
+            commandId: randomUUID(),
+            threadId: id,
+            reason: 'user',
+          })
         else {
-          const until = Date.parse(value ?? "");
-          if (!(until > Date.now())) throw new Error("Choose a time in the future to snooze until.");
-          const thread = this.requireThread(id);
-          if (!canSnooze(this.attentionShell(thread), { now: new Date().toISOString() })) throw new Error("This thread is waiting for you, so it cannot be snoozed.");
-          await this.client.dispatch({ type: "thread.snooze", commandId: randomUUID(), threadId: id, snoozedUntil: new Date(until).toISOString() });
+          const until = Date.parse(value ?? '')
+          if (!(until > Date.now())) throw new Error('Choose a time in the future to snooze until.')
+          const thread = this.requireThread(id)
+          if (!canSnooze(this.attentionShell(thread), { now: new Date().toISOString() }))
+            throw new Error('This thread is waiting for you, so it cannot be snoozed.')
+          await this.client.dispatch({
+            type: 'thread.snooze',
+            commandId: randomUUID(),
+            threadId: id,
+            snoozedUntil: new Date(until).toISOString(),
+          })
         }
-      } else if (action === "auto-settle-on" || action === "auto-settle-off") {
-        if (!this.supports(id, "threadAutoSettleOptOut")) throw new Error("This T3 server cannot change auto-settle for a thread. Update T3 Code, then retry.");
-        await this.client.dispatch({ type: "thread.auto-settle.set", commandId: randomUUID(), threadId: id, enabled: action === "auto-settle-on" });
-      } else if (action === "mark-unread") {
-        if (!this.supports(id, "threadVisitedTracking")) throw new Error("This T3 server does not track read state. Update T3 Code, then retry.");
-        if (!this.requireThread(id).latestRunCompletedAt) throw new Error("Only a thread with a finished response can be marked unread.");
+      } else if (action === 'auto-settle-on' || action === 'auto-settle-off') {
+        if (!this.supports(id, 'threadAutoSettleOptOut'))
+          throw new Error(
+            'This T3 server cannot change auto-settle for a thread. Update T3 Code, then retry.',
+          )
+        await this.client.dispatch({
+          type: 'thread.auto-settle.set',
+          commandId: randomUUID(),
+          threadId: id,
+          enabled: action === 'auto-settle-on',
+        })
+      } else if (action === 'mark-unread') {
+        if (!this.supports(id, 'threadVisitedTracking'))
+          throw new Error('This T3 server does not track read state. Update T3 Code, then retry.')
+        if (!this.requireThread(id).latestRunCompletedAt)
+          throw new Error('Only a thread with a finished response can be marked unread.')
         // Keep it unread while it stays on screen; otherwise the open tab would visit it again at once.
-        this.visits.holdUnread(id, DateTime.formatIso(this.requireThread(id).updatedAt));
-        await this.client.dispatch({ type: "thread.mark-unread", commandId: randomUUID(), threadId: id });
-      } else if (action === "duplicate") {
+        this.visits.holdUnread(id, DateTime.formatIso(this.requireThread(id).updatedAt))
+        await this.client.dispatch({
+          type: 'thread.mark-unread',
+          commandId: randomUUID(),
+          threadId: id,
+        })
+      } else if (action === 'duplicate') {
         // A fork from the latest settled point copies the whole conversation into a new thread.
-        const source = this.requireThread(id);
-        if (source.activeRunId) throw new Error("Wait for the current response to finish, then duplicate the thread.");
-        created = randomUUID();
-        await this.client.dispatch({ type: "thread.fork", commandId: randomUUID(), createdBy: "user", creationSource: "web",
-          sourceThreadId: id, targetThreadId: created, sourcePoint: { type: "latest_stable" }, title: `${source.title} (copy)` });
-      } else throw new Error("Unknown thread action.");
-      this.shell = await this.client.snapshotShell();
-      if (action === "archive" || action === "unarchive" || action === "delete") {
-        this.archive = await this.client.snapshotArchive();
+        const source = this.requireThread(id)
+        if (source.activeRunId)
+          throw new Error('Wait for the current response to finish, then duplicate the thread.')
+        created = randomUUID()
+        await this.client.dispatch({
+          type: 'thread.fork',
+          commandId: randomUUID(),
+          createdBy: 'user',
+          creationSource: 'web',
+          sourceThreadId: id,
+          targetThreadId: created,
+          sourcePoint: { type: 'latest_stable' },
+          title: `${source.title} (copy)`,
+        })
+      } else throw new Error('Unknown thread action.')
+      this.shell = await this.client.snapshotShell()
+      if (action === 'archive' || action === 'unarchive' || action === 'delete') {
+        this.archive = await this.client.snapshotArchive()
       }
-      await this.reconcileViews();
-      return created;
-    });
+      await this.reconcileViews()
+      return created
+    })
   }
   /** `threads` lets a whole-transcript pass resolve visible threads once instead of per row. */
-  private canForkRow(projection: OrchestrationV2ThreadProjection, row: OrchestrationV2ThreadProjection["visibleTurnItems"][number], threads?: ReadonlyMap<string, OrchestrationV2ThreadShell>): boolean {
-    if (row.item.type !== "assistant_message" || row.item.runId === null || row.item.status !== "completed") return false;
-    const run = indexBy(projection.runs, "id", (run) => run.id as string).get(row.item.runId);
-    if (run && !["completed", "failed", "cancelled", "interrupted", "rolled_back"].includes(run.status) || (threads ? threads.get(row.sourceThreadId) : this.findThread(row.sourceThreadId))?.activeRunId === row.item.runId) return false;
-    const last = indexBy(projection.visibleTurnItems, "lastAssistantOfRun", (item) => item.item.type === "assistant_message" ? `${item.sourceThreadId}\0${item.item.runId}` : null, true).get(`${row.sourceThreadId}\0${row.item.runId}`);
-    if (last && last.sourceItemId !== row.sourceItemId) return false;
-    const providerThread = row.item.providerThreadId ? indexBy(projection.providerThreads, "id", (thread) => thread.id as string).get(row.item.providerThreadId) : undefined;
-    const session = providerThread?.providerSessionId ? indexBy(projection.providerSessions, "id", (session) => session.id as string).get(providerThread.providerSessionId) : undefined;
-    return canForkProjectedAssistantItem({ projectedItem: row, capabilities: session?.capabilities });
+  private canForkRow(
+    projection: OrchestrationV2ThreadProjection,
+    row: OrchestrationV2ThreadProjection['visibleTurnItems'][number],
+    threads?: ReadonlyMap<string, OrchestrationV2ThreadShell>,
+  ): boolean {
+    if (
+      row.item.type !== 'assistant_message' ||
+      row.item.runId === null ||
+      row.item.status !== 'completed'
+    )
+      return false
+    const run = indexBy(projection.runs, 'id', (candidate) => candidate.id as string).get(
+      row.item.runId,
+    )
+    if (
+      (run &&
+        !['completed', 'failed', 'cancelled', 'interrupted', 'rolled_back'].includes(run.status)) ||
+      (threads ? threads.get(row.sourceThreadId) : this.findThread(row.sourceThreadId))
+        ?.activeRunId === row.item.runId
+    )
+      return false
+    const last = indexBy(
+      projection.visibleTurnItems,
+      'lastAssistantOfRun',
+      (item) =>
+        item.item.type === 'assistant_message'
+          ? `${item.sourceThreadId}\0${item.item.runId}`
+          : null,
+      true,
+    ).get(`${row.sourceThreadId}\0${row.item.runId}`)
+    if (last && last.sourceItemId !== row.sourceItemId) return false
+    const providerThread = row.item.providerThreadId
+      ? indexBy(projection.providerThreads, 'id', (thread) => thread.id as string).get(
+          row.item.providerThreadId,
+        )
+      : undefined
+    const session = providerThread?.providerSessionId
+      ? indexBy(
+          projection.providerSessions,
+          'id',
+          (currentSession) => currentSession.id as string,
+        ).get(providerThread.providerSessionId)
+      : undefined
+    return canForkProjectedAssistantItem({
+      projectedItem: row,
+      capabilities: session?.capabilities,
+    })
   }
-  forkFromResponse(id: string, sourceThreadId: string, itemId: string, viewId = SIDEBAR_VIEW_ID): Promise<string> {
+  forkFromResponse(
+    id: string,
+    sourceThreadId: string,
+    itemId: string,
+    viewId = SIDEBAR_VIEW_ID,
+  ): Promise<string> {
     return this.enqueue(async () => {
-      this.requireView(viewId); this.requireThread(id);
-      const projection = this.threads.get(id)?.projection;
-      const row = projection?.visibleTurnItems.find((item) => item.sourceThreadId === sourceThreadId && item.sourceItemId === itemId);
-      if (!projection || !row || !this.canForkRow(projection, row) || row.item.runId === null) throw new Error("This response cannot be forked.");
-      this.requireThread(row.sourceThreadId);
-      const targetId = randomUUID();
-      await this.client.dispatch({ type: "thread.fork", commandId: randomUUID(), createdBy: "user", creationSource: "web",
-        sourceThreadId: row.sourceThreadId, targetThreadId: targetId, sourcePoint: { type: "run", runId: row.item.runId } });
-      this.shell = await this.client.snapshotShell();
-      this.requireThread(targetId);
-      this.requireView(viewId).activeThreadId = targetId;
-      await this.syncThreadSubscriptions(); this.emit(); return targetId;
-    });
+      this.requireView(viewId)
+      this.requireThread(id)
+      const projection = this.threads.get(id)?.projection
+      const row = projection?.visibleTurnItems.find(
+        (item) => item.sourceThreadId === sourceThreadId && item.sourceItemId === itemId,
+      )
+      if (!projection || !row || !this.canForkRow(projection, row) || row.item.runId === null)
+        throw new Error('This response cannot be forked.')
+      this.requireThread(row.sourceThreadId)
+      const targetId = randomUUID()
+      await this.client.dispatch({
+        type: 'thread.fork',
+        commandId: randomUUID(),
+        createdBy: 'user',
+        creationSource: 'web',
+        sourceThreadId: row.sourceThreadId,
+        targetThreadId: targetId,
+        sourcePoint: { type: 'run', runId: row.item.runId },
+      })
+      this.shell = await this.client.snapshotShell()
+      this.requireThread(targetId)
+      this.requireView(viewId).activeThreadId = targetId
+      await this.syncThreadSubscriptions()
+      this.emit()
+      return targetId
+    })
   }
   /** The checkpoint saved just before a user message's run — reused by both "Edit from here" and "Restore files". */
-  private revertTarget(projection: OrchestrationV2ThreadProjection, row: OrchestrationV2ThreadProjection["visibleTurnItems"][number]): { checkpoint: OrchestrationV2Checkpoint; turnNumber?: number } | null {
-    const item = row.item;
-    if (item.type !== "user_message") return null;
-    const run = indexBy(projection.runs, "userMessageId", (run) => run.userMessageId as string | null).get(item.messageId);
-    const after = run ? indexBy(projection.visibleTurnItems, "checkpointOfRun", (entry) => entry.item.type === "checkpoint" ? entry.item.runId as string | null : null).get(run.id) : undefined;
-    if (after?.item.type !== "checkpoint") return null;
-    let range: ReturnType<typeof turnCheckpointRange>;
-    try { range = turnCheckpointRange(projection, after.item.checkpointId); } catch { return null; }
-    const checkpoint = indexBy(projection.checkpoints, "ref", (entry) => entry.ref as string).get(range.baseRef);
-    if (!checkpoint || checkpoint.status !== "ready") return null;
-    return { checkpoint, ...(range.turnNumber !== undefined ? { turnNumber: range.turnNumber } : {}) };
+  private revertTarget(
+    projection: OrchestrationV2ThreadProjection,
+    row: OrchestrationV2ThreadProjection['visibleTurnItems'][number],
+  ): { checkpoint: OrchestrationV2Checkpoint; turnNumber?: number } | null {
+    const item = row.item
+    if (item.type !== 'user_message') return null
+    const run = indexBy(
+      projection.runs,
+      'userMessageId',
+      (candidate) => candidate.userMessageId as string | null,
+    ).get(item.messageId)
+    const after = run
+      ? indexBy(projection.visibleTurnItems, 'checkpointOfRun', (entry) =>
+          entry.item.type === 'checkpoint' ? (entry.item.runId as string | null) : null,
+        ).get(run.id)
+      : undefined
+    if (after?.item.type !== 'checkpoint') return null
+    let range: ReturnType<typeof turnCheckpointRange>
+    try {
+      range = turnCheckpointRange(projection, after.item.checkpointId)
+    } catch {
+      return null
+    }
+    const checkpoint = indexBy(projection.checkpoints, 'ref', (entry) => entry.ref as string).get(
+      range.baseRef,
+    )
+    if (!checkpoint || checkpoint.status !== 'ready') return null
+    return {
+      checkpoint,
+      ...(range.turnNumber !== undefined ? { turnNumber: range.turnNumber } : {}),
+    }
   }
-  private latestReadyCheckpoint(projection: OrchestrationV2ThreadProjection, scopeId: string): OrchestrationV2Checkpoint | undefined {
-    return projection.checkpoints.filter((entry) => entry.scopeId === scopeId && entry.status === "ready")
-      .sort((a, b) => b.ordinalWithinScope - a.ordinalWithinScope)[0];
+  private latestReadyCheckpoint(
+    projection: OrchestrationV2ThreadProjection,
+    scopeId: string,
+  ): OrchestrationV2Checkpoint | undefined {
+    return projection.checkpoints
+      .filter((entry) => entry.scopeId === scopeId && entry.status === 'ready')
+      .toSorted((a, b) => b.ordinalWithinScope - a.ordinalWithinScope)[0]
   }
   private providerSupportsRollback(projection: OrchestrationV2ThreadProjection): boolean {
-    const providerThread = projection.providerThreads.find((thread) => thread.id === projection.thread.activeProviderThreadId);
-    const session = projection.providerSessions.find((session) => session.id === providerThread?.providerSessionId);
-    return !!session?.capabilities.checkpointing.providerCanRollbackConversation;
+    const providerThread = projection.providerThreads.find(
+      (thread) => thread.id === projection.thread.activeProviderThreadId,
+    )
+    const session = projection.providerSessions.find(
+      (currentSession) => currentSession.id === providerThread?.providerSessionId,
+    )
+    return !!session?.capabilities.checkpointing.providerCanRollbackConversation
   }
   /** `revertTurnCount` gates "Restore files" (checkpoint-only); `canRevert` additionally gates "Edit from here" (needs rollback support and no active run). */
-  private transcriptRevertFields(projection: OrchestrationV2ThreadProjection, row: OrchestrationV2ThreadProjection["visibleTurnItems"][number], threadId: string | undefined, threads?: ReadonlyMap<string, OrchestrationV2ThreadShell>): { canRevert?: boolean; revertTurnCount?: number } {
-    const target = this.revertTarget(projection, row);
-    if (!target) return {};
-    const canRevert = !!threadId && !(threads ? threads.get(threadId) : this.findThread(threadId))?.activeRunId && this.providerSupportsRollback(projection);
-    return { ...(canRevert ? { canRevert: true } : {}), ...(target.turnNumber !== undefined ? { revertTurnCount: target.turnNumber } : {}) };
+  private transcriptRevertFields(
+    projection: OrchestrationV2ThreadProjection,
+    row: OrchestrationV2ThreadProjection['visibleTurnItems'][number],
+    threadId: string | undefined,
+    threads?: ReadonlyMap<string, OrchestrationV2ThreadShell>,
+  ): { canRevert?: boolean; revertTurnCount?: number } {
+    const target = this.revertTarget(projection, row)
+    if (!target) return {}
+    const canRevert =
+      !!threadId &&
+      !(threads ? threads.get(threadId) : this.findThread(threadId))?.activeRunId &&
+      this.providerSupportsRollback(projection)
+    return {
+      ...(canRevert ? { canRevert: true } : {}),
+      ...(target.turnNumber !== undefined ? { revertTurnCount: target.turnNumber } : {}),
+    }
   }
   /** Rewind marker and most recent restore result for the active thread, clearing a marker once a later turn completes. */
-  private revertState(threadId: string, projection: OrchestrationV2ThreadProjection | null | undefined): { rewindMarker?: RewindMarker | null; restoreResult?: RestoreResult | null; rollbackFailure?: string | null } {
-    const marker = this.rewindMarkers.get(threadId);
-    if (marker && projection?.runs.some((run) => run.status === "completed" && run.completedAt && DateTime.toEpochMillis(run.completedAt) > Date.parse(marker.rewoundAt))) this.rewindMarkers.delete(threadId);
-    const current = this.rewindMarkers.get(threadId);
-    const restore = this.restoreResults.get(threadId);
-    return { ...(current !== undefined ? { rewindMarker: current } : {}), ...(restore !== undefined ? { restoreResult: restore } : {}),
-      ...(projection?.thread.rollbackFailure ? { rollbackFailure: projection.thread.rollbackFailure.message } : {}) };
+  private revertState(
+    threadId: string,
+    projection: OrchestrationV2ThreadProjection | null | undefined,
+  ): {
+    rewindMarker?: RewindMarker | null
+    restoreResult?: RestoreResult | null
+    rollbackFailure?: string | null
+  } {
+    const marker = this.rewindMarkers.get(threadId)
+    if (
+      marker &&
+      projection?.runs.some(
+        (run) =>
+          run.status === 'completed' &&
+          run.completedAt &&
+          DateTime.toEpochMillis(run.completedAt) > Date.parse(marker.rewoundAt),
+      )
+    )
+      this.rewindMarkers.delete(threadId)
+    const current = this.rewindMarkers.get(threadId)
+    const restore = this.restoreResults.get(threadId)
+    return {
+      ...(current !== undefined ? { rewindMarker: current } : {}),
+      ...(restore !== undefined ? { restoreResult: restore } : {}),
+      ...(projection?.thread.rollbackFailure
+        ? { rollbackFailure: projection.thread.rollbackFailure.message }
+        : {}),
+    }
   }
   /** Conversation-only rewind: `restoreFiles: false` means the server never touches the working tree; see restoreFiles() for the extension-owned file restore. */
-  revertConversation(id: string, sourceThreadId: string, itemId: string, viewId = SIDEBAR_VIEW_ID): Promise<{ text: string }> {
+  revertConversation(
+    id: string,
+    sourceThreadId: string,
+    itemId: string,
+    viewId = SIDEBAR_VIEW_ID,
+  ): Promise<{ text: string }> {
     return this.enqueue(async () => {
-      this.requireView(viewId);
-      if (this.requireThread(id).activeRunId || this.requireThread(sourceThreadId).activeRunId) throw new Error("Wait for the current response to finish before rewinding.");
-      const projection = await this.client.getThreadProjection(sourceThreadId);
-      this.requireView(viewId); this.requireThread(id); this.requireThread(sourceThreadId);
-      const row = projection.visibleTurnItems.find((entry) => entry.sourceThreadId === sourceThreadId && entry.sourceItemId === itemId);
-      if (!row || row.item.type !== "user_message") throw new Error("This message cannot be rewound.");
-      const target = this.revertTarget(projection, row);
-      if (!target || !this.providerSupportsRollback(projection)) throw new Error("This conversation cannot be rewound.");
-      const messages = projection.visibleTurnItems.filter((entry) => entry.item.type === "user_message" || entry.item.type === "assistant_message");
-      const index = messages.findIndex((entry) => entry === row);
-      const rewoundMessageCount = index >= 0 ? messages.length - index : 1;
-      await this.client.dispatch({ type: "checkpoint.rollback", restoreFiles: false, commandId: randomUUID(), threadId: sourceThreadId, scopeId: target.checkpoint.scopeId, checkpointId: target.checkpoint.id });
-      this.rewindMarkers.set(id, { checkpointId: target.checkpoint.id, scopeId: target.checkpoint.scopeId, ...(target.turnNumber !== undefined ? { turnNumber: target.turnNumber } : {}), rewoundAt: new Date().toISOString(), rewoundMessageCount });
-      this.restoreResults.delete(id);
-      this.emit();
-      return { text: row.item.text };
-    });
+      this.requireView(viewId)
+      if (this.requireThread(id).activeRunId || this.requireThread(sourceThreadId).activeRunId)
+        throw new Error('Wait for the current response to finish before rewinding.')
+      const projection = await this.client.getThreadProjection(sourceThreadId)
+      this.requireView(viewId)
+      this.requireThread(id)
+      this.requireThread(sourceThreadId)
+      const row = projection.visibleTurnItems.find(
+        (entry) => entry.sourceThreadId === sourceThreadId && entry.sourceItemId === itemId,
+      )
+      if (!row || row.item.type !== 'user_message')
+        throw new Error('This message cannot be rewound.')
+      const target = this.revertTarget(projection, row)
+      if (!target || !this.providerSupportsRollback(projection))
+        throw new Error('This conversation cannot be rewound.')
+      const messages = projection.visibleTurnItems.filter(
+        (entry) => entry.item.type === 'user_message' || entry.item.type === 'assistant_message',
+      )
+      const index = messages.findIndex((entry) => entry === row)
+      const rewoundMessageCount = index >= 0 ? messages.length - index : 1
+      await this.client.dispatch({
+        type: 'checkpoint.rollback',
+        restoreFiles: false,
+        commandId: randomUUID(),
+        threadId: sourceThreadId,
+        scopeId: target.checkpoint.scopeId,
+        checkpointId: target.checkpoint.id,
+      })
+      this.rewindMarkers.set(id, {
+        checkpointId: target.checkpoint.id,
+        scopeId: target.checkpoint.scopeId,
+        ...(target.turnNumber !== undefined ? { turnNumber: target.turnNumber } : {}),
+        rewoundAt: new Date().toISOString(),
+        rewoundMessageCount,
+      })
+      this.restoreResults.delete(id)
+      this.emit()
+      return { text: row.item.text }
+    })
   }
   dismissRewindMarker(id: string, viewId = SIDEBAR_VIEW_ID): Promise<void> {
-    return this.enqueue(async () => { this.requireView(viewId); this.requireThread(id); this.rewindMarkers.delete(id); this.emit(); });
+    return this.enqueue(async () => {
+      this.requireView(viewId)
+      this.requireThread(id)
+      this.rewindMarkers.delete(id)
+      this.emit()
+    })
   }
   /** Either the user message to restore before, or (from a rewind marker, once that message has scrolled out of the projection) a checkpoint directly. */
-  private async resolveRestoreScope(sourceThreadId: string, locator: { itemId: string } | { checkpointId: string; scopeId: string }) {
-    this.assertLocalThread(sourceThreadId, "Restoring files");
-    const projection = await this.client.getThreadProjection(sourceThreadId);
-    let target: { checkpoint: OrchestrationV2Checkpoint; turnNumber?: number } | null;
-    if ("itemId" in locator) {
-      const row = projection.visibleTurnItems.find((entry) => entry.sourceThreadId === sourceThreadId && entry.sourceItemId === locator.itemId);
-      if (!row) throw new Error("This message is no longer available.");
-      target = this.revertTarget(projection, row);
+  private async resolveRestoreScope(
+    sourceThreadId: string,
+    locator: { itemId: string } | { checkpointId: string; scopeId: string },
+  ) {
+    this.assertLocalThread(sourceThreadId, 'Restoring files')
+    const projection = await this.client.getThreadProjection(sourceThreadId)
+    let target: { checkpoint: OrchestrationV2Checkpoint; turnNumber?: number } | null
+    if ('itemId' in locator) {
+      const row = projection.visibleTurnItems.find(
+        (entry) => entry.sourceThreadId === sourceThreadId && entry.sourceItemId === locator.itemId,
+      )
+      if (!row) throw new Error('This message is no longer available.')
+      target = this.revertTarget(projection, row)
     } else {
-      const checkpoint = projection.checkpoints.find((entry) => entry.id === locator.checkpointId && entry.scopeId === locator.scopeId);
-      target = checkpoint && checkpoint.status === "ready" ? { checkpoint } : null;
+      const checkpoint = projection.checkpoints.find(
+        (entry) => entry.id === locator.checkpointId && entry.scopeId === locator.scopeId,
+      )
+      target = checkpoint && checkpoint.status === 'ready' ? { checkpoint } : null
     }
-    if (!target) throw new Error("This turn's checkpoint is not ready for a restore.");
-    const latest = this.latestReadyCheckpoint(projection, target.checkpoint.scopeId);
-    if (!latest) throw new Error("No agent checkpoint is available to restore from.");
-    const scope = projection.checkpointScopes.find((entry) => entry.id === target.checkpoint.scopeId);
-    if (!scope) throw new Error("This conversation's checkpoint scope is unavailable.");
-    return { projection, target, latest, scope };
+    if (!target) throw new Error("This turn's checkpoint is not ready for a restore.")
+    const latest = this.latestReadyCheckpoint(projection, target.checkpoint.scopeId)
+    if (!latest) throw new Error('No agent checkpoint is available to restore from.')
+    const scope = projection.checkpointScopes.find(
+      (entry) => entry.id === target.checkpoint.scopeId,
+    )
+    if (!scope) throw new Error("This conversation's checkpoint scope is unavailable.")
+    return { projection, target, latest, scope }
   }
   /** Attribution + dry-run preview for "Restore files to this point"; never touches the working tree. */
-  async restorePreview(id: string, sourceThreadId: string, locator: { itemId: string } | { checkpointId: string; scopeId: string }, viewId = SIDEBAR_VIEW_ID): Promise<RestorePreview> {
-    this.requireView(viewId); this.requireThread(id); this.requireThread(sourceThreadId);
-    const { target, latest, scope } = await this.resolveRestoreScope(sourceThreadId, locator);
-    this.requireView(viewId); this.requireThread(id); this.requireThread(sourceThreadId);
-    const attribution = await restoreAttribution(execGit, { cwd: scope.cwd, checkpointRef: target.checkpoint.ref, latestRef: latest.ref });
-    const trackedYouPaths = attribution.filter((file) => file.you && !file.you.untracked).map((file) => file.path);
-    const verdicts = await restoreDryRun(execGit, { cwd: scope.cwd, checkpointRef: target.checkpoint.ref, latestRef: latest.ref, paths: trackedYouPaths });
-    this.requireView(viewId); this.requireThread(id);
-    const branch = await currentBranch(scope.cwd).catch(() => "");
-    return { cwd: scope.cwd, branch, ...(target.turnNumber !== undefined ? { turnNumber: target.turnNumber } : {}), checkpointAt: DateTime.formatIso(target.checkpoint.capturedAt),
-      files: attribution.map((file) => ({ ...file, ...(verdicts[file.path] ? { keepVerdict: verdicts[file.path] } : {}) })) };
+  async restorePreview(
+    id: string,
+    sourceThreadId: string,
+    locator: { itemId: string } | { checkpointId: string; scopeId: string },
+    viewId = SIDEBAR_VIEW_ID,
+  ): Promise<RestorePreview> {
+    this.requireView(viewId)
+    this.requireThread(id)
+    this.requireThread(sourceThreadId)
+    const { target, latest, scope } = await this.resolveRestoreScope(sourceThreadId, locator)
+    this.requireView(viewId)
+    this.requireThread(id)
+    this.requireThread(sourceThreadId)
+    const attribution = await restoreAttribution(execGit, {
+      cwd: scope.cwd,
+      checkpointRef: target.checkpoint.ref,
+      latestRef: latest.ref,
+    })
+    const trackedYouPaths = attribution
+      .filter((file) => file.you && !file.you.untracked)
+      .map((file) => file.path)
+    const verdicts = await restoreDryRun(execGit, {
+      cwd: scope.cwd,
+      checkpointRef: target.checkpoint.ref,
+      latestRef: latest.ref,
+      paths: trackedYouPaths,
+    })
+    this.requireView(viewId)
+    this.requireThread(id)
+    const branch = await currentBranch(scope.cwd).catch(() => '')
+    return {
+      cwd: scope.cwd,
+      branch,
+      ...(target.turnNumber !== undefined ? { turnNumber: target.turnNumber } : {}),
+      checkpointAt: DateTime.formatIso(target.checkpoint.capturedAt),
+      files: Array.from(attribution, (file) => ({
+        ...file,
+        ...(verdicts[file.path] ? { keepVerdict: verdicts[file.path] } : {}),
+      })),
+    }
   }
   /** Old/new contents for a single restore-preview row, opened through the same native-diff port as turn diffs. */
-  async restoreDiffFile(id: string, sourceThreadId: string, locator: { itemId: string } | { checkpointId: string; scopeId: string }, path: string, viewId = SIDEBAR_VIEW_ID): Promise<{ cwd: string; path: string; oldContents: string; newContents: string }> {
-    this.requireView(viewId); this.requireThread(id); this.requireThread(sourceThreadId);
-    const { target, scope } = await this.resolveRestoreScope(sourceThreadId, locator);
-    this.requireView(viewId); this.requireThread(id);
+  async restoreDiffFile(
+    id: string,
+    sourceThreadId: string,
+    locator: { itemId: string } | { checkpointId: string; scopeId: string },
+    path: string,
+    viewId = SIDEBAR_VIEW_ID,
+  ): Promise<{ cwd: string; path: string; oldContents: string; newContents: string }> {
+    this.requireView(viewId)
+    this.requireThread(id)
+    this.requireThread(sourceThreadId)
+    const { target, scope } = await this.resolveRestoreScope(sourceThreadId, locator)
+    this.requireView(viewId)
+    this.requireThread(id)
     const [oldContents, newContents] = await Promise.all([
-      execGit(scope.cwd, ["cat-file", "blob", `${target.checkpoint.ref}:${path}`]).then((buffer) => buffer.toString("utf8")).catch(() => ""),
-      readFile(join(scope.cwd, path), "utf8").catch(() => ""),
-    ]);
-    return { cwd: scope.cwd, path, oldContents, newContents };
+      execGit(scope.cwd, ['cat-file', 'blob', `${target.checkpoint.ref}:${path}`])
+        .then((buffer) => buffer.toString('utf8'))
+        .catch(() => ''),
+      readFile(join(scope.cwd, path), 'utf8').catch(() => ''),
+    ])
+    return { cwd: scope.cwd, path, oldContents, newContents }
   }
   /** Extension-owned restore: snapshots kept files, runs `git restore` + `git clean`, then re-applies kept edits. No stash is created — see docs/feature-history.md. */
-  restoreFiles(id: string, sourceThreadId: string, locator: { itemId: string } | { checkpointId: string; scopeId: string }, keep: ReadonlyArray<string>, mode: "keep" | "everything", viewId = SIDEBAR_VIEW_ID): Promise<RestoreResult> {
+  restoreFiles(
+    id: string,
+    sourceThreadId: string,
+    locator: { itemId: string } | { checkpointId: string; scopeId: string },
+    keep: ReadonlyArray<string>,
+    mode: 'keep' | 'everything',
+    viewId = SIDEBAR_VIEW_ID,
+  ): Promise<RestoreResult> {
     return this.enqueue(async () => {
-      this.requireView(viewId);
-      if (this.requireThread(id).activeRunId || this.requireThread(sourceThreadId).activeRunId) throw new Error("Wait for the current response to finish before restoring files.");
-      const { target, latest, scope } = await this.resolveRestoreScope(sourceThreadId, locator);
-      this.requireView(viewId); this.requireThread(id); this.requireThread(sourceThreadId);
-      if (this.visibleThreads().some((other) => other.activeRunId && !this.remoteThread(other.id) && this.workspaceForThread(other.id) === scope.cwd)) throw new Error("Another conversation is actively using this checkout. Wait for it to finish before restoring files.");
-      const attribution = await restoreAttribution(execGit, { cwd: scope.cwd, checkpointRef: target.checkpoint.ref, latestRef: latest.ref });
-      const keepSet = mode === "everything" ? new Set<string>() : new Set(keep);
-      const keepTracked = attribution.filter((file) => file.you && !file.you.untracked && keepSet.has(file.path)).map((file) => file.path);
-      const keepUntracked = attribution.filter((file) => file.you?.untracked && keepSet.has(file.path)).map((file) => file.path);
-      const storageDir = join(this.options.restoreStorageRoot ?? join(tmpdir(), "t3-restore"), id, Date.now().toString(36));
-      const files = await restoreExecute(execGit, nodeIo, { cwd: scope.cwd, checkpointRef: target.checkpoint.ref, latestRef: latest.ref, keepTracked, keepUntracked, storageDir });
-      const result: RestoreResult = { ...(target.turnNumber !== undefined ? { turnNumber: target.turnNumber } : {}),
-        keptCount: keepTracked.length + keepUntracked.length, totalFiles: attribution.length, files, restoredAt: new Date().toISOString(), skippedStash: true };
-      this.restoreResults.set(id, result);
-      this.emit();
-      return result;
-    });
+      this.requireView(viewId)
+      if (this.requireThread(id).activeRunId || this.requireThread(sourceThreadId).activeRunId)
+        throw new Error('Wait for the current response to finish before restoring files.')
+      const { target, latest, scope } = await this.resolveRestoreScope(sourceThreadId, locator)
+      this.requireView(viewId)
+      this.requireThread(id)
+      this.requireThread(sourceThreadId)
+      if (
+        this.visibleThreads().some(
+          (other) =>
+            other.activeRunId &&
+            !this.remoteThread(other.id) &&
+            this.workspaceForThread(other.id) === scope.cwd,
+        )
+      )
+        throw new Error(
+          'Another conversation is actively using this checkout. Wait for it to finish before restoring files.',
+        )
+      const attribution = await restoreAttribution(execGit, {
+        cwd: scope.cwd,
+        checkpointRef: target.checkpoint.ref,
+        latestRef: latest.ref,
+      })
+      const keepSet = mode === 'everything' ? new Set<string>() : new Set(keep)
+      const keepTracked = attribution
+        .filter((file) => file.you && !file.you.untracked && keepSet.has(file.path))
+        .map((file) => file.path)
+      const keepUntracked = attribution
+        .filter((file) => file.you?.untracked && keepSet.has(file.path))
+        .map((file) => file.path)
+      const storageDir = join(
+        this.options.restoreStorageRoot ?? join(tmpdir(), 't3-restore'),
+        id,
+        Date.now().toString(36),
+      )
+      const files = await restoreExecute(execGit, nodeIo, {
+        cwd: scope.cwd,
+        checkpointRef: target.checkpoint.ref,
+        latestRef: latest.ref,
+        keepTracked,
+        keepUntracked,
+        storageDir,
+      })
+      const result: RestoreResult = {
+        ...(target.turnNumber !== undefined ? { turnNumber: target.turnNumber } : {}),
+        keptCount: keepTracked.length + keepUntracked.length,
+        totalFiles: attribution.length,
+        files,
+        restoredAt: new Date().toISOString(),
+        skippedStash: true,
+      }
+      this.restoreResults.set(id, result)
+      this.emit()
+      return result
+    })
   }
   /** The restore result row's "Compare" link: both files are now plain working-tree files, not checkpoint blobs. */
-  async compareRestoredFile(id: string, path: string, yoursPath: string, viewId = SIDEBAR_VIEW_ID): Promise<{ cwd: string; path: string; oldContents: string; newContents: string }> {
-    this.requireView(viewId); this.requireThread(id); this.assertLocalThread(id, "Restoring files");
-    const cwd = this.workspaceForThread(id);
-    if (!cwd) throw new Error("This conversation's checkout is unavailable.");
+  async compareRestoredFile(
+    id: string,
+    path: string,
+    yoursPath: string,
+    viewId = SIDEBAR_VIEW_ID,
+  ): Promise<{ cwd: string; path: string; oldContents: string; newContents: string }> {
+    this.requireView(viewId)
+    this.requireThread(id)
+    this.assertLocalThread(id, 'Restoring files')
+    const cwd = this.workspaceForThread(id)
+    if (!cwd) throw new Error("This conversation's checkout is unavailable.")
     const [restored, yours] = await Promise.all([
-      readFile(join(cwd, path), "utf8").catch(() => ""),
-      readFile(join(cwd, yoursPath), "utf8").catch(() => ""),
-    ]);
-    return { cwd, path, oldContents: restored, newContents: yours };
+      readFile(join(cwd, path), 'utf8').catch(() => ''),
+      readFile(join(cwd, yoursPath), 'utf8').catch(() => ''),
+    ])
+    return { cwd, path, oldContents: restored, newContents: yours }
   }
   async loadHistory(id: string): Promise<void> {
-    this.requireThread(id);
-    const state = this.threads.get(id);
-    const cursor = state?.history.historyCursor;
-    if (!state?.projection || !cursor || state.history.loading) return;
-    state.history = { ...state.history, loading: true, error: null }; this.emit();
+    this.requireThread(id)
+    const state = this.threads.get(id)
+    const cursor = state?.history.historyCursor
+    if (!state?.projection || !cursor || state.history.loading) return
+    state.history = { ...state.history, loading: true, error: null }
+    this.emit()
     try {
-      const page = await this.client.getHistory(id, cursor);
-      if (this.threads.get(id) !== state || state.history.historyCursor !== cursor) return;
-      state.projection = mergeOlderHistoryIntoProjection(state.projection, page.items);
-      state.history = applyHistoryPageMeta(state.history, page);
-    } catch (cause) { state.history = { ...state.history, loading: false, error: describeError(cause) }; }
-    this.emit();
+      const page = await this.client.getHistory(id, cursor)
+      if (this.threads.get(id) !== state || state.history.historyCursor !== cursor) return
+      state.projection = mergeOlderHistoryIntoProjection(state.projection, page.items)
+      state.history = applyHistoryPageMeta(state.history, page)
+    } catch (cause) {
+      state.history = { ...state.history, loading: false, error: describeError(cause) }
+    }
+    this.emit()
   }
   async loadItemDetail(id: string, sourceId: string, itemId: string): Promise<void> {
-    this.requireThread(id);
-    const state = this.threads.get(id);
-    const row = state?.projection?.visibleTurnItems.find((row) => row.sourceThreadId === sourceId && row.sourceItemId === itemId);
-    if (!state?.projection || !row) throw new Error("Timeline item not found.");
-    const machine = this.configForThread(id)?.environment?.environmentId;
-    const result = await this.client.getTurnItem(sourceId, itemId);
+    this.requireThread(id)
+    const state = this.threads.get(id)
+    const row = state?.projection?.visibleTurnItems.find(
+      (candidate) => candidate.sourceThreadId === sourceId && candidate.sourceItemId === itemId,
+    )
+    if (!state?.projection || !row) throw new Error('Timeline item not found.')
+    const machine = this.configForThread(id)?.environment?.environmentId
+    const result = await this.client.getTurnItem(sourceId, itemId)
     // A stream retry may have replaced the thread's state meanwhile; the detail belongs to whichever state is current.
-    const current = this.threads.get(id);
-    if (!current?.projection || !result.item || this.configForThread(id)?.environment?.environmentId !== machine) return;
-    const fullItem = result.item;
+    const current = this.threads.get(id)
+    if (
+      !current?.projection ||
+      !result.item ||
+      this.configForThread(id)?.environment?.environmentId !== machine
+    )
+      return
+    const fullItem = result.item
     // Do not replace a newer streamed revision with a late detail response. A snapshot that arrived meanwhile with the
     // same revision (a resubscribe) is not newer, so its rows take the detail too.
-    const revision = DateTime.toEpochMillis(row.item.updatedAt);
-    const sameRevision = (candidate: typeof row) => candidate.sourceThreadId === sourceId && candidate.sourceItemId === itemId
-      && candidate.item.id === row.item.id && DateTime.toEpochMillis(candidate.item.updatedAt) === revision;
-    if (!current.projection.visibleTurnItems.some(sameRevision)) return;
-    current.projection = { ...current.projection,
-      turnItems: current.projection.turnItems.map((item) => item.id === fullItem.id ? fullItem : item),
-      visibleTurnItems: current.projection.visibleTurnItems.map((candidate) => sameRevision(candidate) ? { ...candidate, item: fullItem } : candidate) };
-    this.emit();
+    const revision = DateTime.toEpochMillis(row.item.updatedAt)
+    const sameRevision = (candidate: typeof row) =>
+      candidate.sourceThreadId === sourceId &&
+      candidate.sourceItemId === itemId &&
+      candidate.item.id === row.item.id &&
+      DateTime.toEpochMillis(candidate.item.updatedAt) === revision
+    if (!current.projection.visibleTurnItems.some(sameRevision)) return
+    current.projection = {
+      ...current.projection,
+      turnItems: current.projection.turnItems.map((item) =>
+        item.id === fullItem.id ? fullItem : item,
+      ),
+      visibleTurnItems: Array.from(current.projection.visibleTurnItems, (candidate) =>
+        sameRevision(candidate) ? { ...candidate, item: fullItem } : candidate,
+      ),
+    }
+    this.emit()
   }
   workspaceForThread(id?: string): string | null {
-    const thread = this.findThread(id);
-    if (id && !thread) throw new Error("This thread is not available in the current workspace.");
-    return thread?.worktreePath ?? this.visibleProjects().find((project) => project.id === thread?.projectId)?.workspaceRoot ?? this.workspaceRoots()[0] ?? null;
+    const thread = this.findThread(id)
+    if (id && !thread) throw new Error('This thread is not available in the current workspace.')
+    return (
+      thread?.worktreePath ??
+      this.visibleProjects().find((project) => project.id === thread?.projectId)?.workspaceRoot ??
+      this.workspaceRoots()[0] ??
+      null
+    )
   }
-  async searchThreads(query: string, viewId = SIDEBAR_VIEW_ID): Promise<ReadonlyArray<ThreadSearchMatch>> {
-    this.requireView(viewId);
-    const normalized = query.trim();
-    if (normalized.length < 2) return [];
-    if (normalized.length > 200) throw new Error("Search is limited to 200 characters.");
-    const result = await this.client.searchThreads(normalized);
-    this.requireView(viewId);
-    const visible = new Set(this.visibleThreads().map((thread) => thread.id));
-    return result.matches.filter((match) => visible.has(match.threadId));
+  async searchThreads(
+    query: string,
+    viewId = SIDEBAR_VIEW_ID,
+  ): Promise<ReadonlyArray<ThreadSearchMatch>> {
+    this.requireView(viewId)
+    const normalized = query.trim()
+    if (normalized.length < 2) return []
+    if (normalized.length > 200) throw new Error('Search is limited to 200 characters.')
+    const result = await this.client.searchThreads(normalized)
+    this.requireView(viewId)
+    const visible = new Set(this.visibleThreads().map((thread) => thread.id))
+    return result.matches.filter((match) => visible.has(match.threadId))
   }
   cancelSessionSearch(viewId = SIDEBAR_VIEW_ID): void {
-    this.sessionSearches.get(viewId)?.cancel();
-    this.sessionSearches.delete(viewId);
+    this.sessionSearches.get(viewId)?.cancel()
+    this.sessionSearches.delete(viewId)
   }
   async setUsagePanelAccounts(value: AccountsDisplay): Promise<void> {
-    this.usagePanelAccounts = value;
-    await this.options.saveUsagePanelAccounts?.(value);
-    this.emit();
+    this.usagePanelAccounts = value
+    await this.options.saveUsagePanelAccounts?.(value)
+    this.emit()
   }
   async setSearchPreferences(patch: Partial<SearchPreferences>): Promise<void> {
-    this.searchPreferences = resolveSearchPreferences({ ...this.searchPreferences, ...patch });
-    this.emit();
-    await this.options.saveSearchPreferences?.(this.searchPreferences);
+    this.searchPreferences = resolveSearchPreferences({ ...this.searchPreferences, ...patch })
+    this.emit()
+    await this.options.saveSearchPreferences?.(this.searchPreferences)
   }
-  sessionSearchPreviews(threadId: string, query: string, ids: readonly string[], viewId = SIDEBAR_VIEW_ID): SessionSearchPreview[] {
-    const job = this.sessionSearches.get(viewId);
-    if (!job || job.threadId !== threadId || job.options.query !== query || this.requireView(viewId).activeThreadId !== threadId) throw new Error("Search this conversation again.");
-    return job.previews(ids);
+  sessionSearchPreviews(
+    threadId: string,
+    query: string,
+    ids: readonly string[],
+    viewId = SIDEBAR_VIEW_ID,
+  ): SessionSearchPreview[] {
+    const job = this.sessionSearches.get(viewId)
+    if (
+      !job ||
+      job.threadId !== threadId ||
+      job.options.query !== query ||
+      this.requireView(viewId).activeThreadId !== threadId
+    )
+      throw new Error('Search this conversation again.')
+    return job.previews(ids)
   }
   searchSession(id: string, options: SessionSearchOptions, viewId = SIDEBAR_VIEW_ID): void {
-    this.requireThread(id);
-    if (this.requireView(viewId).activeThreadId !== id) throw new Error("Open this conversation before searching it.");
-    if (!options.query || options.query.length > 500) throw new Error("Enter between 1 and 500 characters to search.");
-    const state = this.threads.get(id);
-    if (!state?.projection || state.loading) throw new Error("Wait for this conversation to finish loading.");
-    this.cancelSessionSearch(viewId);
-    const job = new SessionSearchJob(id, options, () => { if (this.sessionSearches.get(viewId) === job && this.views.has(viewId)) this.scheduleEmit(); });
-    this.sessionSearches.set(viewId, job); this.emit();
+    this.requireThread(id)
+    if (this.requireView(viewId).activeThreadId !== id)
+      throw new Error('Open this conversation before searching it.')
+    if (!options.query || options.query.length > 500)
+      throw new Error('Enter between 1 and 500 characters to search.')
+    const state = this.threads.get(id)
+    if (!state?.projection || state.loading)
+      throw new Error('Wait for this conversation to finish loading.')
+    this.cancelSessionSearch(viewId)
+    const job = new SessionSearchJob(id, options, () => {
+      if (this.sessionSearches.get(viewId) === job && this.views.has(viewId)) this.scheduleEmit()
+    })
+    this.sessionSearches.set(viewId, job)
+    this.emit()
     const sources = {
       cwd: this.referenceRoot(viewId) ?? undefined,
-      present: (row: SearchRow) => ({ key: `${row.sourceThreadId}:${row.sourceItemId}`, sourceThreadId: row.sourceThreadId, sourceItemId: row.sourceItemId, visibility: row.visibility, ...this.presentItem(row.item) }),
+      present: (row: SearchRow) => ({
+        key: `${row.sourceThreadId}:${row.sourceItemId}`,
+        sourceThreadId: row.sourceThreadId,
+        sourceItemId: row.sourceItemId,
+        visibility: row.visibility,
+        ...this.presentItem(row.item),
+      }),
       history: (cursor: string) => this.client.getHistory(id, cursor),
-      detail: async (row: SearchRow) => { const result = await this.client.getTurnItem(row.sourceThreadId, row.sourceItemId); if (!result.item) throw new Error("Some activity details could not be loaded; the match count is incomplete."); return { ...row, item: result.item }; },
-    };
-    if (supportsThreadFindStream(options)) void job.stream(state.projection.visibleTurnItems, state.history.historyCursor, sources,
-      (handler, onError, index) => this.client.searchThreadStream(id, options.query, handler, onError, index));
-    else void job.scan(state.projection.visibleTurnItems, state.history.historyCursor, sources, state.history.hasMoreHistory);
+      detail: async (row: SearchRow) => {
+        const result = await this.client.getTurnItem(row.sourceThreadId, row.sourceItemId)
+        if (!result.item)
+          throw new Error(
+            'Some activity details could not be loaded; the match count is incomplete.',
+          )
+        return { ...row, item: result.item }
+      },
+    }
+    if (supportsThreadFindStream(options))
+      void job.stream(
+        state.projection.visibleTurnItems,
+        state.history.historyCursor,
+        sources,
+        (handler, onError, index) =>
+          this.client.searchThreadStream(id, options.query, handler, onError, index),
+      )
+    else
+      void job.scan(
+        state.projection.visibleTurnItems,
+        state.history.historyCursor,
+        sources,
+        state.history.hasMoreHistory,
+      )
   }
   revealSessionMatch(matchId: string, viewId = SIDEBAR_VIEW_ID): void {
-    const job = this.sessionSearches.get(viewId);
-    if (!job || job.threadId !== this.requireView(viewId).activeThreadId) throw new Error("Search this conversation again.");
-    const match = job.state.matches.find((entry) => entry.id === matchId), state = this.threads.get(job.threadId);
-    const row = match ? job.rows.get(match.rowKey) : undefined;
-    if (!row || !state?.projection) throw new Error("The search result is no longer available.");
-    this.requireThread(job.threadId);
-    const existing = state.projection.visibleTurnItems.find((item) => item.sourceThreadId === row.sourceThreadId && item.sourceItemId === row.sourceItemId);
-    if (existing) state.projection = { ...state.projection, visibleTurnItems: state.projection.visibleTurnItems.map((entry) => entry === existing && DateTime.toEpochMillis(entry.item.updatedAt) <= DateTime.toEpochMillis(row.item.updatedAt) ? row : entry) };
-    else state.projection = mergeOlderHistoryIntoProjection(state.projection, job.historyPages.get(match!.rowKey) ?? [row]);
-    this.emit();
+    const job = this.sessionSearches.get(viewId)
+    if (!job || job.threadId !== this.requireView(viewId).activeThreadId)
+      throw new Error('Search this conversation again.')
+    const match = job.state.matches.find((entry) => entry.id === matchId),
+      state = this.threads.get(job.threadId)
+    const row = match ? job.rows.get(match.rowKey) : undefined
+    if (!row || !state?.projection) throw new Error('The search result is no longer available.')
+    this.requireThread(job.threadId)
+    const existing = state.projection.visibleTurnItems.find(
+      (item) =>
+        item.sourceThreadId === row.sourceThreadId && item.sourceItemId === row.sourceItemId,
+    )
+    if (existing)
+      state.projection = {
+        ...state.projection,
+        visibleTurnItems: state.projection.visibleTurnItems.map((entry) =>
+          entry === existing &&
+          DateTime.toEpochMillis(entry.item.updatedAt) <= DateTime.toEpochMillis(row.item.updatedAt)
+            ? row
+            : entry,
+        ),
+      }
+    else
+      state.projection = mergeOlderHistoryIntoProjection(
+        state.projection,
+        job.historyPages.get(match!.rowKey) ?? [row],
+      )
+    this.emit()
   }
-  async composerSuggestions(kind: string, query: string, atPromptStart: boolean, viewId = SIDEBAR_VIEW_ID): Promise<ReadonlyArray<ComposerSuggestion>> {
-    const view = this.requireView(viewId);
-    if (query.length > 256) throw new Error("Suggestion query is too long.");
-    const thread = this.findThread(view.activeThreadId);
-    const draft = this.conversationDraft(view);
+  async composerSuggestions(
+    kind: string,
+    query: string,
+    atPromptStart: boolean,
+    viewId = SIDEBAR_VIEW_ID,
+  ): Promise<ReadonlyArray<ComposerSuggestion>> {
+    const view = this.requireView(viewId)
+    if (query.length > 256) throw new Error('Suggestion query is too long.')
+    const thread = this.findThread(view.activeThreadId)
+    const draft = this.conversationDraft(view)
     // Another machine's files, commands and skills come from its own server, in its own checkout.
-    const machine = thread ? this.remoteThread(thread.id)?.environmentId : draft.environmentId;
-    let remote: ReturnType<NonNullable<HostTransport["environmentCalls"]>> | undefined;
-    try { remote = machine ? this.client.environmentCalls?.(machine) : undefined; } catch { /* A machine that is away offers no suggestions until it reconnects. */ }
-    const chosen = !thread && draft.workspace?.type === "existing" ? draft.workspace.path : undefined;
-    const cwd = machine ? thread?.worktreePath ?? chosen ?? this.visibleProjects().find((project) => project.id === (thread?.projectId ?? draft.projectId))?.workspaceRoot ?? null : this.referenceRoot(viewId) ?? draft.workspaceRoot;
-    const selection = thread?.modelSelection ?? draft.modelSelection;
-    const instanceId = selection?.instanceId;
-    const sideChats: ComposerSuggestion[] = kind === "path" && thread && !thread.archivedAt && this.sideChatReason(thread) === null
-      ? this.sideChatsOf(thread.id).filter(child => !child.archivedAt && this.hasUserMessage(child) && child.title.toLowerCase().includes(query.trim().toLowerCase()))
-        .sort((a, b) => DateTime.toEpochMillis(b.updatedAt) - DateTime.toEpochMillis(a.updatedAt))
-        .slice(0, 10).map(child => {
-          const minutes = Math.max(0, Math.floor((Date.now() - DateTime.toEpochMillis(child.updatedAt)) / 60_000));
-          const time = minutes < 1 ? "just now" : minutes < 60 ? `${minutes}m ago` : minutes < 1440 ? `${Math.floor(minutes / 60)}h ago` : `${Math.floor(minutes / 1440)}d ago`;
-          const environmentId = EnvironmentId.make(this.attachmentEnvironment(child.id)!);
-          const working = threadIsWorking({ status: child.status, activityRunStatus: child.activityRunStatus ?? null }) || this.acceptedMessages.has(child.id);
-          return { id: `thread:${child.id}`, kind: "thread", label: child.title, description: `Side chat · ${working ? "Working" : time}`,
-            value: child.id, threadContext: threadContextRecord({ environmentId, threadId: child.id }, child.title) };
-        }) : [];
-    if (kind === "path" && machine) {
-      if (!cwd || !remote) return sideChats;
-      const result = await remote.searchPaths(cwd, query).catch(error => { if (!sideChats.length) throw error; return { entries: [] }; });
-      this.requireView(viewId);
+    const machine = thread ? this.remoteThread(thread.id)?.environmentId : draft.environmentId
+    let remote: ReturnType<NonNullable<HostTransport['environmentCalls']>> | undefined
+    try {
+      remote = machine ? this.client.environmentCalls?.(machine) : undefined
+    } catch {
+      /* A machine that is away offers no suggestions until it reconnects. */
+    }
+    const chosen =
+      !thread && draft.workspace?.type === 'existing' ? draft.workspace.path : undefined
+    const cwd = machine
+      ? (thread?.worktreePath ??
+        chosen ??
+        this.visibleProjects().find(
+          (project) => project.id === (thread?.projectId ?? draft.projectId),
+        )?.workspaceRoot ??
+        null)
+      : (this.referenceRoot(viewId) ?? draft.workspaceRoot)
+    const selection = thread?.modelSelection ?? draft.modelSelection
+    const instanceId = selection?.instanceId
+    const sideChats: ComposerSuggestion[] =
+      kind === 'path' && thread && !thread.archivedAt && this.sideChatReason(thread) === null
+        ? this.sideChatsOf(thread.id)
+            .filter(
+              (child) =>
+                !child.archivedAt &&
+                this.hasUserMessage(child) &&
+                child.title.toLowerCase().includes(query.trim().toLowerCase()),
+            )
+            .toSorted(
+              (a, b) => DateTime.toEpochMillis(b.updatedAt) - DateTime.toEpochMillis(a.updatedAt),
+            )
+            .slice(0, 10)
+            .map((child) => {
+              const minutes = Math.max(
+                0,
+                Math.floor((Date.now() - DateTime.toEpochMillis(child.updatedAt)) / 60_000),
+              )
+              const time =
+                minutes < 1
+                  ? 'just now'
+                  : minutes < 60
+                    ? `${minutes}m ago`
+                    : minutes < 1440
+                      ? `${Math.floor(minutes / 60)}h ago`
+                      : `${Math.floor(minutes / 1440)}d ago`
+              const environmentId = EnvironmentId.make(this.attachmentEnvironment(child.id)!)
+              const working =
+                threadIsWorking({
+                  status: child.status,
+                  activityRunStatus: child.activityRunStatus ?? null,
+                }) || this.acceptedMessages.has(child.id)
+              return {
+                id: `thread:${child.id}`,
+                kind: 'thread',
+                label: child.title,
+                description: `Side chat · ${working ? 'Working' : time}`,
+                value: child.id,
+                threadContext: threadContextRecord(
+                  { environmentId, threadId: child.id },
+                  child.title,
+                ),
+              }
+            })
+        : []
+    if (kind === 'path' && machine) {
+      if (!cwd || !remote) return sideChats
+      const result = await remote.searchPaths(cwd, query).catch((error) => {
+        if (!sideChats.length) throw error
+        return { entries: [] }
+      })
+      this.requireView(viewId)
       // Repository-relative paths mean the same file on that machine; links still open the local copy when there is one.
-      return [...sideChats, ...result.entries.map(entry => {
-        const path = resolve(cwd, entry.path), uri = pathToFileURL(path).toString(), value = entry.path.replaceAll("\\", "/");
-        return { id: `path:${entry.kind}:${machine}:${path}`, kind: entry.kind, value, uri, label: basename(entry.path), description: value.includes("/") ? value.slice(0, value.lastIndexOf("/")) : "" };
-      })].slice(0, 100);
+      return [
+        ...sideChats,
+        ...result.entries.map((entry) => {
+          const path = resolve(cwd, entry.path),
+            uri = pathToFileURL(path).toString(),
+            value = entry.path.replaceAll('\\', '/')
+          return {
+            id: `path:${entry.kind}:${machine}:${path}`,
+            kind: entry.kind,
+            value,
+            uri,
+            label: basename(entry.path),
+            description: value.includes('/') ? value.slice(0, value.lastIndexOf('/')) : '',
+          }
+        }),
+      ].slice(0, 100)
     }
-    if (kind === "path") {
-      if (!cwd) return sideChats;
-      const projectId = thread?.projectId ?? draft.projectId;
-      const projectRoot = this.visibleProjects().find(p => p.id === projectId)?.workspaceRoot;
-      const common = projectRoot ? this.repositoryIdentities.get(this.pathIdentity(projectRoot)) : undefined;
-      const sources = [cwd, ...this.workspaceRoots().filter(path => projectRoot && (this.pathIdentity(path) === this.pathIdentity(projectRoot) || common !== undefined && this.repositoryIdentities.get(this.pathIdentity(path)) === common)),
-        ...(this.worktrees?.snapshot().items.filter(w => w.projectId === projectId && !w.missing).map(w => w.path) ?? [])];
-      const roots = [...new Set(sources.map(path => this.pathIdentity(path)))].slice(0, 20);
-      const results = await Promise.allSettled(roots.map(async root => ({ root, result: await this.client.searchPaths(root, query) })));
-      this.requireView(viewId);
-      const available = results.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
-      if (!sideChats.length && !available.length && results[0]?.status === "rejected") throw results[0].reason;
+    if (kind === 'path') {
+      if (!cwd) return sideChats
+      const projectId = thread?.projectId ?? draft.projectId
+      const projectRoot = this.visibleProjects().find((p) => p.id === projectId)?.workspaceRoot
+      const common = projectRoot
+        ? this.repositoryIdentities.get(this.pathIdentity(projectRoot))
+        : undefined
+      const sources = [
+        cwd,
+        ...this.workspaceRoots().filter(
+          (path) =>
+            projectRoot &&
+            (this.pathIdentity(path) === this.pathIdentity(projectRoot) ||
+              (common !== undefined &&
+                this.repositoryIdentities.get(this.pathIdentity(path)) === common)),
+        ),
+        ...(this.worktrees
+          ?.snapshot()
+          .items.filter((w) => w.projectId === projectId && !w.missing)
+          .map((w) => w.path) ?? []),
+      ]
+      const roots = [...new Set(sources.map((path) => this.pathIdentity(path)))].slice(0, 20)
+      const results = await Promise.allSettled(
+        roots.map(async (root) => ({ root, result: await this.client.searchPaths(root, query) })),
+      )
+      this.requireView(viewId)
+      const available = results.flatMap((result) =>
+        result.status === 'fulfilled' ? [result.value] : [],
+      )
+      if (!sideChats.length && !available.length && results[0]?.status === 'rejected')
+        throw results[0].reason
       // Each absolute URI identifies its source checkout even when two files share a name.
-      return [...sideChats, ...available.flatMap(({ root, result }) => result.entries.map(entry => {
-        const path = resolve(root, entry.path), uri = pathToFileURL(path).toString();
-        const value = this.referenceForView({ type: "file", path, uri, label: entry.path }, viewId).label;
-        return { id: `path:${entry.kind}:${path}`, kind: entry.kind, value, uri, label: basename(entry.path), description: value.includes("/") ? value.slice(0, value.lastIndexOf("/")) : "" };
-      }))].slice(0, 100);
+      return [
+        ...sideChats,
+        ...available.flatMap(({ root, result }) =>
+          result.entries.map((entry) => {
+            const path = resolve(root, entry.path),
+              uri = pathToFileURL(path).toString()
+            const value = this.referenceForView(
+              { type: 'file', path, uri, label: entry.path },
+              viewId,
+            ).label
+            return {
+              id: `path:${entry.kind}:${path}`,
+              kind: entry.kind,
+              value,
+              uri,
+              label: basename(entry.path),
+              description: value.includes('/') ? value.slice(0, value.lastIndexOf('/')) : '',
+            }
+          }),
+        ),
+      ].slice(0, 100)
     }
-    if (kind !== "slash-command" && kind !== "skill") throw new Error("Unknown composer trigger.");
-    const config = () => machine ? this.client.configForEnvironment?.(machine) ?? null : this.client.config;
-    let provider = config()?.providers.find((provider) => provider.instanceId === instanceId);
-    const workspaceSnapshot = provider?.workspaceSnapshots?.find((snapshot) => snapshot.cwd === cwd);
-    if (instanceId && cwd && (!machine || remote) && (!workspaceSnapshot || workspaceSnapshot.slashCommandsPending || !isProviderWorkspaceSnapshotCurrent(workspaceSnapshot, Date.now()))) {
-      const key = `${machine ?? ""}:${instanceId}:${cwd}`;
-      const pending = this.workspaceRefreshes.get(key) ?? (remote ? remote.refreshProviders(instanceId, cwd) : this.client.refreshProviders(instanceId, cwd)).finally(() => this.workspaceRefreshes.delete(key));
-      this.workspaceRefreshes.set(key, pending);
-      await pending;
-      provider = config()?.providers.find((provider) => provider.instanceId === instanceId);
+    if (kind !== 'slash-command' && kind !== 'skill') throw new Error('Unknown composer trigger.')
+    const config = () =>
+      machine ? (this.client.configForEnvironment?.(machine) ?? null) : this.client.config
+    let provider = config()?.providers.find((candidate) => candidate.instanceId === instanceId)
+    const workspaceSnapshot = provider?.workspaceSnapshots?.find((snapshot) => snapshot.cwd === cwd)
+    if (
+      instanceId &&
+      cwd &&
+      (!machine || remote) &&
+      (!workspaceSnapshot ||
+        workspaceSnapshot.slashCommandsPending ||
+        !isProviderWorkspaceSnapshotCurrent(workspaceSnapshot, Date.now()))
+    ) {
+      const key = `${machine ?? ''}:${instanceId}:${cwd}`
+      const pending =
+        this.workspaceRefreshes.get(key) ??
+        (remote
+          ? remote.refreshProviders(instanceId, cwd)
+          : this.client.refreshProviders(instanceId, cwd)
+        ).finally(() => this.workspaceRefreshes.delete(key))
+      this.workspaceRefreshes.set(key, pending)
+      await pending
+      provider = config()?.providers.find((candidate) => candidate.instanceId === instanceId)
     }
-    this.requireView(viewId);
-    const items = slashSuggestions(provider, cwd, kind === "skill" ? `skill:${query}` : query, atPromptStart, this.sideChatReason(thread) === null);
-    return kind === "skill" ? items.filter((item) => item.kind === "skill") : items;
+    this.requireView(viewId)
+    const items = slashSuggestions(
+      provider,
+      cwd,
+      kind === 'skill' ? `skill:${query}` : query,
+      atPromptStart,
+      this.sideChatReason(thread) === null,
+    )
+    return kind === 'skill' ? items.filter((item) => item.kind === 'skill') : items
   }
-  async refreshUsage(instanceId?: string): Promise<void> { await this.client.refreshProviders(instanceId); this.emit(); }
+  async refreshUsage(instanceId?: string): Promise<void> {
+    await this.client.refreshProviders(instanceId)
+    this.emit()
+  }
   /** True while any view is sending or any live thread is running, so background work can stay out of the way. */
   get busy(): boolean {
     // Archived threads are visible but cannot run, and a stale activeRunId on one would pin this on forever.
-    return [...this.views.values()].some((view) => view.sending)
-      || this.visibleThreads().some((thread) => !thread.archivedAt && Boolean(thread.activeRunId));
+    return (
+      [...this.views.values()].some((view) => view.sending) ||
+      this.visibleThreads().some((thread) => !thread.archivedAt && Boolean(thread.activeRunId))
+    )
   }
   reorderPins(id: string, beforeId: string | null): Promise<void> {
     return this.enqueue(async () => {
-      const thread = this.requireThread(id);
-      if (!thread.pinnedAt || thread.archivedAt) throw new Error("Only active pinned threads can be reordered.");
-      const allPins = sortPinnedThreadsByOrderKey(this.visibleThreads().filter(entry => entry.pinnedAt && !entry.archivedAt).map(entry => ({
-        ...entry, createdAt: DateTime.formatIso(entry.createdAt), environmentId: this.remoteThread(entry.id)?.environmentId ?? this.server?.descriptor.environmentId ?? "",
-      })));
-      const visibleIds = new Set(this.snapshot().threads.filter(entry => !entry.hiddenByTag).map(entry => entry.id));
-      const pins = allPins.filter(entry => visibleIds.has(entry.id));
-      if (!visibleIds.has(id)) throw new Error("This pinned thread is hidden by tag settings.");
-      if (beforeId === id) return;
-      if (beforeId !== null && !pins.some(entry => entry.id === beforeId)) throw new Error("The destination thread is no longer pinned.");
-      const order = pins.filter(entry => entry.id !== id).map(entry => entry.id);
-      order.splice(beforeId === null ? order.length : order.indexOf(beforeId as typeof thread.id), 0, thread.id);
-      for (const assignment of planPinnedReorder({ orderedIds: order, keysById: new Map(allPins.map(entry => [entry.id, entry.pinOrderKey])), movedId: id })) {
-        await this.client.dispatch({ type: "thread.pin.reorder", commandId: randomUUID(), threadId: assignment.id, orderKey: assignment.orderKey });
+      const thread = this.requireThread(id)
+      if (!thread.pinnedAt || thread.archivedAt)
+        throw new Error('Only active pinned threads can be reordered.')
+      const allPins = sortPinnedThreadsByOrderKey(
+        Array.from(
+          this.visibleThreads().filter((entry) => entry.pinnedAt && !entry.archivedAt),
+          (entry) => ({
+            ...entry,
+            archivedAt: null,
+            createdAt: DateTime.formatIso(entry.createdAt),
+            environmentId:
+              this.remoteThread(entry.id)?.environmentId ??
+              this.server?.descriptor.environmentId ??
+              '',
+          }),
+        ),
+      )
+      const visibleIds = new Set(
+        this.snapshot()
+          .threads.filter((entry) => !entry.hiddenByTag)
+          .map((entry) => entry.id),
+      )
+      const pins = allPins.filter((entry) => visibleIds.has(entry.id))
+      if (!visibleIds.has(id)) throw new Error('This pinned thread is hidden by tag settings.')
+      if (beforeId === id) return
+      if (beforeId !== null && !pins.some((entry) => entry.id === beforeId))
+        throw new Error('The destination thread is no longer pinned.')
+      const order = pins.filter((entry) => entry.id !== id).map((entry) => entry.id)
+      order.splice(
+        beforeId === null ? order.length : order.findIndex((entry) => entry === beforeId),
+        0,
+        thread.id,
+      )
+      for (const assignment of planPinnedReorder({
+        orderedIds: order,
+        keysById: new Map(allPins.map((entry) => [entry.id, entry.pinOrderKey])),
+        movedId: id,
+      })) {
+        // oxlint-disable-next-line no-await-in-loop -- Dispatch the planned order keys in sequence.
+        await this.client.dispatch({
+          type: 'thread.pin.reorder',
+          commandId: randomUUID(),
+          threadId: assignment.id,
+          orderKey: assignment.orderKey,
+        })
       }
-      this.shell = await this.client.snapshotShell();
-    });
+      this.shell = await this.client.snapshotShell()
+    })
   }
-  private stoppableSubagent(agent: OrchestrationV2ThreadProjection["subagents"][number]): boolean {
-    const childId = agent.remoteChild?.threadId ?? agent.childThreadId;
-    const child = childId && (!agent.remoteChild || this.remoteThread(childId)?.environmentId === agent.remoteChild.environmentId) ? this.findThread(childId) : undefined;
-    return canStopSubagent(agent, child);
+  private stoppableSubagent(agent: OrchestrationV2ThreadProjection['subagents'][number]): boolean {
+    const childId = agent.remoteChild?.threadId ?? agent.childThreadId
+    const child =
+      childId &&
+      (!agent.remoteChild ||
+        this.remoteThread(childId)?.environmentId === agent.remoteChild.environmentId)
+        ? this.findThread(childId)
+        : undefined
+    return canStopSubagent(agent, child)
   }
   stopSubagent(id: string, subagentId: string): Promise<void> {
     return this.enqueue(async () => {
-      this.requireThread(id);
-      const projection = this.threads.get(id)?.projection ?? await this.client.getThreadProjection(id);
-      const agent = projection.subagents.find(entry => entry.id === subagentId);
-      if (!agent || !this.stoppableSubagent(agent)) throw new Error("This subagent cannot be stopped.");
-      let parentStopError: unknown;
+      this.requireThread(id)
+      const projection =
+        this.threads.get(id)?.projection ?? (await this.client.getThreadProjection(id))
+      const agent = projection.subagents.find((entry) => entry.id === subagentId)
+      if (!agent || !this.stoppableSubagent(agent))
+        throw new Error('This subagent cannot be stopped.')
+      let parentStopError: unknown
       if (agent.runId !== null) {
-        try { await this.client.dispatch({ type: "subagent.stop", commandId: randomUUID(), threadId: id, runId: agent.runId, subagentId: agent.id }); }
-        catch (error) { if (agent.origin !== "app_owned") throw error; parentStopError = error; }
+        try {
+          await this.client.dispatch({
+            type: 'subagent.stop',
+            commandId: randomUUID(),
+            threadId: id,
+            runId: agent.runId,
+            subagentId: agent.id,
+          })
+        } catch (error) {
+          if (agent.origin !== 'app_owned') throw error
+          parentStopError = error
+        }
       }
       // App-owned tasks also stop their child, including a remote child on its owning machine.
-      if (agent.origin === "app_owned") {
-        const childId = agent.remoteChild?.threadId ?? agent.childThreadId;
-        if (childId && this.findThread(childId) && (!agent.remoteChild || this.remoteThread(childId)?.environmentId === agent.remoteChild.environmentId))
-          await this.client.dispatch({ type: "thread.stop", commandId: randomUUID(), threadId: childId });
-        else if (parentStopError) throw parentStopError;
-        else if (agent.runId === null) throw new Error("This subagent's owning environment is unavailable.");
+      if (agent.origin === 'app_owned') {
+        const childId = agent.remoteChild?.threadId ?? agent.childThreadId
+        if (
+          childId &&
+          this.findThread(childId) &&
+          (!agent.remoteChild ||
+            this.remoteThread(childId)?.environmentId === agent.remoteChild.environmentId)
+        )
+          await this.client.dispatch({
+            type: 'thread.stop',
+            commandId: randomUUID(),
+            threadId: childId,
+          })
+        else if (parentStopError) throw parentStopError
+        else if (agent.runId === null)
+          throw new Error("This subagent's owning environment is unavailable.")
       }
-    });
+    })
   }
-  queueAction(id: string, action: string, runId: string | undefined, text: string | undefined, beforeRunId: string | null | undefined, viewId = SIDEBAR_VIEW_ID): Promise<void> {
+  queueAction(
+    id: string,
+    action: string,
+    runId: string | undefined,
+    text: string | undefined,
+    beforeRunId: string | null | undefined,
+    viewId = SIDEBAR_VIEW_ID,
+  ): Promise<void> {
     return this.enqueue(async () => {
-      this.requireView(viewId); this.requireThread(id);
-      const projection = this.threads.get(id)?.projection;
-      if (!projection) throw new Error("This conversation's queue is not available.");
-      const workflow = deriveThreadQueueWorkflowState(projection);
-      const command = { commandId: randomUUID(), threadId: id };
-      if (action === "resume") {
-        if (!workflow.isHeld) throw new Error("This queue is not paused.");
-        await this.client.dispatch({ ...command, type: "queue.resume" }); return;
+      this.requireView(viewId)
+      this.requireThread(id)
+      const projection = this.threads.get(id)?.projection
+      if (!projection) throw new Error("This conversation's queue is not available.")
+      const workflow = deriveThreadQueueWorkflowState(projection)
+      const command = { commandId: randomUUID(), threadId: id }
+      if (action === 'resume') {
+        if (!workflow.isHeld) throw new Error('This queue is not paused.')
+        await this.client.dispatch({ ...command, type: 'queue.resume' })
+        return
       }
-      const entry = workflow.queuedRuns.find((entry) => entry.run.id === runId);
-      if (!entry) throw new Error("This message is no longer queued.");
-      if (action === "start") {
-        if (!workflow.canSendNow) throw new Error("Wait for the current turn to finish before starting a queued message.");
-        await this.client.dispatch({ ...command, type: "queued-run.start", runId: entry.run.id });
-      } else if (action === "steer") {
-        if (!workflow.canPromoteToSteer || !workflow.activeRun) throw new Error("This provider cannot steer the current turn.");
-        await this.client.dispatch({ ...command, type: "queued-message.promote-to-steer", queuedRunId: entry.run.id, targetRunId: workflow.activeRun.id });
-      } else if (action === "cancel") await this.client.dispatch({ ...command, type: "queued-run.cancel", runId: entry.run.id });
-      else if (action === "edit") {
-        if (!text?.trim()) throw new Error("Enter a queued message.");
-        if (parseSideChatMessage(text)) throw new Error("A queued message can't move to a side chat. Remove /side or /btw to save it.");
-        await this.client.dispatch({ ...command, type: "queued-run.edit", runId: entry.run.id, text, ...(entry.context ? { context: entry.context } : {}) });
-      } else if (action === "reorder") {
-        if (workflow.queuedRuns.length < 2) throw new Error("This provider cannot reorder queued messages.");
-        if (beforeRunId !== null && !workflow.queuedRuns.some((entry) => entry.run.id === beforeRunId)) throw new Error("The destination message is no longer queued.");
-        await this.client.dispatch({ ...command, type: "queued-run.reorder", runId: entry.run.id, beforeRunId });
-      } else throw new Error("Unknown queue action.");
-    });
+      const entry = workflow.queuedRuns.find((candidate) => candidate.run.id === runId)
+      if (!entry) throw new Error('This message is no longer queued.')
+      if (action === 'start') {
+        if (!workflow.canSendNow)
+          throw new Error('Wait for the current turn to finish before starting a queued message.')
+        await this.client.dispatch({ ...command, type: 'queued-run.start', runId: entry.run.id })
+      } else if (action === 'steer') {
+        if (!workflow.canPromoteToSteer || !workflow.activeRun)
+          throw new Error('This provider cannot steer the current turn.')
+        await this.client.dispatch({
+          ...command,
+          type: 'queued-message.promote-to-steer',
+          queuedRunId: entry.run.id,
+          targetRunId: workflow.activeRun.id,
+        })
+      } else if (action === 'cancel')
+        await this.client.dispatch({ ...command, type: 'queued-run.cancel', runId: entry.run.id })
+      else if (action === 'edit') {
+        if (!text?.trim()) throw new Error('Enter a queued message.')
+        if (parseSideChatMessage(text))
+          throw new Error(
+            "A queued message can't move to a side chat. Remove /side or /btw to save it.",
+          )
+        await this.client.dispatch({
+          ...command,
+          type: 'queued-run.edit',
+          runId: entry.run.id,
+          text,
+          ...(entry.context ? { context: entry.context } : {}),
+        })
+      } else if (action === 'reorder') {
+        if (workflow.queuedRuns.length < 2)
+          throw new Error('This provider cannot reorder queued messages.')
+        if (
+          beforeRunId !== null &&
+          !workflow.queuedRuns.some((candidate) => candidate.run.id === beforeRunId)
+        )
+          throw new Error('The destination message is no longer queued.')
+        await this.client.dispatch({
+          ...command,
+          type: 'queued-run.reorder',
+          runId: entry.run.id,
+          beforeRunId,
+        })
+      } else throw new Error('Unknown queue action.')
+    })
   }
-  async prepareTurnDiff(id: string, sourceId: string, itemId: string, viewId = SIDEBAR_VIEW_ID): Promise<TurnDiff> {
-    this.requireView(viewId); this.requireThread(id); this.requireThread(sourceId); this.assertLocalThread(sourceId, "Saved turn diffs");
-    const row = this.threads.get(id)?.projection?.visibleTurnItems.find((row) => row.sourceThreadId === sourceId && row.sourceItemId === itemId);
-    if (row?.item.type !== "checkpoint") throw new Error("The selected item is not a saved turn checkpoint.");
-    const projection = await this.client.getThreadProjection(sourceId);
-    const range = turnCheckpointRange(projection, row.item.checkpointId);
-    const checkpointId = row.item.checkpointId;
-    const checkpoint = projection.checkpoints.find((entry) => entry.id === checkpointId);
-    const run = projection.runs.find((entry) => entry.id === checkpoint?.runId);
-    const baseline = run?.userMessageId ? await this.client.findTurnBaseline(range.cwd, sourceId, run.userMessageId) : null;
-    if (!baseline) throw new Error("Agent-only diff unavailable: no snapshot was saved before this response. Older, queued, steered, and externally started responses may include manual edits in their checkpoint totals.");
-    const patch = await this.client.getSavedTurnDiff({ ...range, baseRef: baseline });
-    this.requireView(viewId); this.requireThread(id); this.requireThread(sourceId);
-    const files = turnDiffFiles(patch);
-    const branch = await currentBranch(range.cwd).catch(() => "");
-    return { ...range, ...(branch ? { branch } : {}), baseRef: baseline, files };
+  async prepareTurnDiff(
+    id: string,
+    sourceId: string,
+    itemId: string,
+    viewId = SIDEBAR_VIEW_ID,
+  ): Promise<TurnDiff> {
+    this.requireView(viewId)
+    this.requireThread(id)
+    this.requireThread(sourceId)
+    this.assertLocalThread(sourceId, 'Saved turn diffs')
+    const row = this.threads
+      .get(id)
+      ?.projection?.visibleTurnItems.find(
+        (candidate) => candidate.sourceThreadId === sourceId && candidate.sourceItemId === itemId,
+      )
+    if (row?.item.type !== 'checkpoint')
+      throw new Error('The selected item is not a saved turn checkpoint.')
+    const projection = await this.client.getThreadProjection(sourceId)
+    const range = turnCheckpointRange(projection, row.item.checkpointId)
+    const checkpointId = row.item.checkpointId
+    const checkpoint = projection.checkpoints.find((entry) => entry.id === checkpointId)
+    const run = projection.runs.find((entry) => entry.id === checkpoint?.runId)
+    const baseline = run?.userMessageId
+      ? await this.client.findTurnBaseline(range.cwd, sourceId, run.userMessageId)
+      : null
+    if (!baseline)
+      throw new Error(
+        'Agent-only diff unavailable: no snapshot was saved before this response. Older, queued, steered, and externally started responses may include manual edits in their checkpoint totals.',
+      )
+    const patch = await this.client.getSavedTurnDiff({ ...range, baseRef: baseline })
+    this.requireView(viewId)
+    this.requireThread(id)
+    this.requireThread(sourceId)
+    const files = turnDiffFiles(patch)
+    const branch = await currentBranch(range.cwd).catch(() => '')
+    return { ...range, ...(branch ? { branch } : {}), baseRef: baseline, files }
   }
   /** Merges recorded against `sourceId`'s checkout, attached to the specific checkpoint being diffed. */
-  private async mergesForCheckpoint(sourceId: string, checkpointId: string): Promise<ReadonlyArray<MergeRecord>> {
-    const store = this.worktrees?.merges;
-    if (!store) return [];
-    const merges = await store.forThread(sourceId);
-    if (!merges.length) return [];
-    const projection = await this.client.getThreadProjection(sourceId);
-    const turns = projection.checkpoints.filter((checkpoint) => checkpoint.status === "ready" && checkpoint.appRunOrdinal !== null)
-      .map((checkpoint) => ({ id: checkpoint.id, capturedAtMs: DateTime.toEpochMillis(checkpoint.capturedAt) }));
-    return attachMergesToTurns(merges, turns, null).get(checkpointId) ?? [];
+  private async mergesForCheckpoint(
+    sourceId: string,
+    checkpointId: string,
+  ): Promise<ReadonlyArray<MergeRecord>> {
+    const store = this.worktrees?.merges
+    if (!store) return []
+    const merges = await store.forThread(sourceId)
+    if (!merges.length) return []
+    const projection = await this.client.getThreadProjection(sourceId)
+    const turns = projection.checkpoints
+      .filter((checkpoint) => checkpoint.status === 'ready' && checkpoint.appRunOrdinal !== null)
+      .map((checkpoint) => ({
+        id: checkpoint.id,
+        capturedAtMs: DateTime.toEpochMillis(checkpoint.capturedAt),
+      }))
+    return attachMergesToTurns(merges, turns, null).get(checkpointId) ?? []
   }
-  async turnDiffMerges(id: string, sourceId: string, itemId: string, viewId = SIDEBAR_VIEW_ID): Promise<ReadonlyArray<MergeRecord>> {
-    this.requireView(viewId); this.requireThread(id); this.requireThread(sourceId);
-    if (this.remoteThread(sourceId)) return [];
-    const row = this.threads.get(id)?.projection?.visibleTurnItems.find((row) => row.sourceThreadId === sourceId && row.sourceItemId === itemId);
-    if (row?.item.type !== "checkpoint") return [];
-    return this.mergesForCheckpoint(sourceId, row.item.checkpointId);
+  async turnDiffMerges(
+    id: string,
+    sourceId: string,
+    itemId: string,
+    viewId = SIDEBAR_VIEW_ID,
+  ): Promise<ReadonlyArray<MergeRecord>> {
+    this.requireView(viewId)
+    this.requireThread(id)
+    this.requireThread(sourceId)
+    if (this.remoteThread(sourceId)) return []
+    const row = this.threads
+      .get(id)
+      ?.projection?.visibleTurnItems.find(
+        (candidate) => candidate.sourceThreadId === sourceId && candidate.sourceItemId === itemId,
+      )
+    if (row?.item.type !== 'checkpoint') return []
+    return this.mergesForCheckpoint(sourceId, row.item.checkpointId)
   }
   /** Fallback single-file view: no "before" snapshot is kept for a merge, only the patch that was applied. */
-  async mergePatchFile(threadId: string, appliedAt: string, path: string): Promise<{ cwd: string; sourceTitle: string; patchText: string }> {
-    this.requireThread(threadId); this.assertLocalThread(threadId, "Worktree merges");
-    const store = this.worktrees?.merges;
-    if (!store) throw new Error("Worktree merges are unavailable.");
-    const record = (await store.forThread(threadId)).find((entry) => entry.appliedAt === appliedAt);
-    if (!record) throw new Error("This merge record is no longer available.");
-    const section = extractFilePatch(await store.readPatch(record), path);
-    if (!section) throw new Error("This file is not part of the recorded merge patch.");
-    return { cwd: record.cwd, sourceTitle: record.sourceTitle, patchText: section };
+  async mergePatchFile(
+    threadId: string,
+    appliedAt: string,
+    path: string,
+  ): Promise<{ cwd: string; sourceTitle: string; patchText: string }> {
+    this.requireThread(threadId)
+    this.assertLocalThread(threadId, 'Worktree merges')
+    const store = this.worktrees?.merges
+    if (!store) throw new Error('Worktree merges are unavailable.')
+    const record = (await store.forThread(threadId)).find((entry) => entry.appliedAt === appliedAt)
+    if (!record) throw new Error('This merge record is no longer available.')
+    const section = extractFilePatch(await store.readPatch(record), path)
+    if (!section) throw new Error('This file is not part of the recorded merge patch.')
+    return { cwd: record.cwd, sourceTitle: record.sourceTitle, patchText: section }
   }
   async loadTurnDiffFile(diff: TurnDiff, file: TurnDiffFile, viewId = SIDEBAR_VIEW_ID) {
-    this.requireView(viewId); this.requireThread(diff.threadId); this.assertLocalThread(diff.threadId, "Saved turn diffs");
-    const result = await this.client.getDiffFileContents(turnDiffFileRequest(diff, file));
-    this.requireView(viewId); this.requireThread(diff.threadId);
-    return result;
+    this.requireView(viewId)
+    this.requireThread(diff.threadId)
+    this.assertLocalThread(diff.threadId, 'Saved turn diffs')
+    const result = await this.client.getDiffFileContents(turnDiffFileRequest(diff, file))
+    this.requireView(viewId)
+    this.requireThread(diff.threadId)
+    return result
   }
-  async mcpAppRequest(id: string, source: ChatAssetSource, method: string, params: unknown, native: McpAppNativePort, viewId = SIDEBAR_VIEW_ID) {
+  async mcpAppRequest(
+    id: string,
+    source: ChatAssetSource,
+    method: string,
+    params: unknown,
+    native: McpAppNativePort,
+    viewId = SIDEBAR_VIEW_ID,
+  ) {
     const scope = () => {
-      this.requireView(viewId); this.requireThread(id);
-      const row = this.threads.get(id)?.projection?.visibleTurnItems.find((row) => row.sourceThreadId === source.sourceThreadId && row.sourceItemId === source.itemId);
-      const app = row?.item.type === "dynamic_tool" ? mcpAppFromToolItem(row.item) : undefined;
-      if (!row || !app) throw new Error("This tool call has no MCP app in this conversation.");
-      return { row, app };
-    };
-    const { row, app } = scope();
-    if (method === "tool-call") {
-      const detail = await this.client.getTurnItem(source.sourceThreadId, source.itemId);
-      scope();
-      const item = detail.item ?? row.item;
-      if (item.type !== "dynamic_tool") throw new Error("This tool call has no MCP app.");
-      return { arguments: item.input, result: (item.output as { result?: unknown } | undefined)?.result };
+      this.requireView(viewId)
+      this.requireThread(id)
+      const row = this.threads
+        .get(id)
+        ?.projection?.visibleTurnItems.find(
+          (candidate) =>
+            candidate.sourceThreadId === source.sourceThreadId &&
+            candidate.sourceItemId === source.itemId,
+        )
+      const app = row?.item.type === 'dynamic_tool' ? mcpAppFromToolItem(row.item) : undefined
+      if (!row || !app) throw new Error('This tool call has no MCP app in this conversation.')
+      return { row, app }
     }
-    return relayMcpAppRequest(this.client, { threadId: source.sourceThreadId, itemId: source.itemId, conversationThreadId: id }, app, method, params, {
-      ...native,
-      // Revalidate after native dialogs before any side effect.
-      confirm: async (message) => { const approved = await native.confirm(message); scope(); return approved; },
-      ...(native.confirmTool ? { confirmTool: async (message: string) => { const decision = await native.confirmTool!(message); scope(); return decision; } } : {}),
-      sendMessage: async (text) => { scope(); await this.sendMessage(text, id, viewId); },
-    });
+    const { row, app } = scope()
+    if (method === 'tool-call') {
+      const detail = await this.client.getTurnItem(source.sourceThreadId, source.itemId)
+      scope()
+      const item = detail.item ?? row.item
+      if (item.type !== 'dynamic_tool') throw new Error('This tool call has no MCP app.')
+      return {
+        arguments: item.input,
+        result: isObject(item.output) ? item.output.result : undefined,
+      }
+    }
+    return relayMcpAppRequest(
+      this.client,
+      { threadId: source.sourceThreadId, itemId: source.itemId, conversationThreadId: id },
+      app,
+      method,
+      params,
+      {
+        ...native,
+        // Revalidate after native dialogs before any side effect.
+        confirm: async (message) => {
+          const approved = await native.confirm(message)
+          scope()
+          return approved
+        },
+        ...(native.confirmTool
+          ? {
+              confirmTool: async (message: string) => {
+                const decision = await native.confirmTool!(message)
+                scope()
+                return decision
+              },
+            }
+          : {}),
+        sendMessage: async (text) => {
+          scope()
+          await this.sendMessage(text, id, viewId)
+        },
+      },
+    )
   }
-  async chatAsset(id: string, source: ChatAssetSource, reference: ChatAssetReference, viewId = SIDEBAR_VIEW_ID) {
-    this.requireView(viewId); this.requireThread(id);
-    const row = this.threads.get(id)?.projection?.visibleTurnItems.find((row) => row.sourceThreadId === source.sourceThreadId && row.sourceItemId === source.itemId);
-    if (!row && reference.kind === "attachment" && source.sourceThreadId === id) {
-      const guestShare = this.threads.get(id)?.projection?.thread.guestShare;
-      const message = guestShare?.messages.find((message) => message.id === source.itemId && message.status === "pending");
-      const attachment = message?.attachments?.find((attachment) => attachment.id === reference.attachmentId);
-      if (!attachment) throw new Error("This attachment does not belong to the selected guest message.");
-      const result = await this.client.createAssetUrl({ _tag: "attachment", attachmentId: attachment.id, fileName: attachment.name, mimeType: attachment.mimeType, disposition: "inline" }, id);
-      this.requireView(viewId); this.requireThread(id);
-      return result;
+  async chatAsset(
+    id: string,
+    source: ChatAssetSource,
+    reference: ChatAssetReference,
+    viewId = SIDEBAR_VIEW_ID,
+  ) {
+    this.requireView(viewId)
+    this.requireThread(id)
+    const row = this.threads
+      .get(id)
+      ?.projection?.visibleTurnItems.find(
+        (candidate) =>
+          candidate.sourceThreadId === source.sourceThreadId &&
+          candidate.sourceItemId === source.itemId,
+      )
+    if (!row && reference.kind === 'attachment' && source.sourceThreadId === id) {
+      const guestShare = this.threads.get(id)?.projection?.thread.guestShare
+      const message = guestShare?.messages.find(
+        (currentMessage) =>
+          currentMessage.id === source.itemId && currentMessage.status === 'pending',
+      )
+      const attachment = message?.attachments?.find(
+        (candidate) => candidate.id === reference.attachmentId,
+      )
+      if (!attachment)
+        throw new Error('This attachment does not belong to the selected guest message.')
+      const result = await this.client.createAssetUrl(
+        {
+          _tag: 'attachment',
+          attachmentId: attachment.id,
+          fileName: attachment.name,
+          mimeType: attachment.mimeType,
+          disposition: 'inline',
+        },
+        id,
+      )
+      this.requireView(viewId)
+      this.requireThread(id)
+      return result
     }
-    if (!row) throw new Error("The visual's message is no longer available. Load its history and try again.");
-    const item = row.item;
-    let resource: Parameters<HostTransport["createAssetUrl"]>[0];
-    if (reference.kind === "html") {
-      const visual = htmlVisual(Schema.encodeSync(OrchestrationV2TurnItemJson)(item));
-      if (!visual) throw new Error("This item has no rendered HTML page.");
-      resource = { _tag: "attachment", attachmentId: visual.attachmentId, fileName: "visualization.html", mimeType: "text/html", disposition: "inline" };
-    } else if (reference.kind === "mcp-app") {
-      const app = item.type === "dynamic_tool" ? mcpAppFromToolItem(item) : undefined;
-      if (!app) throw new Error("This item has no MCP app.");
-      resource = { _tag: "attachment", attachmentId: app.attachmentId, fileName: mcpAppFileName(app), mimeType: "text/html", disposition: "inline", renderIntent: "mcp-app" };
-    } else if (reference.kind === "tool-output-image") {
+    if (!row)
+      throw new Error(
+        "The visual's message is no longer available. Load its history and try again.",
+      )
+    const item = row.item
+    let resource: Parameters<HostTransport['createAssetUrl']>[0]
+    if (reference.kind === 'html') {
+      const visual = htmlVisual(Schema.encodeSync(OrchestrationV2TurnItemJson)(item))
+      if (!visual) throw new Error('This item has no rendered HTML page.')
+      resource = {
+        _tag: 'attachment',
+        attachmentId: visual.attachmentId,
+        fileName: 'visualization.html',
+        mimeType: 'text/html',
+        disposition: 'inline',
+      }
+    } else if (reference.kind === 'mcp-app') {
+      const app = item.type === 'dynamic_tool' ? mcpAppFromToolItem(item) : undefined
+      if (!app) throw new Error('This item has no MCP app.')
+      resource = {
+        _tag: 'attachment',
+        attachmentId: app.attachmentId,
+        fileName: mcpAppFileName(app),
+        mimeType: 'text/html',
+        disposition: 'inline',
+        renderIntent: 'mcp-app',
+      }
+    } else if (reference.kind === 'tool-output-image') {
       // MCP and OpenCode tools return image blocks in their own output (T3 0.1.8). The server
       // addresses them by position, so the index must name an image this very item produced.
-      const images = turnItemOutputImages(item);
-      const image = images[reference.index];
-      if (!image) throw new Error("This image does not belong to the selected tool result.");
-      resource = image;
-    } else if (reference.kind === "attachment") {
-      const attachment = item.type === "user_message" ? item.attachments.find((entry) => entry.id === reference.attachmentId) : null;
-      if (!attachment) throw new Error("This attachment does not belong to the selected message.");
-      resource = { _tag: "attachment", attachmentId: attachment.id, fileName: attachment.name, mimeType: attachment.mimeType, disposition: "inline" };
+      const images = turnItemOutputImages(item)
+      const image = images[reference.index]
+      if (!image) throw new Error('This image does not belong to the selected tool result.')
+      resource = image
+    } else if (reference.kind === 'attachment') {
+      const attachment =
+        item.type === 'user_message'
+          ? item.attachments.find((entry) => entry.id === reference.attachmentId)
+          : null
+      if (!attachment) throw new Error('This attachment does not belong to the selected message.')
+      resource = {
+        _tag: 'attachment',
+        attachmentId: attachment.id,
+        fileName: attachment.name,
+        mimeType: attachment.mimeType,
+        disposition: 'inline',
+      }
     } else {
-      const text = "text" in item && typeof item.text === "string" ? item.text : item.type === "subagent" ? item.result ?? item.progress ?? item.prompt : "";
-      if (!text.includes(reference.path) && !text.includes(encodeURI(reference.path)) && !(item.type === "dynamic_tool" && item.viewedImagePath === reference.path)) throw new Error("This media reference does not belong to the selected message.");
-      const thread = this.findThread(source.sourceThreadId) ?? this.requireThread(id);
-      const cwd = this.workspaceForThread(thread.id) ?? undefined;
-      const media = classifyMarkdownImageSource(reference.path, cwd);
-      if (media._tag !== "WorkspaceFile") throw new Error("Unsupported local media reference.");
-      resource = { _tag: "media-file", threadId: ThreadId.make(source.sourceThreadId), path: media.path };
+      const text =
+        'text' in item && typeof item.text === 'string'
+          ? item.text
+          : item.type === 'subagent'
+            ? (item.result ?? item.progress ?? item.prompt)
+            : ''
+      if (
+        !text.includes(reference.path) &&
+        !text.includes(encodeURI(reference.path)) &&
+        !(item.type === 'dynamic_tool' && item.viewedImagePath === reference.path)
+      )
+        throw new Error('This media reference does not belong to the selected message.')
+      const thread = this.findThread(source.sourceThreadId) ?? this.requireThread(id)
+      const cwd = this.workspaceForThread(thread.id) ?? undefined
+      const media = classifyMarkdownImageSource(reference.path, cwd)
+      if (media._tag !== 'WorkspaceFile') throw new Error('Unsupported local media reference.')
+      resource = {
+        _tag: 'media-file',
+        threadId: ThreadId.make(source.sourceThreadId),
+        path: media.path,
+      }
     }
-    const result = await this.client.createAssetUrl(resource, source.sourceThreadId);
-    this.requireView(viewId); this.requireThread(id);
-    return result;
+    const result = await this.client.createAssetUrl(resource, source.sourceThreadId)
+    this.requireView(viewId)
+    this.requireThread(id)
+    return result
   }
-  private presentItem(item: OrchestrationV2TurnItem): Omit<TranscriptItem, "key" | "sourceThreadId"> {
-    const cached = this.encodedItems.get(item);
-    if (cached) return cached;
-    const tool = resolveWorkEntryToolPresentation({ label: item.title ?? item.type, structuredPayload: item });
-    const result = { item: Schema.encodeSync(OrchestrationV2TurnItemJson)(item), toolLabel: tool?.displayName ?? null,
-      output: turnItemOutputText(item), needsDetail: turnItemNeedsDetailFetch(item) };
-    this.encodedItems.set(item, result); return result;
+  private presentItem(
+    item: OrchestrationV2TurnItem,
+  ): Omit<TranscriptItem, 'key' | 'sourceThreadId'> {
+    const cached = this.encodedItems.get(item)
+    if (cached) return cached
+    const tool = resolveWorkEntryToolPresentation({
+      label: item.title ?? item.type,
+      structuredPayload: item,
+    })
+    const result = {
+      item: Schema.encodeSync(OrchestrationV2TurnItemJson)(item),
+      toolLabel: tool?.displayName ?? null,
+      output: turnItemOutputText(item),
+      needsDetail: turnItemNeedsDetailFetch(item),
+    }
+    this.encodedItems.set(item, result)
+    return result
   }
   /** Reuses the previous row object when nothing in it changed, so the bridge can send only changed rows. */
-  private sharedTranscript(threadId: string | undefined, build: () => HostStateSnapshot["transcript"]): HostStateSnapshot["transcript"] {
-    if (!this.emitTranscripts || !threadId) return build();
-    const cached = this.emitTranscripts.get(threadId);
-    if (cached) return cached;
-    const built = build(); this.emitTranscripts.set(threadId, built); return built;
+  private sharedTranscript(
+    threadId: string | undefined,
+    build: () => HostStateSnapshot['transcript'],
+  ): HostStateSnapshot['transcript'] {
+    if (!this.emitTranscripts || !threadId) return build()
+    const cached = this.emitTranscripts.get(threadId)
+    if (cached) return cached
+    const built = build()
+    this.emitTranscripts.set(threadId, built)
+    return built
   }
   private stableRow(row: TranscriptItem): TranscriptItem {
-    const previous = this.transcriptRows.get(row.item);
-    if (previous && (Object.keys(row) as Array<keyof TranscriptItem>).every((key) => previous[key] === row[key]) && Object.keys(previous).length === Object.keys(row).length) return previous;
-    this.transcriptRows.set(row.item, row); return row;
+    const previous = this.transcriptRows.get(row.item)
+    if (
+      previous &&
+      Object.keys(row).every((key) => Reflect.get(previous, key) === Reflect.get(row, key)) &&
+      Object.keys(previous).length === Object.keys(row).length
+    )
+      return previous
+    this.transcriptRows.set(row.item, row)
+    return row
   }
   snapshot(viewId = SIDEBAR_VIEW_ID): HostStateSnapshot {
     // Listeners of one emit (bridge push, tab titles, status bar) share each view's snapshot.
-    const cached = this.emitting?.get(viewId);
-    if (cached) return cached;
-    const outer = this.derived; this.derived = new Map();
-    let state: HostStateSnapshot;
-    try { state = this.buildSnapshot(viewId); } finally { this.derived = outer; }
-    this.emitting?.set(viewId, state); return state;
+    const cached = this.emitting?.get(viewId)
+    if (cached) return cached
+    const outer = this.derived
+    this.derived = {}
+    let state: HostStateSnapshot
+    try {
+      state = this.buildSnapshot(viewId)
+    } finally {
+      this.derived = outer
+    }
+    this.emitting?.set(viewId, state)
+    return state
   }
   /**
    * The thread list for one emit. Nothing in it depends on the view being built, so a
@@ -3257,197 +6808,460 @@ export class HostState {
    * which is why this is cached separately. Only cached inside an emit: outside one there is
    * no scope to invalidate it, and attention state depends on the clock.
    */
-  private threadList(threads: ReadonlyArray<OrchestrationV2ThreadShell>, context: {
-    readonly now: number;
-    readonly visibleThreadIds: ReadonlySet<string>;
-    readonly environmentOf: (id: string) => EnvironmentId;
-    readonly stopTargets: ReadonlyMap<string, NonNullable<ThreadSummary["stopSubagent"]>>;
-    readonly delegatedChildren: ReadonlyMap<string, OrchestrationV2ThreadShell[]>;
-    readonly descriptor: DiscoveredServer["descriptor"] | undefined;
-    readonly hiddenKeys: ReturnType<typeof hiddenThreadKeys>;
-    readonly subagentActivity: ReturnType<HostState["subagentActivity"]>;
-  }): HostStateSnapshot["threads"] {
-    if (this.emitThreads) return this.emitThreads;
-    const { now, visibleThreadIds, environmentOf, stopTargets, delegatedChildren, descriptor, hiddenKeys, subagentActivity } = context;
-    const sideChatAttention = new Map<string, "input" | "approval">();
+  private threadList(
+    threads: ReadonlyArray<OrchestrationV2ThreadShell>,
+    context: {
+      readonly now: number
+      readonly visibleThreadIds: ReadonlySet<string>
+      readonly environmentOf: (id: string) => EnvironmentId
+      readonly stopTargets: ReadonlyMap<string, NonNullable<ThreadSummary['stopSubagent']>>
+      readonly delegatedChildren: ReadonlyMap<string, OrchestrationV2ThreadShell[]>
+      readonly descriptor: DiscoveredServer['descriptor'] | undefined
+      readonly hiddenKeys: ReturnType<typeof hiddenThreadKeys>
+      readonly subagentActivity: ReturnType<HostState['subagentActivity']>
+    },
+  ): HostStateSnapshot['threads'] {
+    if (this.emitThreads) return this.emitThreads
+    const {
+      now,
+      visibleThreadIds,
+      environmentOf,
+      stopTargets,
+      delegatedChildren,
+      descriptor,
+      hiddenKeys,
+      subagentActivity,
+    } = context
+    const sideChatAttention = new Map<string, 'input' | 'approval'>()
     for (const child of threads) {
-      const parentId = child.lineage.parentThreadId;
-      const kind = child.pendingRuntimeRequest?.kind;
-      if (child.lineage.sideChat !== true || child.archivedAt || !parentId || !kind || kind === "auth_refresh") continue;
-      if (sideChatAttention.get(parentId) !== "approval") sideChatAttention.set(parentId, kind === "user_input" ? "input" : "approval");
+      const parentId = child.lineage.parentThreadId
+      const kind = child.pendingRuntimeRequest?.kind
+      if (
+        child.lineage.sideChat !== true ||
+        child.archivedAt ||
+        !parentId ||
+        !kind ||
+        kind === 'auth_refresh'
+      )
+        continue
+      if (sideChatAttention.get(parentId) !== 'approval')
+        sideChatAttention.set(parentId, kind === 'user_input' ? 'input' : 'approval')
     }
 
-          const built = withSubagentWorkingState(threads.map((thread) => {
+    const built = withSubagentWorkingState(
+      threads.map((thread) => {
         // visibleTurnItems lags each thread's own settled record (#the subagent's child thread
         // settles before the parent's turn item stops showing "Running"), so the roster above
         // (backgroundWork) is the primary signal and this transcript scan is only a fallback for
         // servers that predate it.
-        const projection = this.threads.get(thread.id)?.projection;
-        const hasRunningSubagentItem = !!projection?.visibleTurnItems.some((row) => row.item.type === "subagent" && statusIsWorking(row.item.status));
-        const pendingBackgroundTasks = thread.pendingBackgroundTasks ?? [];
-        const remote = this.remoteThread(thread.id);
-        const forceStop = this.forceStopRun(thread.id);
-        const sideChatBlock = this.sideChatBlock(thread);
+        const projection = this.threads.get(thread.id)?.projection
+        const hasRunningSubagentItem = !!projection?.visibleTurnItems.some(
+          (row) => row.item.type === 'subagent' && statusIsWorking(row.item.status),
+        )
+        const pendingBackgroundTasks = thread.pendingBackgroundTasks ?? []
+        const remote = this.remoteThread(thread.id)
+        const forceStop = this.forceStopRun(thread.id)
+        const sideChatBlock = this.sideChatBlock(thread)
         // Provider subagents have no runs of their own; their parent records whether they are still working.
         // App-owned subagents run their own threads, whose status already wins over a lagging parent record.
-        const subagent = thread.lineage.relationshipToParent === "subagent" && thread.creationSource === "provider" ? subagentActivity.get(thread.id) : undefined;
-        const subagentWorking = !!subagent && statusIsWorking(subagent.status) && !statusIsWorking(thread.activityRunStatus ?? "") && !statusIsWorking(thread.status);
-        const subagentOutcome = subagent && !subagentWorking ? subagent.status === "failed" ? "failed" as const : subagent.status === "cancelled" || subagent.status === "interrupted" ? "stopped" as const : undefined : undefined;
+        const subagent =
+          thread.lineage.relationshipToParent === 'subagent' && thread.creationSource === 'provider'
+            ? subagentActivity.get(thread.id)
+            : undefined
+        const subagentWorking =
+          !!subagent &&
+          statusIsWorking(subagent.status) &&
+          !statusIsWorking(thread.activityRunStatus ?? '') &&
+          !statusIsWorking(thread.status)
+        const subagentOutcome =
+          subagent && !subagentWorking
+            ? subagent.status === 'failed'
+              ? ('failed' as const)
+              : subagent.status === 'cancelled' || subagent.status === 'interrupted'
+                ? ('stopped' as const)
+                : undefined
+            : undefined
         return {
-          ...((remote?.environmentId ?? descriptor?.environmentId) ? { environmentId: (remote?.environmentId ?? descriptor?.environmentId)! } : {}),
+          ...((remote?.environmentId ?? descriptor?.environmentId)
+            ? { environmentId: (remote?.environmentId ?? descriptor?.environmentId)! }
+            : {}),
           remoteSubagents: (() => {
-            const rows = new Map<string, NonNullable<ThreadSummary["remoteSubagents"]>[number]>();
+            const rows = new Map<string, NonNullable<ThreadSummary['remoteSubagents']>[number]>()
             for (const agent of projection?.subagents ?? []) {
-              if (!agent.remoteChild) continue;
-              const remote = agent.remoteChild;
-              rows.set(`${remote.environmentId}:${remote.threadId}`, { id: agent.id,
-                environmentId: remote.environmentId, threadId: remote.threadId, label: remote.label,
-                title: agent.title || agent.prompt || "Subagent", status: agent.status,
-                ...(this.stoppableSubagent(agent) && agent.runId !== null ? { stopSubagent: { threadId: thread.id, subagentId: agent.id } } : {}),
-                startedAt: agent.startedAt ? DateTime.formatIso(agent.startedAt) : null });
+              if (!agent.remoteChild) continue
+              const localRemote = agent.remoteChild
+              rows.set(`${localRemote.environmentId}:${localRemote.threadId}`, {
+                id: agent.id,
+                environmentId: localRemote.environmentId,
+                threadId: localRemote.threadId,
+                label: localRemote.label,
+                title: agent.title || agent.prompt || 'Subagent',
+                status: agent.status,
+                ...(this.stoppableSubagent(agent) && agent.runId !== null
+                  ? { stopSubagent: { threadId: thread.id, subagentId: agent.id } }
+                  : {}),
+                startedAt: agent.startedAt ? DateTime.formatIso(agent.startedAt) : null,
+              })
             }
             // Paired children identify their parent themselves: before expansion loads its tasks, and after,
             // because a long thread's windowed projection omits completed tasks from older runs.
             for (const child of delegatedChildren.get(thread.id) ?? []) {
-              const from = child.delegatedFrom;
-              if (from?.threadId !== thread.id || from.environmentId !== (remote?.environmentId ?? descriptor?.environmentId)) continue;
-              const owner = this.remoteThread(child.id);
-              const environmentId = owner?.environmentId ?? descriptor?.environmentId;
-              if (!environmentId) continue;
-              if (rows.has(`${environmentId}:${child.id}`)) continue;
-              rows.set(`${environmentId}:${child.id}`, { id: child.id, environmentId, threadId: child.id,
-                label: owner?.label ?? this.localLabel() ?? descriptor?.label ?? environmentId, title: child.title,
-                status: child.activityRunStatus ?? child.status, startedAt: null });
+              const from = child.delegatedFrom
+              if (
+                from?.threadId !== thread.id ||
+                from.environmentId !== (remote?.environmentId ?? descriptor?.environmentId)
+              )
+                continue
+              const owner = this.remoteThread(child.id)
+              const environmentId = owner?.environmentId ?? descriptor?.environmentId
+              if (!environmentId) continue
+              if (rows.has(`${environmentId}:${child.id}`)) continue
+              rows.set(`${environmentId}:${child.id}`, {
+                id: child.id,
+                environmentId,
+                threadId: child.id,
+                label: owner?.label ?? this.localLabel() ?? descriptor?.label ?? environmentId,
+                title: child.title,
+                status: child.activityRunStatus ?? child.status,
+                startedAt: null,
+              })
             }
-            return [...rows.values()];
+            return [...rows.values()]
           })(),
           ...(remote ? { environmentLabel: remote.label } : {}),
           guestShare: this.threadGuestShare(thread),
-          pendingGuestMessageCount: projection ? pendingGuestMessageCount(projection.thread.guestShare) : thread.pendingGuestMessageCount ?? pendingGuestMessageCount(this.threadGuestShare(thread)),
-          ...(this.guestSharingDisabledReason(thread.id) ? { guestSharingDisabledReason: this.guestSharingDisabledReason(thread.id)! } : {}),
-          hiddenByTag: hiddenKeys.has(threadKey({ environmentId: environmentOf(thread.id), threadId: thread.id })),
-          hiddenThreadTags: this.configForThread(thread.id)?.settings?.hiddenThreadTags?.map(tag => tag.trim()).filter(Boolean) ?? [],
+          pendingGuestMessageCount: projection
+            ? pendingGuestMessageCount(projection.thread.guestShare)
+            : (thread.pendingGuestMessageCount ??
+              pendingGuestMessageCount(this.threadGuestShare(thread))),
+          ...(this.guestSharingDisabledReason(thread.id)
+            ? { guestSharingDisabledReason: this.guestSharingDisabledReason(thread.id)! }
+            : {}),
+          hiddenByTag: hiddenKeys.has(
+            threadKey({ environmentId: environmentOf(thread.id), threadId: thread.id }),
+          ),
+          hiddenThreadTags:
+            this.configForThread(thread.id)
+              ?.settings?.hiddenThreadTags?.map((tag) => tag.trim())
+              .filter(Boolean) ?? [],
           hideTaggedThreads: this.configForThread(thread.id)?.settings?.hideTaggedThreads ?? false,
           ...(stopTargets.has(thread.id) ? { stopSubagent: stopTargets.get(thread.id)! } : {}),
-          pinOrderKey: thread.pinOrderKey ?? null, createdAt: DateTime.formatIso(thread.createdAt),
-          id: thread.id, projectId: thread.projectId, title: thread.title, status: thread.status,
-          modelSelection: thread.modelSelection, runtimeMode: thread.runtimeMode, interactionMode: thread.interactionMode,
-          updatedAt: DateTime.formatIso(thread.updatedAt), archived: thread.archivedAt !== null, pinned: thread.pinnedAt != null,
+          pinOrderKey: thread.pinOrderKey ?? null,
+          createdAt: DateTime.formatIso(thread.createdAt),
+          id: thread.id,
+          projectId: thread.projectId,
+          title: thread.title,
+          status: thread.status,
+          modelSelection: thread.modelSelection,
+          runtimeMode: thread.runtimeMode,
+          interactionMode: thread.interactionMode,
+          updatedAt: DateTime.formatIso(thread.updatedAt),
+          archived: thread.archivedAt !== null,
+          pinned: thread.pinnedAt != null,
           lastActiveAt: sessionActivityAt(thread),
           // A provider-run subagent's conversation is the provider's, like sending to it.
-          ...(!(thread.lineage.relationshipToParent === "subagent" && thread.creationSource === "provider") && this.canRegenerateTitle(thread.id) ? { canRegenerateTitle: true } : {}),
+          ...(!(
+            thread.lineage.relationshipToParent === 'subagent' &&
+            thread.creationSource === 'provider'
+          ) && this.canRegenerateTitle(thread.id)
+            ? { canRegenerateTitle: true }
+            : {}),
           ...(thread.titleRegeneration ? { titleRegenerating: true } : {}),
-          tags: thread.tags ?? [], linkedPullRequest: thread.linkedPullRequest ?? null, pullRequests: thread.pullRequests ?? [],
+          tags: thread.tags ?? [],
+          linkedPullRequest: thread.linkedPullRequest ?? null,
+          pullRequests: thread.pullRequests ?? [],
           ...(forceStop ? { forceStopRunId: forceStop.runId } : {}),
           activeRunId: thread.activeRunId,
-          workingStartedAt: thread.activityRunStartedAt !== undefined
-            ? (thread.activityRunStartedAt ? DateTime.formatIso(thread.activityRunStartedAt) : null)
-            : thread.activeRunId && thread.activeRunId === thread.latestRunId && !thread.latestRunCompletedAt
-              ? (thread.latestRunStartedAt || thread.latestRunRequestedAt ? DateTime.formatIso((thread.latestRunStartedAt ?? thread.latestRunRequestedAt)!) : null) : null,
-          settled: thread.settledOverride === "settled", searchTerms: threadPullRequestSearchTerms(thread),
+          workingStartedAt:
+            thread.activityRunStartedAt !== undefined
+              ? thread.activityRunStartedAt
+                ? DateTime.formatIso(thread.activityRunStartedAt)
+                : null
+              : thread.activeRunId &&
+                  thread.activeRunId === thread.latestRunId &&
+                  !thread.latestRunCompletedAt
+                ? thread.latestRunStartedAt || thread.latestRunRequestedAt
+                  ? DateTime.formatIso((thread.latestRunStartedAt ?? thread.latestRunRequestedAt)!)
+                  : null
+                : null,
+          settled: thread.settledOverride === 'settled',
+          searchTerms: threadPullRequestSearchTerms(thread),
           ...this.attention(thread, now),
-          branch: thread.branch, worktreePath: thread.worktreePath,
-          canChooseWorkspace: thread.lineage.sideChat !== true && !thread.activeRunId && (this.emptyThreads.has(thread.id) || thread.itemCount === 0) && !thread.archivedAt,
-          parentThreadId: thread.lineage.parentThreadId && visibleThreadIds.has(thread.lineage.parentThreadId) ? thread.lineage.parentThreadId : null,
-          relationshipToParent: thread.lineage.sideChat === true ? "side-chat" : thread.lineage.relationshipToParent,
+          branch: thread.branch,
+          worktreePath: thread.worktreePath,
+          canChooseWorkspace:
+            thread.lineage.sideChat !== true &&
+            !thread.activeRunId &&
+            (this.emptyThreads.has(thread.id) || thread.itemCount === 0) &&
+            !thread.archivedAt,
+          parentThreadId:
+            thread.lineage.parentThreadId && visibleThreadIds.has(thread.lineage.parentThreadId)
+              ? thread.lineage.parentThreadId
+              : null,
+          relationshipToParent:
+            thread.lineage.sideChat === true ? 'side-chat' : thread.lineage.relationshipToParent,
           hasUserMessage: this.hasUserMessage(thread),
           ...(sideChatBlock ? { sideChatBlock } : {}),
-          ...(sideChatAttention.has(thread.id) ? { sideChatAttention: sideChatAttention.get(thread.id)! } : {}),
-          providerNativeSubagent: thread.lineage.relationshipToParent === "subagent" && thread.creationSource === "provider",
+          ...(sideChatAttention.has(thread.id)
+            ? { sideChatAttention: sideChatAttention.get(thread.id)! }
+            : {}),
+          providerNativeSubagent:
+            thread.lineage.relationshipToParent === 'subagent' &&
+            thread.creationSource === 'provider',
           activityRunStatus: thread.activityRunStatus ?? null,
           ...(hasRunningSubagentItem ? { waitingOnSubagents: true } : {}),
-          ...(pendingBackgroundTasks.length ? { backgroundWork: {
-            subagents: pendingBackgroundTasks.filter((task) => task.kind === "subagent").length,
-            monitors: pendingBackgroundTasks.filter((task) => task.kind === "monitor").length,
-            commands: pendingBackgroundTasks.filter((task) => task.kind === "command").length,
-            tasks: pendingBackgroundTasks.filter((task) => task.kind === "background_task").length,
-            holdsCompletion: backgroundWorkHoldsCompletion(pendingBackgroundTasks),
-            // The roster carries no timestamp per task, so Waiting counts from when the thread's own run ended.
-            startedAt: thread.latestRunCompletedAt ? DateTime.formatIso(thread.latestRunCompletedAt) : null,
-            // The roster itself (T3 0.1.9 shows details for background commands). Bounded: a long
-            // roster must not bloat every snapshot this thread pushes to each view.
-            items: pendingBackgroundTasks.slice(0, 20).map((task) => ({
-              kind: task.kind,
-              label: task.description?.trim() || task.command?.trim() || task.taskId,
-              ...(task.awaited === true ? { awaited: true } : {}),
-            })),
-          } } : {}),
+          ...(pendingBackgroundTasks.length
+            ? {
+                backgroundWork: {
+                  subagents: pendingBackgroundTasks.filter((task) => task.kind === 'subagent')
+                    .length,
+                  monitors: pendingBackgroundTasks.filter((task) => task.kind === 'monitor').length,
+                  commands: pendingBackgroundTasks.filter((task) => task.kind === 'command').length,
+                  tasks: pendingBackgroundTasks.filter((task) => task.kind === 'background_task')
+                    .length,
+                  holdsCompletion: backgroundWorkHoldsCompletion(pendingBackgroundTasks),
+                  // The roster carries no timestamp per task, so Waiting counts from when the thread's own run ended.
+                  startedAt: thread.latestRunCompletedAt
+                    ? DateTime.formatIso(thread.latestRunCompletedAt)
+                    : null,
+                  // The roster itself (T3 0.1.9 shows details for background commands). Bounded: a long
+                  // roster must not bloat every snapshot this thread pushes to each view.
+                  items: Array.from(pendingBackgroundTasks.slice(0, 20), (task) => ({
+                    kind: task.kind,
+                    label: task.description?.trim() || task.command?.trim() || task.taskId,
+                    ...(task.awaited === true ? { awaited: true } : {}),
+                  })),
+                },
+              }
+            : {}),
           pendingRuntimeRequest: (() => {
-            const request = thread.pendingRuntimeRequest ?? projection?.runtimeRequests.find((request) => request.status === "pending");
-            return request ? { id: request.id, kind: request.kind, createdAt: DateTime.formatIso(request.createdAt) } : null;
+            const request =
+              thread.pendingRuntimeRequest ??
+              projection?.runtimeRequests.find((candidate) => candidate.status === 'pending')
+            return request
+              ? {
+                  id: request.id,
+                  kind: request.kind,
+                  createdAt: DateTime.formatIso(request.createdAt),
+                }
+              : null
           })(),
-          ...(subagentWorking ? { activityRunStatus: "running", workingStartedAt: subagent.startedAt } : {}),
+          ...(subagentWorking
+            ? { activityRunStatus: 'running', workingStartedAt: subagent.startedAt }
+            : {}),
           ...(subagentOutcome ? { subagentOutcome } : {}),
-        };
-    }));
-    if (this.emitting) this.emitThreads = built;
-    return built;
+        }
+      }),
+    )
+    if (this.emitting) this.emitThreads = built
+    return built
   }
   private buildSnapshot(viewId: string): HostStateSnapshot {
-    const sessionsOnly = this.options.rendersTranscript?.(viewId) === false;
-    const view = this.requireView(viewId), now = Date.now();
-    const activeThreadId = this.findThread(view.activeThreadId)?.id;
-    const state = activeThreadId ? this.threads.get(activeThreadId) : undefined;
-    const projection = state?.projection;
-    const modelPreferences = this.modelPreferences(activeThreadId ? this.configForThread(activeThreadId) : this.draftConfig(view));
-    const descriptor = this.server?.descriptor;
-    const threads = this.visibleThreads();
-    const delegatedChildren = new Map<string, OrchestrationV2ThreadShell[]>();
-    for (const child of threads) if (child.delegatedFrom) delegatedChildren.set(child.delegatedFrom.threadId, [...delegatedChildren.get(child.delegatedFrom.threadId) ?? [], child]);
-    const threadById = new Map<string, OrchestrationV2ThreadShell>(threads.map((thread) => [thread.id, thread]));
-    const visibleThreadIds = new Set(threadById.keys());
-    const subagentActivity = this.subagentActivity();
-    const environmentOf = (id: string) => EnvironmentId.make(this.remoteThread(id)?.environmentId ?? descriptor?.environmentId ?? "local");
-    const tagEnvironments = new Map<string, { environmentId: EnvironmentId; threads: OrchestrationV2ThreadShell[]; hiddenTags: ReadonlyArray<string> | null }>();
+    const sessionsOnly = !this.rendersTranscript(viewId)
+    const view = this.requireView(viewId),
+      now = Date.now()
+    const activeThreadId = this.findThread(view.activeThreadId)?.id
+    const state = activeThreadId ? this.threads.get(activeThreadId) : undefined
+    const projection = state?.projection
+    const modelPreferences = this.modelPreferences()
+    const descriptor = this.server?.descriptor
+    const threads = this.visibleThreads()
+    const delegatedChildren = new Map<string, OrchestrationV2ThreadShell[]>()
+    for (const child of threads)
+      if (child.delegatedFrom)
+        delegatedChildren.set(child.delegatedFrom.threadId, [
+          ...(delegatedChildren.get(child.delegatedFrom.threadId) ?? []),
+          child,
+        ])
+    const threadById = new Map<string, OrchestrationV2ThreadShell>(
+      threads.map((thread) => [thread.id, thread]),
+    )
+    const visibleThreadIds = new Set(threadById.keys())
+    const subagentActivity = this.subagentActivity()
+    const environmentOf = (id: string) =>
+      EnvironmentId.make(
+        this.remoteThread(id)?.environmentId ?? descriptor?.environmentId ?? 'local',
+      )
+    const tagEnvironments = new Map<
+      string,
+      {
+        environmentId: EnvironmentId
+        threads: OrchestrationV2ThreadShell[]
+        hiddenTags: ReadonlyArray<string> | null
+      }
+    >()
     for (const thread of this.allThreads()) {
-      const environmentId = environmentOf(thread.id), settings = this.configForThread(thread.id)?.settings;
-      const hiddenTags = settings?.hideTaggedThreads ? settings.hiddenThreadTags.map(tag => tag.trim()).filter(Boolean) : [];
-      const entry = tagEnvironments.get(environmentId) ?? { environmentId, threads: [], hiddenTags: hiddenTags.length ? hiddenTags : null };
-      entry.threads.push(thread); tagEnvironments.set(environmentId, entry);
+      const environmentId = environmentOf(thread.id),
+        settings = this.configForThread(thread.id)?.settings
+      const hiddenTags = settings?.hideTaggedThreads
+        ? settings.hiddenThreadTags.map((tag) => tag.trim()).filter(Boolean)
+        : []
+      const entry = tagEnvironments.get(environmentId) ?? {
+        environmentId,
+        threads: [],
+        hiddenTags: hiddenTags.length ? hiddenTags : null,
+      }
+      entry.threads.push(thread)
+      tagEnvironments.set(environmentId, entry)
     }
-    const hiddenKeys = hiddenThreadKeys([...tagEnvironments.values()]);
-    const stopTargets = new Map<string, NonNullable<ThreadSummary["stopSubagent"]>>();
-    for (const parent of threads) for (const agent of this.threads.get(parent.id)?.projection?.subagents ?? []) {
-      if (!this.stoppableSubagent(agent)) continue;
-      const childId = agent.remoteChild?.threadId ?? agent.childThreadId;
-      if (childId && (!agent.remoteChild || environmentOf(childId) === agent.remoteChild.environmentId)) stopTargets.set(childId, { threadId: parent.id, subagentId: agent.id });
-    }
-    const accepted = activeThreadId ? this.acceptedMessages.get(activeThreadId) : undefined;
-    const acceptedRun = accepted ? projection?.runs.find(run => run.userMessageId === accepted.messageId) : undefined;
-    const observedActive = threadActiveRun(projection);
-    const acknowledgedWorking = accepted && !observedActive && !(acceptedRun && ["completed", "failed", "cancelled", "interrupted", "rolled_back"].includes(acceptedRun.status)) ? accepted : undefined;
-    if (accepted && !acknowledgedWorking && activeThreadId) this.acceptedMessages.delete(activeThreadId);
+    const hiddenKeys = hiddenThreadKeys([...tagEnvironments.values()])
+    const stopTargets = new Map<string, NonNullable<ThreadSummary['stopSubagent']>>()
+    for (const parent of threads)
+      for (const agent of this.threads.get(parent.id)?.projection?.subagents ?? []) {
+        if (!this.stoppableSubagent(agent)) continue
+        const childId = agent.remoteChild?.threadId ?? agent.childThreadId
+        if (
+          childId &&
+          (!agent.remoteChild || environmentOf(childId) === agent.remoteChild.environmentId)
+        )
+          stopTargets.set(childId, { threadId: parent.id, subagentId: agent.id })
+      }
+    const accepted = activeThreadId ? this.acceptedMessages.get(activeThreadId) : undefined
+    const acceptedRun = accepted
+      ? projection?.runs.find((run) => run.userMessageId === accepted.messageId)
+      : undefined
+    const observedActive = threadActiveRun(projection)
+    const acknowledgedWorking =
+      accepted &&
+      !observedActive &&
+      !(
+        acceptedRun &&
+        ['completed', 'failed', 'cancelled', 'interrupted', 'rolled_back'].includes(
+          acceptedRun.status,
+        )
+      )
+        ? accepted
+        : undefined
+    if (accepted && !acknowledgedWorking && activeThreadId)
+      this.acceptedMessages.delete(activeThreadId)
     return {
-      peerLinks: this.peerLinksSnapshot(), linkRequestPeers: this.peerLinksSnapshot(activeThreadId),
+      peerLinks: this.peerLinksSnapshot(),
+      linkRequestPeers: this.peerLinksSnapshot(activeThreadId),
       ...(acknowledgedWorking ? { acknowledgedWorking } : {}),
       ...(this.worktrees ? { worktrees: this.worktrees.snapshot() } : {}),
       ...(viewId === SIDEBAR_VIEW_ID ? { machineCheckouts: this.sidebarMachineCheckouts() } : {}),
-      revision: this.revision, clipboardNonce: this.clipboardNonce, phase: this.phase, home: this.options.home,
-      connectionSetup: { ...this.setup, ...(this.connectionProblem ? { problem: this.connectionProblem } : {}) },
+      ...(viewId === SIDEBAR_VIEW_ID && this.options.sidebarNavigation
+        ? { sidebarChat: this.sidebarChat }
+        : {}),
+      ...(() => {
+        const access = this.conversations.access(viewId)
+        return access ? { access } : {}
+      })(),
+      revision: this.revision,
+      clipboardNonce: this.clipboardNonce,
+      phase: this.phase,
+      home: this.options.home,
+      connectionSetup: {
+        ...this.setup,
+        ...(this.connectionProblem ? { problem: this.connectionProblem } : {}),
+      },
       searchPreferences: this.searchPreferences,
-      ...(this.sessionSearches.get(viewId) ? { sessionSearch: this.sessionSearches.get(viewId)!.state } : {}),
-      workspaceRoots: this.workspaceRoots(), messageNavigation: resolveMessageNavigation(this.options.messageNavigation?.()), sendShortcut: resolveSendShortcut(this.options.sendShortcut?.()), taskDefaultSpeed: resolveTaskDefaultSpeed(this.options.taskDefaultSpeed?.()), usagePanelAccounts: resolveAccountsDisplay(this.options.usagePanelAccounts?.() ?? this.usagePanelAccounts),
-      dateFormat: resolveDateFormat(this.options.dateFormat?.()), timeFormat: resolveTimeFormat(this.options.timeFormat?.()), appearance: resolveAppearance(this.options.appearance?.() ?? DEFAULT_APPEARANCE),
+      ...(this.sessionSearches.get(viewId)
+        ? { sessionSearch: this.sessionSearches.get(viewId)!.state }
+        : {}),
+      workspaceRoots: this.workspaceRoots(),
+      messageNavigation: resolveMessageNavigation(this.options.messageNavigation?.()),
+      sendShortcut: resolveSendShortcut(this.options.sendShortcut?.()),
+      taskDefaultSpeed: resolveTaskDefaultSpeed(this.options.taskDefaultSpeed?.()),
+      usagePanelAccounts: resolveAccountsDisplay(
+        this.options.usagePanelAccounts?.() ?? this.usagePanelAccounts,
+      ),
+      dateFormat: resolveDateFormat(this.options.dateFormat?.()),
+      timeFormat: resolveTimeFormat(this.options.timeFormat?.()),
+      appearance: resolveAppearance(this.options.appearance?.() ?? DEFAULT_APPEARANCE),
       ...(this.notice ? { notice: this.notice } : {}),
-      ...((activeThreadId ? this.configForThread(activeThreadId) : this.draftConfig(view))?.managedPolicy ? { managedPolicy: (activeThreadId ? this.configForThread(activeThreadId) : this.draftConfig(view))!.managedPolicy } : {}),
-      ...(this.client.config?.managedPolicy ? { localManagedPolicy: this.client.config.managedPolicy } : {}),
-      ...(descriptor ? { environment: { environmentId: descriptor.environmentId, label: this.localLabel() ?? descriptor.label, serverVersion: descriptor.serverVersion } } : {}),
+      ...((activeThreadId ? this.configForThread(activeThreadId) : this.draftConfig(view))
+        ?.managedPolicy
+        ? {
+            managedPolicy: (activeThreadId
+              ? this.configForThread(activeThreadId)
+              : this.draftConfig(view))!.managedPolicy,
+          }
+        : {}),
+      ...(this.client.config?.managedPolicy
+        ? { localManagedPolicy: this.client.config.managedPolicy }
+        : {}),
+      ...(descriptor
+        ? {
+            environment: {
+              environmentId: descriptor.environmentId,
+              label: this.localLabel() ?? descriptor.label,
+              serverVersion: descriptor.serverVersion,
+            },
+          }
+        : {}),
       // The active conversation's own machine, which may be a paired remote one: features its server must support check this.
-      ...(() => { const own = activeThreadId ? this.configForThread(activeThreadId)?.environment : undefined; return own ? { conversationServerVersion: own.serverVersion } : {}; })(),
-      scheduledTasks: { loading: this.scheduledTasksLoading, ...(this.scheduledTaskError ? { error: this.scheduledTaskError } : {}), tasks: (() => { const origins = this.options.taskOrigins?.(); return this.scheduledTasks.filter((task) => this.visibleProjects().some((project) => project.id === task.projectId)).map((task) => {
-        const association = origins?.find((origin) => origin.environmentId === descriptor?.environmentId && origin.projectId === task.projectId && origin.taskId === task.id);
-        const serverOrigin = typeof task.originThreadId === "string" && this.findThread(task.originThreadId)?.projectId === task.projectId ? task.originThreadId : null;
-        return { ...task, editVersion: taskEditVersion(task), originThreadId: association ? association.threadId : serverOrigin, originKnown: !!association || serverOrigin !== null };
-      }); })() },
-      projects: this.visibleProjects().map((project) => { const remote = this.remoteProject(project.id);
-        return { id: project.id, title: project.title, workspaceRoot: project.workspaceRoot, ...(remote ? { environmentLabel: remote.label, environmentId: remote.environmentId } : {}) }; }),
-      ...(activeThreadId && this.remoteThread(activeThreadId) ? { remoteSession: this.remoteThread(activeThreadId)! } : {}),
+      ...(() => {
+        const own = activeThreadId ? this.configForThread(activeThreadId)?.environment : undefined
+        return own ? { conversationServerVersion: own.serverVersion } : {}
+      })(),
+      scheduledTasks: {
+        loading: this.scheduledTasksLoading,
+        ...(this.scheduledTaskError ? { error: this.scheduledTaskError } : {}),
+        tasks: (() => {
+          const origins = this.options.taskOrigins?.()
+          return Array.from(
+            this.scheduledTasks.filter((task) =>
+              this.visibleProjects().some((project) => project.id === task.projectId),
+            ),
+            (task) => {
+              const association = origins?.find(
+                (origin) =>
+                  origin.environmentId === descriptor?.environmentId &&
+                  origin.projectId === task.projectId &&
+                  origin.taskId === task.id,
+              )
+              const serverOrigin =
+                typeof task.originThreadId === 'string' &&
+                this.findThread(task.originThreadId)?.projectId === task.projectId
+                  ? task.originThreadId
+                  : null
+              return {
+                ...task,
+                editVersion: taskEditVersion(task),
+                originThreadId: association ? association.threadId : serverOrigin,
+                originKnown: !!association || serverOrigin !== null,
+              }
+            },
+          )
+        })(),
+      },
+      projects: Array.from(this.visibleProjects(), (project) => {
+        const remote = this.remoteProject(project.id)
+        return {
+          id: project.id,
+          title: project.title,
+          workspaceRoot: project.workspaceRoot,
+          ...(remote
+            ? { environmentLabel: remote.label, environmentId: remote.environmentId }
+            : {}),
+        }
+      }),
+      ...(activeThreadId && this.remoteThread(activeThreadId)
+        ? { remoteSession: this.remoteThread(activeThreadId)! }
+        : {}),
       ...this.environmentsSection(),
-      ...(() => { const projectMachines = viewId === SIDEBAR_VIEW_ID ? this.projectMachines() : undefined; return projectMachines ? { projectMachines } : {}; })(),
-      threads: this.threadList(threads, { now, visibleThreadIds, environmentOf, stopTargets, delegatedChildren, descriptor, hiddenKeys, subagentActivity }),
+      ...(() => {
+        const projectMachines = viewId === SIDEBAR_VIEW_ID ? this.projectMachines() : undefined
+        return projectMachines ? { projectMachines } : {}
+      })(),
+      threads: this.threadList(threads, {
+        now,
+        visibleThreadIds,
+        environmentOf,
+        stopTargets,
+        delegatedChildren,
+        descriptor,
+        hiddenKeys,
+        subagentActivity,
+      }),
       // A new conversation offers its chosen machine's providers.
-      providers: (activeThreadId ? this.configForThread(activeThreadId) : this.draftConfig(view))?.providers ?? [],
-      archiveLoaded: this.archive !== null, archiveLoading: this.archiveLoad !== null, ...(this.archiveError ? { archiveError: this.archiveError } : {}),
+      providers:
+        (activeThreadId ? this.configForThread(activeThreadId) : this.draftConfig(view))
+          ?.providers ?? [],
+      archiveLoaded: this.archive !== null,
+      archiveLoading: this.archiveLoad !== null,
+      ...(this.archiveError ? { archiveError: this.archiveError } : {}),
       usageLimitSources: this.client.config?.usageLimitSources ?? [],
       favoriteModels: modelPreferences.favoriteModels,
       providerModelPreferences: modelPreferences.providerModelPreferences,
@@ -3460,180 +7274,417 @@ export class HostState {
       // building and pushing it there costs a full row mapping and the largest field in the
       // payload for nothing. Its activeThreadId still stands, which is what the usage meter and
       // the selected-row highlight need.
-      transcript: projection && !sessionsOnly ? this.sharedTranscript(activeThreadId, () => this.projectQuestionHistory(projection).filter((row) => !turnItemIsWorkspacePreparation(row.item)).map((row) => {
-        const source = this.threads.get(row.sourceThreadId)?.projection ?? projection;
-        const status = row.item.type === "checkpoint" && row.item.runId ? indexBy(source.runs, "id", (run) => run.id as string).get(row.item.runId)?.status : undefined;
-        const agent = row.item.type === "subagent" ? source.subagents.find(agent => agent.id === (row.item as Extract<OrchestrationV2TurnItem, { type: "subagent" }>).subagentId) : undefined;
-        return this.stableRow({ ...(agent && this.stoppableSubagent(agent) ? { stopSubagent: { threadId: row.sourceThreadId, subagentId: agent.id } } : {}), key: `${row.sourceThreadId}:${row.sourceItemId}`, sourceThreadId: row.sourceThreadId, sourceItemId: row.sourceItemId, visibility: row.visibility,
-          ...this.presentItem(row.item), canFork: visibleThreadIds.has(row.sourceThreadId) && this.canForkRow(projection, row, threadById),
-          ...(status ? { checkpointRunStatus: status } : {}),
-          ...this.transcriptRevertFields(projection, row, activeThreadId, threadById),
-        });
-      })) : [],
-      pending: projection ? { ...derivePendingThreadRequests(projection), secrets: derivePendingSecretRequests(projection.visibleTurnItems), ...unansweredUserInputIds(projection) } : { approvals: [], userInputs: [], secrets: [] },
-      ...(() => { const rows = this.childApprovalRows(activeThreadId); return rows.length ? { childRequests: rows } : {}; })(),
-      history: { hasMore: state?.history.hasMoreHistory ?? false, loading: state?.history.loading ?? false, error: state?.history.error ?? null },
-      threadLoading: state?.loading ?? false, sending: view.sending,
+      transcript:
+        projection && !sessionsOnly
+          ? this.sharedTranscript(activeThreadId, () =>
+              this.projectQuestionHistory(projection)
+                .filter((row) => !turnItemIsWorkspacePreparation(row.item))
+                .map((row) => {
+                  const source = this.threads.get(row.sourceThreadId)?.projection ?? projection
+                  const status =
+                    row.item.type === 'checkpoint' && row.item.runId
+                      ? indexBy(source.runs, 'id', (run) => run.id as string).get(row.item.runId)
+                          ?.status
+                      : undefined
+                  const { item } = row
+                  const agent =
+                    item.type === 'subagent'
+                      ? source.subagents.find((candidate) => candidate.id === item.subagentId)
+                      : undefined
+                  return this.stableRow({
+                    ...(agent && this.stoppableSubagent(agent)
+                      ? { stopSubagent: { threadId: row.sourceThreadId, subagentId: agent.id } }
+                      : {}),
+                    key: `${row.sourceThreadId}:${row.sourceItemId}`,
+                    sourceThreadId: row.sourceThreadId,
+                    sourceItemId: row.sourceItemId,
+                    visibility: row.visibility,
+                    ...this.presentItem(row.item),
+                    canFork:
+                      visibleThreadIds.has(row.sourceThreadId) &&
+                      this.canForkRow(projection, row, threadById),
+                    ...(status ? { checkpointRunStatus: status } : {}),
+                    ...this.transcriptRevertFields(projection, row, activeThreadId, threadById),
+                  })
+                }),
+            )
+          : [],
+      pending: projection
+        ? {
+            ...derivePendingThreadRequests(projection),
+            secrets: derivePendingSecretRequests(projection.visibleTurnItems),
+            ...unansweredUserInputIds(projection),
+          }
+        : { approvals: [], userInputs: [], secrets: [] },
+      ...(() => {
+        const rows = this.childApprovalRows(activeThreadId)
+        return rows.length ? { childRequests: rows } : {}
+      })(),
+      history: {
+        hasMore: state?.history.hasMoreHistory ?? false,
+        loading: state?.history.loading ?? false,
+        error: state?.history.error ?? null,
+      },
+      threadLoading: state?.loading ?? false,
+      sending: view.sending,
       // Offered only while the composer is empty of its own text; a draft is the user's own intent.
       ...(state?.promptSuggestion ? { promptSuggestion: state.promptSuggestion } : {}),
-    };
+    }
   }
   private async loadScheduledTasks(): Promise<void> {
-    const generation = ++this.scheduledGeneration;
-    await this.scheduledSubscription?.(); this.scheduledSubscription = null;
-    this.scheduledTasksLoading = true; this.scheduledTaskError = undefined; this.scheduleEmit();
+    const generation = ++this.scheduledGeneration
+    await this.scheduledSubscription?.()
+    this.scheduledSubscription = null
+    this.scheduledTasksLoading = true
+    this.scheduledTaskError = undefined
+    this.scheduleEmit()
     try {
-      const result = await this.client.listScheduledTasks();
-      if (generation !== this.scheduledGeneration || this.disposed) return;
-      this.scheduledTasks = result.tasks; this.scheduledTasksLoading = false;
-      this.scheduledSubscription = await this.client.subscribeScheduledTasks((tasks) => {
-        if (generation !== this.scheduledGeneration || this.disposed) return;
-        this.scheduledTasks = tasks; this.scheduledTaskError = undefined; this.scheduleEmit();
-      }, () => { if (generation === this.scheduledGeneration) { this.scheduledTaskError = "Task updates disconnected. Refresh to reconnect."; this.scheduleEmit(); } });
-    } catch (cause) { if (generation === this.scheduledGeneration) { this.scheduledTasksLoading = false; this.scheduledTaskError = `Scheduled tasks unavailable: ${describeError(cause)}`; } }
-    this.scheduleEmit();
-  }
-  refreshScheduledTasks(): Promise<void> { return this.enqueue(() => this.loadScheduledTasks()); }
-  scheduledTaskEditorRequest(input: Record<string, unknown>): ScheduledTaskEditorRequest {
-    const projectId = input.projectId;
-    if (typeof projectId !== "string" || !this.visibleProjects().some((project) => project.id === projectId)) throw new Error("Project is not available in this workspace.");
-    if (input.taskId !== undefined) {
-      if (typeof input.taskId !== "string" || !this.scheduledTasks.some((task) => task.id === input.taskId && task.projectId === projectId)) throw new Error("Task no longer exists in this project.");
-      return { taskId: input.taskId, projectId };
+      const result = await this.client.listScheduledTasks()
+      if (generation !== this.scheduledGeneration || this.disposed) return
+      this.scheduledTasks = result.tasks
+      this.scheduledTasksLoading = false
+      this.scheduledSubscription = await this.client.subscribeScheduledTasks(
+        (tasks) => {
+          if (generation !== this.scheduledGeneration || this.disposed) return
+          this.scheduledTasks = tasks
+          this.scheduledTaskError = undefined
+          this.scheduleEmit()
+        },
+        () => {
+          if (generation === this.scheduledGeneration) {
+            this.scheduledTaskError = 'Task updates disconnected. Refresh to reconnect.'
+            this.scheduleEmit()
+          }
+        },
+      )
+    } catch (cause) {
+      if (generation === this.scheduledGeneration) {
+        this.scheduledTasksLoading = false
+        this.scheduledTaskError = `Scheduled tasks unavailable: ${describeError(cause)}`
+      }
     }
-    if (input.originThreadId !== undefined && (typeof input.originThreadId !== "string" || this.findThread(input.originThreadId)?.projectId !== projectId)) throw new Error("Origin session is not available in this project.");
-    return { projectId, ...(typeof input.originThreadId === "string" ? { originThreadId: input.originThreadId } : {}) };
+    this.scheduleEmit()
+  }
+  refreshScheduledTasks(): Promise<void> {
+    return this.enqueue(() => this.loadScheduledTasks())
+  }
+  scheduledTaskEditorRequest(input: Record<string, unknown>): ScheduledTaskEditorRequest {
+    const projectId = input.projectId
+    if (
+      typeof projectId !== 'string' ||
+      !this.visibleProjects().some((project) => project.id === projectId)
+    )
+      throw new Error('Project is not available in this workspace.')
+    if (input.taskId !== undefined) {
+      if (
+        typeof input.taskId !== 'string' ||
+        !this.scheduledTasks.some(
+          (task) => task.id === input.taskId && task.projectId === projectId,
+        )
+      )
+        throw new Error('Task no longer exists in this project.')
+      return { taskId: input.taskId, projectId }
+    }
+    if (
+      input.originThreadId !== undefined &&
+      (typeof input.originThreadId !== 'string' ||
+        this.findThread(input.originThreadId)?.projectId !== projectId)
+    )
+      throw new Error('Origin session is not available in this project.')
+    return {
+      projectId,
+      ...(typeof input.originThreadId === 'string' ? { originThreadId: input.originThreadId } : {}),
+    }
   }
   private async freshTask(id: string, projectId: string): Promise<ScheduledTask> {
-    if (this.phase !== "ready" || !this.visibleProjects().some((project) => project.id === projectId)) throw new Error("Project is not available in this workspace.");
-    const result = await this.client.listScheduledTasks(); this.scheduledTasks = result.tasks; this.scheduleEmit();
-    const task = result.tasks.find((task) => task.id === id && task.projectId === projectId);
-    if (!task) throw new Error("Task no longer exists in this project.");
-    return task;
+    if (
+      this.phase !== 'ready' ||
+      !this.visibleProjects().some((project) => project.id === projectId)
+    )
+      throw new Error('Project is not available in this workspace.')
+    const result = await this.client.listScheduledTasks()
+    this.scheduledTasks = result.tasks
+    this.scheduleEmit()
+    const task = result.tasks.find(
+      (candidate) => candidate.id === id && candidate.projectId === projectId,
+    )
+    if (!task) throw new Error('Task no longer exists in this project.')
+    return task
   }
   saveScheduledTask(input: Record<string, unknown>): Promise<void> {
     return this.enqueue(async () => {
-      const projectId = input.projectId;
-      if (this.phase !== "ready" || typeof projectId !== "string" || !this.visibleProjects().some((project) => project.id === projectId)) throw new Error("Project is not available in this workspace.");
-      if (typeof input.id !== "string" || !input.id || typeof input.existing !== "boolean") throw new Error("Invalid task identity.");
-      const previous = input.existing ? await this.freshTask(input.id, projectId) : undefined;
-      if (previous && input.editVersion !== taskEditVersion(previous)) throw new Error("Task changed elsewhere. Reopen it to load the latest settings; your draft has been kept.");
-      if (previous && !supportedSchedule(previous.schedule)) throw new Error("This task uses a newer schedule. Edit it in T3 Web.");
+      const projectId = input.projectId
+      if (
+        this.phase !== 'ready' ||
+        typeof projectId !== 'string' ||
+        !this.visibleProjects().some((project) => project.id === projectId)
+      )
+        throw new Error('Project is not available in this workspace.')
+      if (typeof input.id !== 'string' || !input.id || typeof input.existing !== 'boolean')
+        throw new Error('Invalid task identity.')
+      const previous = input.existing ? await this.freshTask(input.id, projectId) : undefined
+      if (previous && input.editVersion !== taskEditVersion(previous))
+        throw new Error(
+          'Task changed elsewhere. Reopen it to load the latest settings; your draft has been kept.',
+        )
+      if (previous && !supportedSchedule(previous.schedule))
+        throw new Error('This task uses a newer schedule. Edit it in T3 Web.')
       if (!previous) {
-        const tasks = await this.client.listScheduledTasks();
-        if (tasks.tasks.some((task) => task.id === input.id)) throw new Error("Task already exists. Reopen it before editing.");
+        const tasks = await this.client.listScheduledTasks()
+        if (tasks.tasks.some((task) => task.id === input.id))
+          throw new Error('Task already exists. Reopen it before editing.')
       }
-      const selection = Schema.decodeUnknownSync(ModelSelectionSchema)(input.modelSelection);
-      const provider = this.client.config?.providers.find((provider) => provider.instanceId === selection.instanceId);
-      const model = provider?.models.find((model) => model.slug === selection.model);
-      if (provider && !isManagedDriverAllowed(this.client.config?.managedPolicy, provider.driver)) throw new Error(managedPolicyDeniedMessage(this.client.config!.managedPolicy!.organization, `${provider.driver} providers`));
-      if (!provider?.enabled || !provider.installed || provider.availability === "unavailable" || !model) throw new Error("Choose an available model for this task.");
-      const changedModel = !previous || previous.modelSelection.instanceId !== selection.instanceId || previous.modelSelection.model !== selection.model;
+      const selection = Schema.decodeUnknownSync(ModelSelectionSchema)(input.modelSelection)
+      const provider = this.client.config?.providers.find(
+        (candidate) => candidate.instanceId === selection.instanceId,
+      )
+      const model = provider?.models.find((candidate) => candidate.slug === selection.model)
+      if (provider && !isManagedDriverAllowed(this.client.config?.managedPolicy, provider.driver))
+        throw new Error(
+          managedPolicyDeniedMessage(
+            this.client.config!.managedPolicy!.organization,
+            `${provider.driver} providers`,
+          ),
+        )
+      if (
+        !provider?.enabled ||
+        !provider.installed ||
+        provider.availability === 'unavailable' ||
+        !model
+      )
+        throw new Error('Choose an available model for this task.')
+      const changedModel =
+        !previous ||
+        previous.modelSelection.instanceId !== selection.instanceId ||
+        previous.modelSelection.model !== selection.model
       for (const option of selection.options ?? []) {
-        if (!changedModel && previous.modelSelection.options?.some((saved) => saved.id === option.id && saved.value === option.value)) continue;
-        const descriptor = model.capabilities?.optionDescriptors?.find((entry) => entry.id === option.id);
-        if (descriptor?.type === "select" && typeof option.value === "string" && descriptor.promptInjectedValues?.includes(option.value)) throw new Error("This effort is controlled by prompt text. Choose a supported task effort instead.");
-        if (!(descriptor?.type === "boolean" ? typeof option.value === "boolean" : descriptor?.type === "select" && descriptor.options.some((entry) => entry.id === option.value))) throw new Error("Choose an advertised model option.");
+        if (
+          !changedModel &&
+          previous.modelSelection.options?.some(
+            (saved) => saved.id === option.id && saved.value === option.value,
+          )
+        )
+          continue
+        const descriptor = model.capabilities?.optionDescriptors?.find(
+          (entry) => entry.id === option.id,
+        )
+        if (
+          descriptor?.type === 'select' &&
+          typeof option.value === 'string' &&
+          descriptor.promptInjectedValues?.includes(option.value)
+        )
+          throw new Error(
+            'This effort is controlled by prompt text. Choose a supported task effort instead.',
+          )
+        if (
+          !(descriptor?.type === 'boolean'
+            ? typeof option.value === 'boolean'
+            : descriptor?.type === 'select' &&
+              descriptor.options.some((entry) => entry.id === option.value))
+        )
+          throw new Error('Choose an advertised model option.')
       }
-      const target = input.threadId;
-      if (target !== null && (typeof target !== "string" || target !== previous?.threadId && this.findThread(target)?.projectId !== projectId)) throw new Error("Result session is not available in this project.");
-      const origin = previous ? undefined : this.scheduledTaskEditorRequest({ projectId, ...(input.originThreadId ? { originThreadId: input.originThreadId } : {}) });
+      const target = input.threadId
+      if (
+        target !== null &&
+        (typeof target !== 'string' ||
+          (target !== previous?.threadId && this.findThread(target)?.projectId !== projectId))
+      )
+        throw new Error('Result session is not available in this project.')
+      const origin = previous
+        ? undefined
+        : this.scheduledTaskEditorRequest({
+            projectId,
+            ...(input.originThreadId ? { originThreadId: input.originThreadId } : {}),
+          })
       // Only allow form-owned fields to override the fresh record; retain modes, attribution and newer server fields.
-      const payload = Schema.decodeUnknownSync(ScheduledTaskUpsertInput)({ ...previous, id: input.id,
-        requireExisting: input.existing, commandId: `vscode-task-${input.id}-${randomUUID()}`,
-        title: input.title, prompt: input.prompt, enabled: input.enabled, schedule: input.schedule, projectId,
-        threadId: target, ...(target === null && previous?.threadId ? { unbindThread: true } : {}), workspaceStrategy: input.workspaceStrategy ?? previous?.workspaceStrategy ?? { type: "root" },
-        modelSelection: selection, runtimeMode: previous?.runtimeMode ?? this.compatibleRuntimeMode(selection, "full-access"),
-        interactionMode: previous?.interactionMode ?? "default", createdBy: previous?.createdBy ?? "user", creationSource: previous?.creationSource ?? "web" });
-      const webhookDenial = managedCapabilityDenial(this.client.config?.managedPolicy, "webhookTasks");
-      if (payload.enabled && payload.schedule.type === "webhook" && webhookDenial) throw new Error(webhookDenial);
-      const modeDenial = payload.enabled && payload.threadId === null ? managedRuntimeModeDenial(this.client.config?.managedPolicy, payload.runtimeMode) : undefined;
-      if (modeDenial) throw new Error(modeDenial);
-      if (previous && provider.supportedRuntimeModes?.length && !provider.supportedRuntimeModes.includes(previous.runtimeMode)) throw new Error("This model cannot keep the task's permission mode. Choose a compatible provider.");
+      const payload = Schema.decodeUnknownSync(ScheduledTaskUpsertInput)({
+        ...previous,
+        id: input.id,
+        requireExisting: input.existing,
+        commandId: `vscode-task-${input.id}-${randomUUID()}`,
+        title: input.title,
+        prompt: input.prompt,
+        enabled: input.enabled,
+        schedule: input.schedule,
+        projectId,
+        threadId: target,
+        ...(target === null && previous?.threadId ? { unbindThread: true } : {}),
+        workspaceStrategy: input.workspaceStrategy ??
+          previous?.workspaceStrategy ?? { type: 'root' },
+        modelSelection: selection,
+        runtimeMode: previous?.runtimeMode ?? this.compatibleRuntimeMode(selection, 'full-access'),
+        interactionMode: previous?.interactionMode ?? 'default',
+        createdBy: previous?.createdBy ?? 'user',
+        creationSource: previous?.creationSource ?? 'web',
+      })
+      const webhookDenial = managedCapabilityDenial(
+        this.client.config?.managedPolicy,
+        'webhookTasks',
+      )
+      if (payload.enabled && payload.schedule.type === 'webhook' && webhookDenial)
+        throw new Error(webhookDenial)
+      const modeDenial =
+        payload.enabled && payload.threadId === null
+          ? managedRuntimeModeDenial(this.client.config?.managedPolicy, payload.runtimeMode)
+          : undefined
+      if (modeDenial) throw new Error(modeDenial)
+      if (
+        previous &&
+        provider.supportedRuntimeModes?.length &&
+        !provider.supportedRuntimeModes.includes(previous.runtimeMode)
+      )
+        throw new Error(
+          "This model cannot keep the task's permission mode. Choose a compatible provider.",
+        )
       if (origin) {
-        if (!this.options.saveTaskOrigin) throw new Error("Task origin storage is unavailable.");
-        await this.options.saveTaskOrigin({ environmentId: this.server!.descriptor.environmentId, projectId, taskId: input.id, threadId: origin.originThreadId ?? null });
+        if (!this.options.saveTaskOrigin) throw new Error('Task origin storage is unavailable.')
+        await this.options.saveTaskOrigin({
+          environmentId: this.server!.descriptor.environmentId,
+          projectId,
+          taskId: input.id,
+          threadId: origin.originThreadId ?? null,
+        })
       }
-      const result = await this.client.upsertScheduledTask(payload);
-      this.scheduledTasks = [...this.scheduledTasks.filter((task) => task.id !== result.task.id), result.task]; this.emit();
-    });
+      const result = await this.client.upsertScheduledTask(payload)
+      this.scheduledTasks = [
+        ...this.scheduledTasks.filter((task) => task.id !== result.task.id),
+        result.task,
+      ]
+      this.emit()
+    })
   }
   async rotateWebhookToken(id: string, projectId: string) {
-    await this.freshTask(id, projectId); const result = await this.client.rotateWebhookToken(id);
-    this.scheduledTasks = this.scheduledTasks.map((task) => task.id === id ? result.task : task); this.emit(); return result;
+    await this.freshTask(id, projectId)
+    const result = await this.client.rotateWebhookToken(id)
+    this.scheduledTasks = this.scheduledTasks.map((task) => (task.id === id ? result.task : task))
+    this.emit()
+    return result
   }
-  async listWebhookDeliveries(id: string, projectId: string) { await this.freshTask(id, projectId); return this.client.listWebhookDeliveries(id); }
-  async getWebhookDelivery(id: string, projectId: string, deliveryId: string) { await this.freshTask(id, projectId); return this.client.getWebhookDelivery(id, deliveryId); }
+  async listWebhookDeliveries(id: string, projectId: string) {
+    await this.freshTask(id, projectId)
+    return this.client.listWebhookDeliveries(id)
+  }
+  async getWebhookDelivery(id: string, projectId: string, deliveryId: string) {
+    await this.freshTask(id, projectId)
+    return this.client.getWebhookDelivery(id, deliveryId)
+  }
   setScheduledTaskEnabled(id: string, projectId: string, enabled: unknown): Promise<void> {
     return this.enqueue(async () => {
-      if (typeof enabled !== "boolean") throw new Error("Invalid enabled setting.");
-      const task = await this.freshTask(id, projectId);
-      const denial = enabled && supportedSchedule(task.schedule) && task.schedule.type === "webhook" ? managedCapabilityDenial(this.client.config?.managedPolicy, "webhookTasks") : undefined;
-      const modeDenial = enabled && task.threadId === null ? managedRuntimeModeDenial(this.client.config?.managedPolicy, task.runtimeMode) : undefined;
-      if (denial ?? modeDenial) throw new Error(denial ?? modeDenial);
-      const result = await this.client.setScheduledTaskEnabled(id, enabled);
-      this.scheduledTasks = this.scheduledTasks.map((task) => task.id === id ? result.task : task); this.emit();
-    });
+      if (typeof enabled !== 'boolean') throw new Error('Invalid enabled setting.')
+      const task = await this.freshTask(id, projectId)
+      const denial =
+        enabled && supportedSchedule(task.schedule) && task.schedule.type === 'webhook'
+          ? managedCapabilityDenial(this.client.config?.managedPolicy, 'webhookTasks')
+          : undefined
+      const modeDenial =
+        enabled && task.threadId === null
+          ? managedRuntimeModeDenial(this.client.config?.managedPolicy, task.runtimeMode)
+          : undefined
+      if (denial ?? modeDenial) throw new Error(denial ?? modeDenial)
+      const result = await this.client.setScheduledTaskEnabled(id, enabled)
+      this.scheduledTasks = this.scheduledTasks.map((candidate) =>
+        candidate.id === id ? result.task : candidate,
+      )
+      this.emit()
+    })
   }
   runScheduledTask(id: string, projectId: string): Promise<void> {
     return this.enqueue(async () => {
-      const task = await this.freshTask(id, projectId);
-      if (task.lastRunStatus === "running") throw new Error("This task is already running.");
-      const result = await this.client.runScheduledTask(id);
-      this.scheduledTasks = this.scheduledTasks.map((task) => task.id === id ? result.task : task); this.emit();
-    });
+      const task = await this.freshTask(id, projectId)
+      if (task.lastRunStatus === 'running') throw new Error('This task is already running.')
+      const result = await this.client.runScheduledTask(id)
+      this.scheduledTasks = this.scheduledTasks.map((candidate) =>
+        candidate.id === id ? result.task : candidate,
+      )
+      this.emit()
+    })
   }
   /**
    * A link that opens this conversation from outside T3 Code (T3 0.1.7). The hosted app hands off
    * to the desktop app, the mobile app, or itself, so it is shareable where the local origin is not.
    */
   threadLink(threadId: string): string {
-    if (!this.server || this.phase !== "ready") throw new Error("Connect to a local T3 Code server first.");
-    const thread = this.findThread(threadId);
-    if (!thread) throw new Error("This conversation is no longer available.");
-    const environmentId = this.remoteThread(threadId)?.environmentId ?? this.server.descriptor.environmentId;
-    return hostedThreadLink({ environmentId: EnvironmentId.make(environmentId), threadId: ThreadId.make(threadId) });
+    if (!this.server || this.phase !== 'ready')
+      throw new Error('Connect to a local T3 Code server first.')
+    const thread = this.findThread(threadId)
+    if (!thread) throw new Error('This conversation is no longer available.')
+    const environmentId =
+      this.remoteThread(threadId)?.environmentId ?? this.server.descriptor.environmentId
+    return hostedThreadLink({
+      environmentId: EnvironmentId.make(environmentId),
+      threadId: ThreadId.make(threadId),
+    })
   }
   webUiUrl(viewId = SIDEBAR_VIEW_ID): string {
-    if (!this.server || this.phase !== "ready") throw new Error("Connect to a local T3 Code server first.");
-    const origin = this.server.runtime?.devUrl || this.server.origin;
-    const url = new URL(origin);
-    if (!['http:', 'https:'].includes(url.protocol)) throw new Error("Invalid T3 web UI address.");
+    if (!this.server || this.phase !== 'ready')
+      throw new Error('Connect to a local T3 Code server first.')
+    const origin = this.server.runtime?.devUrl || this.server.origin
+    const url = new URL(origin)
+    if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Invalid T3 web UI address.')
     // Browser pairing cookies belong to localhost, independently of the RPC origin.
-    if (["127.0.0.1", "[::1]"].includes(url.hostname)) url.hostname = "localhost";
-    const threadId = this.snapshot(viewId).activeThreadId;
+    if (['127.0.0.1', '[::1]'].includes(url.hostname)) url.hostname = 'localhost'
+    const threadId = this.snapshot(viewId).activeThreadId
     // The local web UI routes by environment, so a remote session opens there when that browser has paired the machine too.
-    const environmentId = this.remoteThread(threadId)?.environmentId ?? this.server.descriptor.environmentId;
-    url.pathname = threadId ? `/${encodeURIComponent(environmentId)}/${encodeURIComponent(threadId)}` : "/";
-    url.search = ""; url.hash = "";
-    return url.href;
+    const environmentId =
+      this.remoteThread(threadId)?.environmentId ?? this.server.descriptor.environmentId
+    url.pathname = threadId
+      ? `/${encodeURIComponent(environmentId)}/${encodeURIComponent(threadId)}`
+      : '/'
+    url.search = ''
+    url.hash = ''
+    return url.href
   }
   private setPhase(phase: HostPhase, notice?: string, problem?: ConnectionProblem): void {
-    this.phase = phase; this.notice = notice; this.connectionProblem = problem; this.emit();
+    this.phase = phase
+    this.notice = notice
+    this.connectionProblem = problem
+    this.emit()
   }
   private scheduleEmit(): void {
-    if (this.disposed || this.emitTimer) return;
-    this.emitTimer = setTimeout(() => { this.emitTimer = null; this.emit(); }, 32);
+    if (this.disposed || this.emitTimer) return
+    this.emitTimer = setTimeout(() => {
+      this.emitTimer = null
+      this.emit()
+    }, 32)
   }
   private emit(): void {
-    if (this.disposed) return;
-    this.revision += 1;
-    const outer = this.emitting, outerThreads = this.emitThreads, outerTranscripts = this.emitTranscripts;
-    this.emitting = new Map(); this.emitThreads = null; this.emitTranscripts = new Map();
-    try { for (const [listener, viewId] of this.listeners) listener(this.snapshot(viewId)); }
-    finally { this.emitting = outer; this.emitThreads = outerThreads; this.emitTranscripts = outerTranscripts; }
-    this.scheduleSnoozeWake(); this.updateVisits();
+    if (this.disposed) return
+    this.syncConversations()
+    this.revision += 1
+    const outer = this.emitting,
+      outerThreads = this.emitThreads,
+      outerTranscripts = this.emitTranscripts
+    this.emitting = new Map()
+    this.emitThreads = null
+    this.emitTranscripts = new Map()
+    try {
+      for (const [listener, viewId] of this.listeners) listener(this.snapshot(viewId))
+    } finally {
+      this.emitting = outer
+      this.emitThreads = outerThreads
+      this.emitTranscripts = outerTranscripts
+    }
+    this.scheduleSnoozeWake()
+    this.updateVisits()
   }
   async dispose(): Promise<void> {
-    if (this.worktreeRefreshTimer) clearTimeout(this.worktreeRefreshTimer);
-    if (this.worktreePoll) clearTimeout(this.worktreePoll);
-    this.composerDrafts.dispose();
-    this.disposed = true; this.worktrees?.dispose(); this.client.onClose = null; this.client.onConfig = null;
+    if (this.worktreeRefreshTimer) clearTimeout(this.worktreeRefreshTimer)
+    if (this.worktreePoll) clearTimeout(this.worktreePoll)
+    this.composerDrafts.dispose()
+    this.disposed = true
+    this.worktrees?.dispose()
+    this.client.onClose = null
+    this.client.onConfig = null
     // A session-wide MCP app approval lasts only as long as this host; a reload starts over.
-    clearMcpAppSessionApprovals();
-    this.visits.dispose(); if (this.snoozeWake) clearTimeout(this.snoozeWake.timer);
-    for (const stop of this.cloneStreams.values()) void stop().catch(() => undefined); this.cloneStreams.clear();
-    if (this.emitTimer) clearTimeout(this.emitTimer);
-    await this.stopSubscriptions(); await this.client.disconnect(); this.listeners.clear();
+    clearMcpAppSessionApprovals()
+    this.visits.dispose()
+    if (this.snoozeWake) clearTimeout(this.snoozeWake.timer)
+    for (const stop of this.cloneStreams.values()) void stop().catch(() => undefined)
+    this.cloneStreams.clear()
+    if (this.emitTimer) clearTimeout(this.emitTimer)
+    await this.stopSubscriptions()
+    await this.client.disconnect()
+    this.listeners.clear()
   }
 }

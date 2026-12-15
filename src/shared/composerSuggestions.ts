@@ -1,41 +1,141 @@
 /** T3 composer matching adapted for a textarea and the extension-host bridge. */
-import type { ServerProvider } from "@t3tools/contracts";
-import { getProviderSkillsForSlashMenu, getProviderSlashCommandsForSlashMenu, resolveProviderSkillsForCwd, resolveProviderSlashCommandsForCwd } from "@t3tools/client-runtime/providerSkills";
-import { normalizeSearchQuery, scoreQueryMatch } from "@t3tools/shared/searchRanking";
-import type { ComposerSuggestion, ThreadSummary } from "./bridge.js";
+import type { ServerProvider } from 't3-sdk/contracts'
+import {
+  getProviderSkillsForSlashMenu,
+  getProviderSlashCommandsForSlashMenu,
+  resolveProviderSkillsForCwd,
+  resolveProviderSlashCommandsForCwd,
+} from 't3-sdk/client-runtime/providerSkills'
+import { normalizeSearchQuery, scoreQueryMatch } from 't3-sdk/shared/searchRanking'
+import type { ComposerSuggestion, ThreadSummary } from './bridge.js'
 
 /**
  * Since T3 Code 0.1.10 `/model` is an ordinary slash-command trigger (query "model"), matched against
  * the local /model action in the same list, so the shared detector is used unchanged.
  */
-export { detectComposerTrigger } from "@t3tools/shared/composerTrigger";
-export function slashSuggestions(provider: ServerProvider | undefined, cwd: string | null, query: string, atPromptStart: boolean, sideChats = false): ComposerSuggestion[] {
-  const skills = provider ? getProviderSkillsForSlashMenu(resolveProviderSkillsForCwd(provider, cwd), true) : [];
-  const commands = provider ? getProviderSlashCommandsForSlashMenu(resolveProviderSlashCommandsForCwd(provider, cwd), skills) : [];
+export { detectComposerTrigger } from 't3-sdk/shared/composerTrigger'
+export function slashSuggestions(
+  provider: ServerProvider | undefined,
+  cwd: string | null,
+  query: string,
+  atPromptStart: boolean,
+  sideChats = false,
+): ComposerSuggestion[] {
+  const skills = provider
+    ? getProviderSkillsForSlashMenu(resolveProviderSkillsForCwd(provider, cwd), true)
+    : []
+  const commands = provider
+    ? getProviderSlashCommandsForSlashMenu(
+        resolveProviderSlashCommandsForCwd(provider, cwd),
+        skills,
+        provider.driver,
+      )
+    : []
   const items: ComposerSuggestion[] = [
-    { id: "model", kind: "model", value: "", label: "/model", description: "Switch response model for this thread" },
-    { id: "usage", kind: "usage", value: "", label: "/usage-limits", description: "Show this provider's usage limits" },
-    ...(atPromptStart && sideChats ? [
-      { id: "side", kind: "command" as const, value: "/side ", label: "/side", description: "Ask a side question in a new side chat" },
-      { id: "btw", kind: "command" as const, value: "/btw ", label: "/btw", description: "Same as /side" },
-    ] : []),
-    ...(atPromptStart ? commands.filter((command) => command.name !== "model" && command.name !== "usage-limits" && command.name !== "side" && command.name !== "btw").map((command) => ({ id: `command:${command.name}`, kind: "command" as const, value: `/${command.name} `, label: `/${command.name}`, description: command.description ?? command.input?.hint ?? "Run provider command" })) : []),
-    ...skills.map((skill) => ({ id: `skill:${skill.name}`, kind: "skill" as const, value: `$${skill.name} `, label: `/skill:${skill.name}`, description: skill.shortDescription ?? skill.description ?? (skill.scope ? `${skill.scope} skill` : "") })),
-  ];
-  const normalized = normalizeSearchQuery(query, { trimLeadingPattern: /^\/+/ });
-  if (!normalized) return items;
-  return items.flatMap((item) => {
-    const value = item.label.slice(1).toLowerCase();
-    const score = scoreQueryMatch({ value, query: normalized, exactBase: 0, prefixBase: 2, boundaryBase: 4, includesBase: 6, fuzzyBase: 100, boundaryMarkers: ["-", "_", "/", ":"] });
-    const descriptionScore = scoreQueryMatch({ value: item.description.toLowerCase(), query: normalized, exactBase: 20, prefixBase: 22, boundaryBase: 24, includesBase: 26 });
-    const scores = [score, descriptionScore].filter((value): value is number => value !== null);
-    return scores.length ? [{ item, score: Math.min(...scores) }] : [];
-  }).sort((a, b) => a.score - b.score || a.item.id.localeCompare(b.item.id)).map(({ item }) => item);
+    {
+      id: 'model',
+      kind: 'model',
+      value: '',
+      label: '/model',
+      description: 'Switch response model for this thread',
+    },
+    {
+      id: 'usage',
+      kind: 'usage',
+      value: '',
+      label: '/usage-limits',
+      description: "Show this provider's usage limits",
+    },
+    ...(atPromptStart && sideChats
+      ? [
+          {
+            id: 'side',
+            kind: 'command' as const,
+            value: '/side ',
+            label: '/side',
+            description: 'Ask a side question in a new side chat',
+          },
+          {
+            id: 'btw',
+            kind: 'command' as const,
+            value: '/btw ',
+            label: '/btw',
+            description: 'Same as /side',
+          },
+        ]
+      : []),
+    ...(atPromptStart
+      ? commands
+          .filter(
+            (command) =>
+              command.name !== 'model' &&
+              command.name !== 'usage-limits' &&
+              command.name !== 'side' &&
+              command.name !== 'btw',
+          )
+          .map((command) => ({
+            id: `command:${command.name}`,
+            kind: 'command' as const,
+            value: `/${command.name} `,
+            label: `/${command.name}`,
+            description: command.description ?? command.input?.hint ?? 'Run provider command',
+          }))
+      : []),
+    ...skills.map((skill) => ({
+      id: `skill:${skill.name}`,
+      kind: 'skill' as const,
+      value: `$${skill.name} `,
+      label: `/skill:${skill.name}`,
+      description:
+        skill.shortDescription ?? skill.description ?? (skill.scope ? `${skill.scope} skill` : ''),
+    })),
+  ]
+  const normalized = normalizeSearchQuery(query, { trimLeadingPattern: /^\/+/ })
+  if (!normalized) return items
+  return items
+    .flatMap((item) => {
+      const value = item.label.slice(1).toLowerCase()
+      const score = scoreQueryMatch({
+        value,
+        query: normalized,
+        exactBase: 0,
+        prefixBase: 2,
+        boundaryBase: 4,
+        includesBase: 6,
+        fuzzyBase: 100,
+        boundaryMarkers: ['-', '_', '/', ':'],
+      })
+      const descriptionScore = scoreQueryMatch({
+        value: item.description.toLowerCase(),
+        query: normalized,
+        exactBase: 20,
+        prefixBase: 22,
+        boundaryBase: 24,
+        includesBase: 26,
+      })
+      const scores = [score, descriptionScore].filter(
+        (inputValue): inputValue is number => inputValue !== null,
+      )
+      return scores.length ? [{ item, score: Math.min(...scores) }] : []
+    })
+    .toSorted((a, b) => a.score - b.score || a.item.id.localeCompare(b.item.id))
+    .map(({ item }) => item)
 }
 /** Like T3's sidebar: title/PR matches precede server-provided message matches. */
-export function searchThreads(threads: ReadonlyArray<ThreadSummary>, query: string, contentIds: ReadonlySet<string>): ThreadSummary[] {
-  const normalized = query.trim().toLowerCase();
-  const title = threads.filter((thread) => [thread.title, ...thread.searchTerms ?? []].some((term) => term.toLowerCase().includes(normalized)));
-  const titleIds = new Set(title.map((thread) => thread.id));
-  return [...title, ...threads.filter((thread) => !titleIds.has(thread.id) && contentIds.has(thread.id))];
+export function searchThreads(
+  threads: ReadonlyArray<ThreadSummary>,
+  query: string,
+  contentIds: ReadonlySet<string>,
+): ThreadSummary[] {
+  const normalized = query.trim().toLowerCase()
+  const title = threads.filter((thread) =>
+    [thread.title, ...(thread.searchTerms ?? [])].some((term) =>
+      term.toLowerCase().includes(normalized),
+    ),
+  )
+  const titleIds = new Set(title.map((thread) => thread.id))
+  return [
+    ...title,
+    ...threads.filter((thread) => !titleIds.has(thread.id) && contentIds.has(thread.id)),
+  ]
 }

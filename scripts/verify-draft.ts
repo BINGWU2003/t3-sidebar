@@ -1,102 +1,180 @@
 /** Verify drafts, independent views and workspace scope against a fresh isolated server; no provider turn runs. */
-import assert from "node:assert/strict";
-import { mkdir, realpath, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join, resolve } from "node:path";
-import { HostState, SIDEBAR_VIEW_ID } from "../src/host/hostState.js";
-import { T3Client } from "../src/host/t3Client.js";
-import type { PairedSession } from "../src/host/pairing.js";
-import type { HostStateSnapshot } from "../src/shared/bridge.js";
+import assert from 'node:assert/strict'
+import { mkdir, realpath, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { HostState, SIDEBAR_VIEW_ID } from '../src/host/hostState.js'
+import { T3Client } from '../src/host/t3Client.js'
+import type { PairedSession } from '../src/host/pairing.js'
+import type { HostStateSnapshot } from '../src/shared/bridge.js'
 
-const flag = process.argv.indexOf("--base-dir");
-if (flag < 0 || !process.argv[flag + 1]) throw new Error("Usage: pnpm exec tsx scripts/verify-draft.ts --base-dir <fresh-isolated-home>");
-const home = await realpath(resolve(process.argv[flag + 1]!));
-const live = await realpath(join(homedir(), ".t3")).catch(() => join(homedir(), ".t3"));
-if (home === live || home.startsWith(`${live}/`)) throw new Error("Verification must not use the live ~/.t3 home.");
-const workspace = join(home, "workspace");
-let session: PairedSession | null = null;
-let pickerCalls = 0;
+const flag = process.argv.indexOf('--base-dir')
+if (flag < 0 || !process.argv[flag + 1])
+  throw new Error('Usage: pnpm exec tsx scripts/verify-draft.ts --base-dir <fresh-isolated-home>')
+const home = await realpath(resolve(process.argv[flag + 1]!))
+const live = await realpath(join(homedir(), '.t3')).catch(() => join(homedir(), '.t3'))
+if (home === live || home.startsWith(`${live}/`))
+  throw new Error('Verification must not use the live ~/.t3 home.')
+const workspace = join(home, 'workspace')
+let session: PairedSession | null = null
+let pickerCalls = 0
 const credentials = {
-  get: async () => session, save: async (next) => { session = next; }, clear: async () => { session = null; },
-} satisfies import("../src/host/sessionStore.js").CredentialStore;
-const host = new HostState({ home, credentials, pickProject: async () => { pickerCalls += 1; return { workspaceRoot: workspace }; } }, new T3Client());
-let scoped: HostState | undefined;
-function waitFor(predicate: (state: HostStateSnapshot) => boolean, viewId = SIDEBAR_VIEW_ID): Promise<HostStateSnapshot> {
-  return new Promise((resolve, reject) => {
-    let off = () => {};
-    const timer = setTimeout(() => { off(); reject(new Error("Timed out waiting for the isolated server's thread projection.")); }, 30_000);
-    off = host.onDidChangeState((state) => { if (predicate(state)) { clearTimeout(timer); queueMicrotask(() => off()); resolve(state); } }, viewId);
-  });
+  get: async () => session,
+  save: async (next) => {
+    session = next
+  },
+  clear: async () => {
+    session = null
+  },
+} satisfies import('../src/host/sessionStore.js').CredentialStore
+const host = new HostState(
+  {
+    home,
+    credentials,
+    pickProject: async () => {
+      pickerCalls += 1
+      return { workspaceRoot: workspace }
+    },
+  },
+  new T3Client(),
+)
+let scoped: HostState | undefined
+function waitFor(
+  predicate: (state: HostStateSnapshot) => boolean,
+  viewId = SIDEBAR_VIEW_ID,
+): Promise<HostStateSnapshot> {
+  return new Promise((done, reject) => {
+    let off: (() => void) | undefined
+    const timer = setTimeout(() => {
+      off?.()
+      reject(new Error("Timed out waiting for the isolated server's thread projection."))
+    }, 30_000)
+    off = host.onDidChangeState((state) => {
+      if (predicate(state)) {
+        clearTimeout(timer)
+        queueMicrotask(() => off?.())
+        done(state)
+      }
+    }, viewId)
+  })
 }
 try {
-  await host.start();
-  const initial = host.snapshot();
-  assert.equal(initial.phase, "ready", initial.notice);
-  assert.equal(initial.threads.length, 0, "Use a fresh isolated server for this verification.");
-  assert.equal(initial.projects.length, 0, "Use a fresh isolated server for this verification.");
-  assert.equal(initial.draft.supportsNoProject, true, "The isolated home must be outside a Git checkout.");
-  const current = initial.draft.modelSelection;
-  assert.ok(current, "Configure an installed provider with models.");
-  const provider = initial.providers.find((entry) => entry.instanceId === current.instanceId)!;
-  const model = provider.models.find((entry) => entry.slug !== current.model) ?? provider.models[0]!;
-  const selection = { instanceId: provider.instanceId, model: model.slug };
-  await host.setModel(undefined, selection);
-  await host.setModes(undefined, { interactionMode: "plan", runtimeMode: provider.supportedRuntimeModes?.includes("full-access") ? "full-access" : initial.draft.runtimeMode });
-  const draft = host.snapshot().draft;
-  assert.equal(host.snapshot().projects.length, 0, "Editing draft controls must not create projects.");
-  const id = await host.newThread();
-  const created = await waitFor((state) => state.activeThreadId === id && !state.threadLoading);
-  const thread = created.threads.find((entry) => entry.id === id)!;
-  assert.deepEqual(thread.modelSelection, selection);
-  assert.equal(thread.runtimeMode, draft.runtimeMode);
-  assert.equal(thread.interactionMode, "plan");
-  assert.equal(created.projects.find((entry) => entry.id === thread.projectId)?.title, "No project");
-  assert.equal(pickerCalls, 0, "No project must not prompt for a folder.");
-  await host.reconnect();
-  const reconnected = await waitFor((state) => state.phase === "ready" && state.activeThreadId === id && !state.threadLoading);
-  assert.deepEqual(reconnected.threads.find((entry) => entry.id === id)?.modelSelection, selection);
-  assert.equal(reconnected.threads.find((entry) => entry.id === id)?.interactionMode, "plan");
-  console.log("PASS: empty-window draft controls, No project creation, model/modes persisted across reconnect; no folder prompt");
-  await mkdir(workspace, { recursive: true });
-  await host.chooseProject();
-  const folderThreadId = await host.newThread();
-  const folderState = await waitFor((state) => state.activeThreadId === folderThreadId && !state.threadLoading);
-  const folderThread = folderState.threads.find((entry) => entry.id === folderThreadId)!;
-  assert.equal(folderState.projects.find((entry) => entry.id === folderThread.projectId)?.workspaceRoot, workspace);
-  assert.equal(folderState.projects.length, 2);
-  assert.equal(folderState.threads.length, 2);
-  assert.equal(pickerCalls, 1);
-  await writeFile(join(home, "verified-draft.json"), JSON.stringify(folderState, null, 2));
-  console.log("PASS: optional folder selection creates a project and keeps No project conversations visible");
-  host.registerView("scratch-tab"); host.registerView("folder-tab"); host.registerView("blank-tab");
-  await host.setModes(undefined, { interactionMode: "plan" }, "blank-tab");
-  await host.selectThread(id, "scratch-tab"); await host.selectThread(folderThreadId, "folder-tab");
-  await waitFor((state) => state.activeThreadId === id && !state.threadLoading, "scratch-tab");
-  const secondFolderId = await host.newThread(folderThread.projectId, "folder-tab");
-  await waitFor((state) => state.activeThreadId === secondFolderId && !state.threadLoading, "folder-tab");
-  assert.equal(host.snapshot().activeThreadId, folderThreadId);
-  assert.equal(host.snapshot("scratch-tab").activeThreadId, id);
-  assert.equal(host.snapshot("blank-tab").activeThreadId, undefined);
-  await host.reconnect();
-  await waitFor((state) => state.activeThreadId === id && !state.threadLoading, "scratch-tab");
-  await waitFor((state) => state.activeThreadId === secondFolderId && !state.threadLoading, "folder-tab");
-  assert.equal(host.snapshot().activeThreadId, folderThreadId);
-  assert.equal(host.snapshot("blank-tab").draft.interactionMode, "plan");
-  await host.removeView("folder-tab");
-  assert.equal(host.snapshot("scratch-tab").activeThreadId, id);
-  assert.equal(host.snapshot().activeThreadId, folderThreadId);
-  console.log("PASS: distinct view selections and a blank Plan draft survive thread creation, reconnect and closing another view");
-  scoped = new HostState({ home, credentials, workspaceRoots: () => [workspace] }, new T3Client());
-  await scoped.start();
-  const scopedState = scoped.snapshot();
-  assert.equal(scopedState.phase, "ready", scopedState.notice);
-  assert.deepEqual(scopedState.projects.map((project) => project.id), [folderThread.projectId]);
-  assert.deepEqual(new Set(scopedState.threads.map((thread) => thread.id)), new Set([folderThreadId, secondFolderId]));
-  assert.equal(scopedState.draft.supportsNoProject, false);
-  await assert.rejects(scoped.selectThread(id), /current workspace/);
-  await scoped.newThread();
-  assert.equal(scoped.snapshot().projects.length, 1);
-  assert.equal(scoped.snapshot().threads.length, 3);
-  assert.ok(scoped.snapshot().threads.every((thread) => thread.projectId === folderThread.projectId));
-  console.log("PASS: an opened folder hides Scratch, rejects outside threads and reuses its existing project for new conversations");
-} finally { await scoped?.dispose(); await host.dispose(); }
+  await host.start()
+  const initial = host.snapshot()
+  assert.equal(initial.phase, 'ready', initial.notice)
+  assert.equal(initial.threads.length, 0, 'Use a fresh isolated server for this verification.')
+  assert.equal(initial.projects.length, 0, 'Use a fresh isolated server for this verification.')
+  assert.equal(
+    initial.draft.supportsNoProject,
+    true,
+    'The isolated home must be outside a Git checkout.',
+  )
+  const current = initial.draft.modelSelection
+  assert.ok(current, 'Configure an installed provider with models.')
+  const provider = initial.providers.find((entry) => entry.instanceId === current.instanceId)!
+  const model = provider.models.find((entry) => entry.slug !== current.model) ?? provider.models[0]!
+  const selection = { instanceId: provider.instanceId, model: model.slug }
+  await host.setModel(undefined, selection)
+  await host.setModes(undefined, {
+    interactionMode: 'plan',
+    runtimeMode: provider.supportedRuntimeModes?.includes('full-access')
+      ? 'full-access'
+      : initial.draft.runtimeMode,
+  })
+  const draft = host.snapshot().draft
+  assert.equal(
+    host.snapshot().projects.length,
+    0,
+    'Editing draft controls must not create projects.',
+  )
+  const id = await host.newThread()
+  const created = await waitFor((state) => state.activeThreadId === id && !state.threadLoading)
+  const thread = created.threads.find((entry) => entry.id === id)!
+  assert.deepEqual(thread.modelSelection, selection)
+  assert.equal(thread.runtimeMode, draft.runtimeMode)
+  assert.equal(thread.interactionMode, 'plan')
+  assert.equal(created.projects.find((entry) => entry.id === thread.projectId)?.title, 'No project')
+  assert.equal(pickerCalls, 0, 'No project must not prompt for a folder.')
+  await host.reconnect()
+  const reconnected = await waitFor(
+    (state) => state.phase === 'ready' && state.activeThreadId === id && !state.threadLoading,
+  )
+  assert.deepEqual(reconnected.threads.find((entry) => entry.id === id)?.modelSelection, selection)
+  assert.equal(reconnected.threads.find((entry) => entry.id === id)?.interactionMode, 'plan')
+  console.log(
+    'PASS: empty-window draft controls, No project creation, model/modes persisted across reconnect; no folder prompt',
+  )
+  await mkdir(workspace, { recursive: true })
+  await host.chooseProject()
+  const folderThreadId = await host.newThread()
+  const folderState = await waitFor(
+    (state) => state.activeThreadId === folderThreadId && !state.threadLoading,
+  )
+  const folderThread = folderState.threads.find((entry) => entry.id === folderThreadId)!
+  assert.equal(
+    folderState.projects.find((entry) => entry.id === folderThread.projectId)?.workspaceRoot,
+    workspace,
+  )
+  assert.equal(folderState.projects.length, 2)
+  assert.equal(folderState.threads.length, 2)
+  assert.equal(pickerCalls, 1)
+  await writeFile(join(home, 'verified-draft.json'), JSON.stringify(folderState, null, 2))
+  console.log(
+    'PASS: optional folder selection creates a project and keeps No project conversations visible',
+  )
+  host.registerView('scratch-tab')
+  host.registerView('folder-tab')
+  host.registerView('blank-tab')
+  await host.setModes(undefined, { interactionMode: 'plan' }, 'blank-tab')
+  await host.selectThread(id, 'scratch-tab')
+  await host.selectThread(folderThreadId, 'folder-tab')
+  await waitFor((state) => state.activeThreadId === id && !state.threadLoading, 'scratch-tab')
+  const secondFolderId = await host.newThread(folderThread.projectId, 'folder-tab')
+  await waitFor(
+    (state) => state.activeThreadId === secondFolderId && !state.threadLoading,
+    'folder-tab',
+  )
+  assert.equal(host.snapshot().activeThreadId, folderThreadId)
+  assert.equal(host.snapshot('scratch-tab').activeThreadId, id)
+  assert.equal(host.snapshot('blank-tab').activeThreadId, undefined)
+  await host.reconnect()
+  await waitFor((state) => state.activeThreadId === id && !state.threadLoading, 'scratch-tab')
+  await waitFor(
+    (state) => state.activeThreadId === secondFolderId && !state.threadLoading,
+    'folder-tab',
+  )
+  assert.equal(host.snapshot().activeThreadId, folderThreadId)
+  assert.equal(host.snapshot('blank-tab').draft.interactionMode, 'plan')
+  await host.removeView('folder-tab')
+  assert.equal(host.snapshot('scratch-tab').activeThreadId, id)
+  assert.equal(host.snapshot().activeThreadId, folderThreadId)
+  console.log(
+    'PASS: distinct view selections and a blank Plan draft survive thread creation, reconnect and closing another view',
+  )
+  scoped = new HostState({ home, credentials, workspaceRoots: () => [workspace] }, new T3Client())
+  await scoped.start()
+  const scopedState = scoped.snapshot()
+  assert.equal(scopedState.phase, 'ready', scopedState.notice)
+  assert.deepEqual(
+    scopedState.projects.map((project) => project.id),
+    [folderThread.projectId],
+  )
+  assert.deepEqual(
+    new Set(scopedState.threads.map((candidate) => candidate.id)),
+    new Set([folderThreadId, secondFolderId]),
+  )
+  assert.equal(scopedState.draft.supportsNoProject, false)
+  await assert.rejects(scoped.selectThread(id), /current workspace/)
+  await scoped.newThread()
+  assert.equal(scoped.snapshot().projects.length, 1)
+  assert.equal(scoped.snapshot().threads.length, 3)
+  assert.ok(
+    scoped.snapshot().threads.every((candidate) => candidate.projectId === folderThread.projectId),
+  )
+  console.log(
+    'PASS: an opened folder hides Scratch, rejects outside threads and reuses its existing project for new conversations',
+  )
+} finally {
+  await scoped?.dispose()
+  await host.dispose()
+}

@@ -1,5 +1,7 @@
 # T3 VSCode — Architecture
 
+This document describes the inherited architecture. See the [T3 Sidebar refactor](plans/sidebar-refactor.md) for the new extension identity, SDK integration, navigation, draft ownership and verification status.
+
 Product name: **T3 VSCode**. Bring T3 Code functionality into VS Code with native theme colors and workspace session management. The feature matrix is reference material, not an approved scope checklist. The approved Sessions sidebar and compact chat designs supersede the original Kimi reskin requirement.
 
 ## 1. Goals & constraints

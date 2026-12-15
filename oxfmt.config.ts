@@ -1,0 +1,28 @@
+import { defineConfig } from 'oxfmt'
+export default defineConfig({
+  endOfLine: 'lf',
+  printWidth: 100,
+  semi: false,
+  singleQuote: true,
+  tabWidth: 2,
+  trailingComma: 'all',
+  useTabs: false,
+  ignorePatterns: [
+    'vendor/**',
+    '**/node_modules/**',
+    'dist*/**',
+    'patches/**',
+    'target-installer/**',
+    'pnpm-lock.yaml',
+    'docs/**',
+    '**/*.md',
+    '**/*.txt',
+    'resources/**',
+    '.vscode/**',
+    '**/*.html',
+    '**/*.svg',
+    '**/*.woff',
+    '**/*.patch',
+    '.t3/**',
+  ],
+})

@@ -1,43 +1,159 @@
-import * as Schema from "effect/Schema";
-import { AssistantCitation, ChatAttachment, ComposerContextId, ResponseContextRecord, ThreadContextRecord } from "@t3tools/contracts";
-import type { ComposerContext } from "./composerContext.js";
-import { isObject } from "./bridge.js";
-import type { DraftAttachment } from "./composerAttachments.js";
+import * as Schema from 'effect/Schema'
+import {
+  AssistantCitation,
+  ChatAttachment,
+  ComposerContextId,
+  ResponseContextRecord,
+  ThreadContextRecord,
+} from 't3-sdk/contracts'
+import type { ComposerContext } from './composerContext.js'
+import { isObject } from './bridge.js'
+import type { DraftAttachment } from './composerAttachments.js'
 
 export interface ViewDraft {
-  readonly text: string; readonly contexts: ReadonlyArray<ComposerContext>; readonly attachments?: ReadonlyArray<DraftAttachment>;
+  readonly text: string
+  readonly contexts: ReadonlyArray<ComposerContext>
+  readonly attachments?: ReadonlyArray<DraftAttachment>
   /** A new conversation's chosen paired machine, kept by the host so a reopened draft returns to it. */
-  readonly environmentId?: string;
+  readonly environmentId?: string
 }
-export interface DraftTransfer { readonly draftKey: string; readonly draft: ViewDraft }
-export function parseDraftTransfer(raw: unknown, expectedKey: string, allowPending = false): DraftTransfer | undefined {
-  if (!isObject(raw) || raw.draft === undefined) return undefined;
-  if (raw.draftKey !== expectedKey) throw new Error("The conversation changed before its draft could be copied. Try opening it again.");
-  if (!isObject(raw.draft) || typeof raw.draft.text !== "string" || !Array.isArray(raw.draft.contexts)) throw new Error("Invalid conversation draft.");
+export interface DraftTransfer {
+  readonly draftKey: string
+  readonly draft: ViewDraft
+}
+
+const position = (positionValue: unknown): positionValue is { line: number; column: number } =>
+  isObject(positionValue) &&
+  Number.isInteger(positionValue.line) &&
+  Number(positionValue.line) > 0 &&
+  Number.isInteger(positionValue.column) &&
+  Number(positionValue.column) > 0
+
+export function parseDraftTransfer(
+  raw: unknown,
+  expectedKey: string,
+  allowPending = false,
+): DraftTransfer | undefined {
+  if (!isObject(raw) || raw.draft === undefined) return undefined
+  if (raw.draftKey !== expectedKey)
+    throw new Error(
+      'The conversation changed before its draft could be copied. Try opening it again.',
+    )
+  if (
+    !isObject(raw.draft) ||
+    typeof raw.draft.text !== 'string' ||
+    !Array.isArray(raw.draft.contexts)
+  )
+    throw new Error('Invalid conversation draft.')
   const contexts = raw.draft.contexts.map((context): ComposerContext => {
-    if (!isObject(context)) throw new Error("Invalid draft context.");
+    if (!isObject(context)) throw new Error('Invalid draft context.')
     // Decoded against the contract, so a draft cannot carry a reply the server would refuse or silently drop.
-    if (context.type === "thread") return { type: "thread", record: Schema.decodeUnknownSync(ThreadContextRecord)(context.record) };
-    if (context.type === "response") return { type: "response", record: Schema.decodeUnknownSync(ResponseContextRecord)(context.record) };
-    if (context.type === "assistant") return { type: "assistant", citation: { ...Schema.decodeUnknownSync(AssistantCitation)(context.citation), ...(isObject(context.citation) && context.citation.author === "user" ? { author: "user" as const } : {}) }, ...(context.contextId !== undefined ? { contextId: Schema.decodeUnknownSync(ComposerContextId)(context.contextId) } : {}) };
-    const position = (raw: unknown) => isObject(raw) && Number.isInteger(raw.line) && Number(raw.line) > 0 && Number.isInteger(raw.column) && Number(raw.column) > 0;
+    if (context.type === 'thread')
+      return {
+        type: 'thread',
+        record: Schema.decodeUnknownSync(ThreadContextRecord)(context.record),
+      }
+    if (context.type === 'response')
+      return {
+        type: 'response',
+        record: Schema.decodeUnknownSync(ResponseContextRecord)(context.record),
+      }
+    if (context.type === 'assistant')
+      return {
+        type: 'assistant',
+        citation: {
+          ...Schema.decodeUnknownSync(AssistantCitation)(context.citation),
+          ...(isObject(context.citation) && context.citation.author === 'user'
+            ? { author: 'user' as const }
+            : {}),
+        },
+        ...(context.contextId !== undefined
+          ? { contextId: Schema.decodeUnknownSync(ComposerContextId)(context.contextId) }
+          : {}),
+      }
+
     // A reference picked from the `@` menu covers a whole file, so it carries neither a range nor a snapshot.
-    const range = context.range === undefined ? undefined : isObject(context.range) && position(context.range.start) && position(context.range.end);
-    if (context.type !== "file" || ![context.uri, context.path, context.label].every((value) => typeof value === "string") || range === false || context.text !== undefined && (typeof context.text !== "string" || range === undefined)) throw new Error("Invalid file reference in draft.");
-    if (context.inlineText !== undefined && (typeof context.inlineText !== "string" || !context.inlineText.startsWith("@") || context.inlineText.length < 2)) throw new Error("Invalid inline file reference.");
-    return context as unknown as ComposerContext;
-  });
-  const attachments = raw.draft.attachments;
-  if (attachments !== undefined && (!Array.isArray(attachments) || attachments.length > 100)) throw new Error("Invalid draft attachments.");
-  const parsed = attachments?.map((value): DraftAttachment => {
-    if (!isObject(value) || typeof value.key !== "string" || typeof value.name !== "string" || typeof value.mimeType !== "string" || !Number.isSafeInteger(value.sizeBytes) || Number(value.sizeBytes) < 1 || value.pending && !allowPending) throw new Error("Wait for attachments to finish uploading before opening this chat.");
-    if (value.previewUrl !== undefined && (typeof value.previewUrl !== "string" || value.previewUrl.length > 14_000_000 || !/^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+=*$/.test(value.previewUrl))) throw new Error("Invalid attachment preview.");
-    return { ...(allowPending && value.pending ? { pending: true } : {}), key: value.key, name: value.name, mimeType: value.mimeType, sizeBytes: Number(value.sizeBytes),
-      ...(value.contextId !== undefined ? { contextId: Schema.decodeUnknownSync(ComposerContextId)(value.contextId) } : {}),
-      ...(typeof value.previewUrl === "string" ? { previewUrl: value.previewUrl } : {}),
-      ...(value.attachment ? { attachment: Schema.decodeUnknownSync(ChatAttachment)(value.attachment) } : {}),
-      ...(typeof value.environmentId === "string" ? { environmentId: value.environmentId } : {}),
-      ...(typeof value.error === "string" ? { error: value.error } : {}) };
-  });
-  return { draftKey: expectedKey, draft: { text: raw.draft.text, contexts, ...(parsed ? { attachments: parsed } : {}), ...(typeof raw.draft.environmentId === "string" ? { environmentId: raw.draft.environmentId } : {}) } };
+    const range =
+      context.range === undefined
+        ? undefined
+        : isObject(context.range) &&
+          position(context.range.start) &&
+          position(context.range.end) && { start: context.range.start, end: context.range.end }
+    if (
+      context.type !== 'file' ||
+      typeof context.uri !== 'string' ||
+      typeof context.path !== 'string' ||
+      typeof context.label !== 'string' ||
+      range === false ||
+      (context.text !== undefined && (typeof context.text !== 'string' || range === undefined))
+    )
+      throw new Error('Invalid file reference in draft.')
+    if (
+      context.inlineText !== undefined &&
+      (typeof context.inlineText !== 'string' ||
+        !context.inlineText.startsWith('@') ||
+        context.inlineText.length < 2)
+    )
+      throw new Error('Invalid inline file reference.')
+    return {
+      type: 'file',
+      uri: context.uri,
+      path: context.path,
+      label: context.label,
+      ...(range ? { range } : {}),
+      ...(context.text !== undefined ? { text: context.text } : {}),
+      ...(context.inlineText !== undefined ? { inlineText: context.inlineText } : {}),
+    }
+  })
+  const attachments = raw.draft.attachments
+  if (attachments !== undefined && (!Array.isArray(attachments) || attachments.length > 100))
+    throw new Error('Invalid draft attachments.')
+  const parsed =
+    attachments &&
+    Array.from(attachments, (value): DraftAttachment => {
+      if (
+        !isObject(value) ||
+        typeof value.key !== 'string' ||
+        typeof value.name !== 'string' ||
+        typeof value.mimeType !== 'string' ||
+        !Number.isSafeInteger(value.sizeBytes) ||
+        Number(value.sizeBytes) < 1 ||
+        (value.pending && !allowPending)
+      )
+        throw new Error('Wait for attachments to finish uploading before opening this chat.')
+      if (
+        value.previewUrl !== undefined &&
+        (typeof value.previewUrl !== 'string' ||
+          value.previewUrl.length > 14_000_000 ||
+          !/^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+=*$/.test(value.previewUrl))
+      )
+        throw new Error('Invalid attachment preview.')
+      return {
+        ...(allowPending && value.pending ? { pending: true } : {}),
+        key: value.key,
+        name: value.name,
+        mimeType: value.mimeType,
+        sizeBytes: Number(value.sizeBytes),
+        ...(value.contextId !== undefined
+          ? { contextId: Schema.decodeUnknownSync(ComposerContextId)(value.contextId) }
+          : {}),
+        ...(typeof value.previewUrl === 'string' ? { previewUrl: value.previewUrl } : {}),
+        ...(value.attachment
+          ? { attachment: Schema.decodeUnknownSync(ChatAttachment)(value.attachment) }
+          : {}),
+        ...(typeof value.environmentId === 'string' ? { environmentId: value.environmentId } : {}),
+        ...(typeof value.error === 'string' ? { error: value.error } : {}),
+      }
+    })
+  return {
+    draftKey: expectedKey,
+    draft: {
+      text: raw.draft.text,
+      contexts,
+      ...(parsed ? { attachments: parsed } : {}),
+      ...(typeof raw.draft.environmentId === 'string'
+        ? { environmentId: raw.draft.environmentId }
+        : {}),
+    },
+  }
 }

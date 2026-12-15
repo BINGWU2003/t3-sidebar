@@ -1,31 +1,35 @@
 # Development and testing
 
-See the [README](../README.md) for installation and chat features. Run these commands from the repository root with Node.js 22 or later.
+See the [README](../README.md) for installation and chat features. Run these commands from the repository root with Node.js 24 and the pnpm version pinned in the manifest.
 
 ## Build and check
 
 ```sh
-pnpm install
-pnpm run build
-pnpm run typecheck
-pnpm run test
-code --new-window --profile Default .
+pnpm install --frozen-lockfile
+pnpm check
 ```
+
+The pre-commit hook runs `oxlint --fix` and Oxfmt on staged files. Run `pnpm lint` to check the entire project, `pnpm lint:fix` for automatic lint fixes, `pnpm format` for formatting and `pnpm boundaries` to verify imports across the host, shared and webview layers. CI rejects warnings and errors without a baseline.
+
+The Webview uses React’s exhaustive dependency check and allows additional triggers for layout and navigation. Tests may await sequential actions. Unit tests and named fixture builders can construct partial SDK objects. Production loops with required ordering document their reasons locally. Unused disable directives fail lint.
+
+The extension consumes the published SDK through package exports. The pnpm patch adds the Markdown helper and orchestration fixtures already present in 0.1.16. Remove the patch after both subpaths ship upstream and the full verification suite passes. The retained vendor source is outside the build and workspace.
+
 
 ## Test from VS Code
 
 1. Open this repository in VS Code and run `pnpm install` once.
-2. Run **Terminal → Run Task → T3 VSCode: start isolated server**. Leave its terminal running. The server uses `/tmp/t3-vscode-dev-t3-vscode` for state and port `47777`; stop it with Ctrl+C in that terminal when finished.
-3. Select **T3 VSCode: Run Extension (Isolated Server, Default Profile)** in **Run and Debug**, then press **F5**. The pre-launch task copies your **Default** profile into isolated development storage on first use, builds both bundles, and opens a new Extension Development Host window using that copy.
-4. In that new window, open **T3 VSCode** in the activity bar. Select a session or use the single New control above search to open an editor chat. Before sending, choose a model, effort and permissions below the input. In multi-root workspaces choose an opened folder; an empty window also offers **No project** when supported. Open another conversation and check that each editor retains its own draft. Right-click a session to rename, pin, settle, archive, restore or delete it; deletion asks for native confirmation.
+2. Run **Terminal → Run Task → T3 Sidebar: start isolated server**. Leave its terminal running. The server uses `/tmp/t3-sidebar-dev-t3-sidebar` for state and port `47777`; stop it with Ctrl+C in that terminal when finished.
+3. Select **T3 Sidebar: Run Extension (Isolated Server, Default Profile)** in **Run and Debug**, then press **F5**. The pre-launch task copies your **Default** profile into isolated development storage on first use, builds both bundles, and opens a new Extension Development Host window using that copy.
+4. In that new window, open **T3 Sidebar** in the activity bar. Select a session or use the single New control above search to open an editor chat. Before sending, choose a model, effort and permissions below the input. In multi-root workspaces choose an opened folder; an empty window also offers **No project** when supported. Open another conversation and check that each editor retains its own draft. Right-click a session to rename, pin, settle, archive, restore or delete it; deletion asks for native confirmation.
 
-After editing the extension or UI, stop debugging and press F5 again to rebuild. Breakpoints in the host TypeScript use the generated source maps. **T3 VSCode: checks** runs typechecking and regression tests; **T3 VSCode: verify UI** checks the built UI with browser fixtures; **T3 VSCode: verify isolated host** sends a real provider turn to the development server.
+After editing the extension or UI, stop debugging and press F5 again to rebuild. Breakpoints in the host TypeScript use the generated source maps. **T3 Sidebar: checks** runs typechecking and regression tests; **T3 Sidebar: verify UI** checks the built UI with browser fixtures; **T3 Sidebar: verify isolated host** sends a real provider turn to the development server.
 
 The launch configuration passes `--profile=Default` and points `--user-data-dir`, `--extensions-dir` and `--shared-data-dir` into `.t3/vscode-profile`. The first launch copies the Default profile's settings, keybindings, snippets and installed extensions; later launches keep changes made in that development copy. The real profile and installation stay outside the development instance. **Always isolate all three directories:** a fresh user-data directory sharing the real extension directory can cause VS Code to clean up extensions referenced only by the real profiles. Use `--shared-data-dir` to isolate shared application storage too. The automated `verify-edh.mjs` check uses fresh temporary storage for all three directories and copies Default settings and keybindings.
 
-`launch.json` sets `T3CODE_HOME` to `/tmp/t3-vscode-dev-${workspaceFolderBasename}`, and workspace settings leave `t3-vscode.t3Home` empty so that environment value takes effect. The server's data must be outside a Git checkout: T3 disables its Scratch folder (the web UI's **No project** conversations) inside a checkout. Start the server task before F5; the extension discovers the existing server. The previous `.t3/vscode-dev` data is preserved but no longer used by this launch configuration.
+`launch.json` sets `T3CODE_HOME` to `/tmp/t3-sidebar-dev-${workspaceFolderBasename}`, and workspace settings leave `t3-sidebar.t3Home` empty so that environment value takes effect. The server's data must be outside a Git checkout: T3 disables its Scratch folder (the web UI's **No project** conversations) inside a checkout. Start the server task before F5; the extension discovers the existing server. The previous `.t3/vscode-dev` data is preserved but no longer used by this launch configuration.
 
-If the development window shows **Connect to T3 Code**, follow **Start your development server** and run **T3 VSCode: start isolated server** in the original repository window, keep its terminal open, then choose **Retry connection**. A running background service under `~/.t3` does not satisfy this isolated development configuration. Pairing happens after the development server is available, and the sidebar then opens Sessions directly.
+If the development window shows **Connect to T3 Code**, follow **Start your development server** and run **T3 Sidebar: start isolated server** in the original repository window, keep its terminal open, then choose **Retry connection**. A running background service under `~/.t3` does not satisfy this isolated development configuration. Pairing happens after the development server is available, and the sidebar then opens Sessions directly.
 
 The repository's gitignored `.t3` directory holds the isolated VS Code profile and any previous development-server data. The current debug server uses `/tmp` instead. Normal extension use discovers the shared T3 home (`~/.t3` by default); it does not create `.t3` in each project.
 
@@ -33,34 +37,34 @@ The repository's gitignored `.t3` directory holds the isolated VS Code profile a
 
 `node --import tsx --test src/host/pairing.test.ts` checks CLI launching and pairing without a live T3 server or provider calls. It creates its own temporary home and synthetic CLI, including a real `.cmd` wrapper on Windows, and verifies paths with spaces, startup errors, token parsing and the credential exchange. Run it on Windows as well as Linux before claiming native Windows verification; the simulated Windows cases alone do not exercise `cmd.exe`.
 
-For development, start a separate server with an explicit home and point `t3-vscode.t3Home` at that directory. Never verify against the live `~/.t3` service:
+For development, start a separate server with an explicit home and point `t3-sidebar.t3Home` at that directory. Never verify against the live `~/.t3` service:
 
 ```sh
-t3 serve --base-dir /tmp/t3-vscode-dev --host 127.0.0.1 --port 47777 --no-browser
-pnpm exec tsx scripts/verify-host.ts --base-dir /tmp/t3-vscode-dev
-node scripts/verify-edh.mjs --base-dir /tmp/t3-vscode-dev
+t3 serve --base-dir /tmp/t3-sidebar-dev --host 127.0.0.1 --port 47777 --no-browser
+pnpm exec tsx scripts/verify-host.ts --base-dir /tmp/t3-sidebar-dev
+node scripts/verify-edh.mjs --base-dir /tmp/t3-sidebar-dev
 # Also exercise saved-turn diffs and real Queue/Steer/task progress:
-node scripts/verify-edh.mjs --base-dir /tmp/t3-vscode-dev --deep
+node scripts/verify-edh.mjs --base-dir /tmp/t3-sidebar-dev --deep
 # Verify a question on an unopened session and its native notification:
-node scripts/verify-edh.mjs --base-dir /tmp/t3-vscode-dev --requests-only
+node scripts/verify-edh.mjs --base-dir /tmp/t3-sidebar-dev --requests-only
 # Verify sidebar Account & Usage preserves the editor chat target for native Ctrl+K / Alt+K references:
-node scripts/verify-edh.mjs --base-dir /tmp/t3-vscode-dev --references-only
+node scripts/verify-edh.mjs --base-dir /tmp/t3-sidebar-dev --references-only
 # After stopping that test server, verify setup and Retry/Settings:
-node scripts/verify-edh.mjs --base-dir /tmp/t3-vscode-dev --setup-only
+node scripts/verify-edh.mjs --base-dir /tmp/t3-sidebar-dev --setup-only
 ```
 
-`verify-host.ts` creates a project/thread, runs one provider turn, and verifies rename, pin, archive/restore and reconnect. `verify-edh.mjs` launches its own temporary VS Code profile, sends a real message, verifies independent conversations and grouped settings, edits native font settings and exercises Ctrl+K / Alt+K, citations and model controls. Its `--deep` check edits a temporary test file across two turns, opens both saved diffs and queues/promotes a follow-up during an active task plan. Both require an explicit isolated home and reject `~/.t3`. The `--requests-only` check creates a temporary question session, confirms its badge and VS Code notification before opening it, verifies that Open session reuses its existing tab, answers the question and verifies provider resumption. It then has the model ask a second question, types a draft and an unsent custom answer, clicks Stop and verifies the answer moves to the composer as one undo step with earlier typing still undoable. The `--setup-only` check runs with that test server stopped and verifies installation guidance, Retry and native Settings. An authenticated provider CLI must be available to the isolated server. When starting it from a T3-owned terminal, remove all inherited `T3*`, `VITE_HTTP_URL`, `VITE_WS_URL` and `ELECTRON_RUN_AS_NODE` variables from the child environment.
+`verify-host.ts` creates a project/thread, runs one provider turn, and verifies rename, pin, archive/restore and reconnect. `verify-edh.mjs` launches its own temporary VS Code profile, sends a real message, verifies independent conversations and grouped settings, edits native font settings and exercises reference insertion with a test-only shortcut, citations and model controls. Its `--deep` check edits a temporary test file across two turns, opens both saved diffs and queues/promotes a follow-up during an active task plan. Both require an explicit isolated home and reject `~/.t3`. The `--requests-only` check creates a temporary question session, confirms its badge and VS Code notification before opening it, verifies that Open session reuses its existing tab, answers the question and verifies provider resumption. It then has the model ask a second question, types a draft and an unsent custom answer, clicks Stop and verifies the answer moves to the composer as one undo step with earlier typing still undoable. The `--setup-only` check runs with that test server stopped and verifies installation guidance, Retry and native Settings. An authenticated provider CLI must be available to the isolated server. When starting it from a T3-owned terminal, remove all inherited `T3*`, `VITE_HTTP_URL`, `VITE_WS_URL` and `ELECTRON_RUN_AS_NODE` variables from the child environment.
 
 Live provider tests explicitly select **GPT-6 Luna** with low effort when available; they do not inherit a premium model or silently fall back to one. Set `T3_VSCODE_TEST_MODEL` to another inexpensive advertised model when needed. The deterministic unit/browser fixtures make no model calls. Review current [model pricing](https://developers.openai.com/api/docs/models/gpt-6-luna) when choosing a different default.
 
 To prepare the native rich-rendering check, use a disposable server home containing a configured provider:
 
 ```sh
-pnpm exec tsx scripts/prepare-rich-fixture.ts --base-dir /tmp/t3-vscode-dev
+pnpm exec tsx scripts/prepare-rich-fixture.ts --base-dir /tmp/t3-sidebar-dev
 # Stop only that isolated server, then seed its prepared empty fixture:
-pnpm exec tsx scripts/prepare-rich-fixture.ts --base-dir /tmp/t3-vscode-dev --seed
+pnpm exec tsx scripts/prepare-rich-fixture.ts --base-dir /tmp/t3-sidebar-dev --seed
 # Restart the same isolated server, then verify rendering and attachments:
-node scripts/verify-edh.mjs --base-dir /tmp/t3-vscode-dev --visuals-only
+node scripts/verify-edh.mjs --base-dir /tmp/t3-sidebar-dev --visuals-only
 ```
 
 The fixture contains validated synthetic history, collapsed activity, an image, the repository's interactive navigation mockup, Mermaid and ML equations. The native check verifies rail/settings/draft preservation, equation copying, real OS clipboard image paste, `showOpenDialog` file selection outside the workspace, upload/provider delivery and empty-tab cleanup. It uses a temporary native simple-dialog setting to automate the file-picker API, restores clipboard contents and never seeds a running server or the normal T3 home.
@@ -71,15 +75,15 @@ To regenerate the README gallery, use `scripts/prepare-readme-fixture.ts --base-
 
 The preparation step creates the demo workspace as its own Git repository and records a synthetic saved turn there — a baseline tree, two ready checkpoints and one completed run — so the response-diff capture opens T3's real saved-diff path in VS Code's diff editor. The capture also exercises **Find in session**, the model catalog and a scheduled task that it saves disabled, so no schedule can reach a provider. Keep both scripts in step: new conversations belong in `scripts/prepare-readme-fixture.ts` and new capture steps in `scripts/capture-readme.mjs`.
 
-For deterministic browser checks without a server, run `node scripts/verify-ui.mjs` after building. It verifies message navigation, native-frame bridge forwarding, subagent trees and live hover cards, attachments, interactive graphics, math/copying, models, requests, themes and 1,000-item virtualization. It uses `/usr/bin/chromium` by default (`CHROMIUM_PATH` overrides it). The VS Code check uses `/usr/share/code/code` (`VSCODE_BIN` overrides it). Screenshots go to `/tmp/t3-vscode-ui`; neither check changes your normal VS Code profile.
+For deterministic browser checks without a server, run `node scripts/verify-ui.mjs` after building. It verifies message navigation, native-frame bridge forwarding, subagent trees and live hover cards, attachments, interactive graphics, math/copying, models, requests, themes and 1,000-item virtualization. It uses `/usr/bin/chromium` by default (`CHROMIUM_PATH` overrides it). The VS Code check uses `/usr/share/code/code` (`VSCODE_BIN` overrides it). Screenshots go to `/tmp/t3-sidebar-ui`; neither check changes your normal VS Code profile.
 
-`node --import tsx scripts/verify-views.ts` checks the built UI in headless editor and sidebar pages sharing the actual host and bridge with a deterministic transport. It covers workspace filtering, independent selections and drafts, references, quote/comment submission, provider-instance search, favorites, effort, new threads, reconnect, closing a view, and native font preferences including reset, reload and external edits. Screenshots go to `/tmp/t3-vscode-views-ui`. It does not launch VS Code. `scripts/verify-draft.ts --base-dir <fresh-isolated-home>` additionally verifies draft settings, workspace scope and independent subscriptions against a real isolated server without running a provider turn.
+`node --import tsx scripts/verify-views.ts` checks the built UI in headless editor and sidebar pages sharing the actual host and bridge with a deterministic transport. It covers workspace filtering, independent selections and drafts, references, quote/comment submission, provider-instance search, favorites, effort, new threads, reconnect, closing a view, and native font preferences including reset, reload and external edits. Screenshots go to `/tmp/t3-sidebar-views-ui`. It does not launch VS Code. `scripts/verify-draft.ts --base-dir <fresh-isolated-home>` additionally verifies draft settings, workspace scope and independent subscriptions against a real isolated server without running a provider turn.
 
 After `verify-edh.mjs`, run `node --import tsx scripts/verify-native-web.ts --base-dir <fresh-isolated-home>` to reproduce the original T3 web UI feasibility check. It presets the workspace project filter in isolated browser storage, verifies independent windows/drafts, and records that original file links open T3's internal file panel. This experiment does not replace the extension UI. A plain iframe trial in VS Code could not establish its authenticated session; embedding the full UI needs an authentication adapter and a cooperative bridge for native editor links and references.
 
 ## Build a VSIX
 
-With Node.js 22 or later, run from this repository:
+With Node.js 24 and the pnpm version pinned in the manifest, run from this repository:
 
 ```sh
 pnpm install --frozen-lockfile
@@ -140,7 +144,7 @@ For a same-version follow-up, link the exact new filename in the handoff and pre
 
 The [feature history](feature-history.md) records introduction and change versions for every implemented feature. [AGENTS.md](../AGENTS.md) requires a separate agent with fresh context to check regressions before each VSIX is packaged.
 
-See [the architecture](t3-vscode-architecture.md) for the host/webview boundary and milestones. The archived [feature comparison](archive/kilo-kimi-t3-feature-matrix.md) is historical decision-draft material, not a scope checklist.
+See [the architecture](t3-sidebar-architecture.md) for the host/webview boundary and milestones. The archived [feature comparison](archive/kilo-kimi-t3-feature-matrix.md) is historical decision-draft material, not a scope checklist.
 
 
 ## Editor controls verification
