@@ -10,6 +10,7 @@ The published v0.1.16 includes selected-text image descriptions, local model man
 
 | Feature name | Description | Introduced in | Last changed in |
 | --- | --- | --- | --- |
+| [GitHub releases](#github-releases) | Changesets version PRs, review and verified VSIX assets. | Unreleased | Unreleased |
 | [Sessions sidebar](#sessions-sidebar) | Workspace sessions with in-place chat, back navigation, compact two-line rows, unified UI primitives and a 30px bottom status bar with upward popovers. | v0.0.7 | Unreleased |
 | [Localization (en / zh-CN)](#localization-en--zh-cn) | English and Simplified Chinese UI and VS Code manifest localization (`t3-sidebar.language` + quick toggle). | Unreleased | Unreleased |
 | [Scheduled task management](#scheduled-task-management) | Machine-grouped project/session task lists, once and webhook schedules, and independent editor tabs. | v0.1.16 | v0.3.16 |
@@ -100,6 +101,10 @@ The published v0.1.16 includes selected-text image descriptions, local model man
 - Make **Open New Chat in Editor Tab**, the chat-header plus and the sidebar New button create separate conversations and tabs.
 - Create Command Palette chats in the active editor group and header-triggered chats in their originating group.
 - Preserve existing tabs, drafts, attachment ownership and current-conversation links while removing untouched new chats when closed.
+
+### GitHub releases
+
+- **Unreleased — T3 Sidebar** — Changesets prepares Chinese release notes and a version PR. Owner merge after independent review authorizes GitHub-only publication with a real native undo gate, annotated tag, VSIX and SHA-256.
 
 ### Sessions sidebar
 

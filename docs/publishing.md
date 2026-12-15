@@ -1,24 +1,25 @@
-# Local VSIX packaging and publication history
+# T3 Sidebar 发版
 
-**T3 Sidebar is unreleased.** Earlier publication entries and authorizations belong to the upstream T3 VSCode extension. Verify Marketplace ownership of BINGWU2003 before a separately authorized release.
+仅发布 GitHub Releases。下方英文历史属于上游 T3 VSCode，不构成本项目的发布授权。
 
-Current owner policy: build local installers after implementation and review. Publish only the exact version and channel the owner explicitly authorizes; packaging does not grant that authority. Keep the version unchanged unless the owner explicitly requests a bump. The owner authorized the stable release upload of **0.1.16** on October 8, 2026, explicitly authorized prerelease **0.1.17** on October 9, 2026, explicitly authorized stable release-channel publication of **0.1.18** on October 10, 2026, and explicitly authorized prerelease-channel publication of **0.1.19** on October 10, 2026 (“bump version to 0.1.19 and publish to pre-release”). That authorization covers 0.1.19 on the prerelease channel only. The owner explicitly authorized prerelease-channel publication of **0.1.21** on October 12, 2026 (“publish this new version to pre-release channel”); that authorization covers 0.1.21 on the prerelease channel only and does not extend to the stable release channel. The owner explicitly authorized prerelease-channel publication of **0.1.20** on October 11, 2026 (“publish it to pre-release”); that authorization covers 0.1.20 on the prerelease channel only and does not extend to the stable release channel.
+## 准备
 
-Current release checkpoint: v0.3.17 is published to the prerelease channel (December 12, 2026), tagged `v0.3.17` with a GitHub prerelease; v0.3.16 is published to the prerelease channel (December 8, 2026), tagged `v0.3.16` with a GitHub prerelease; v0.3.15 is published to the stable release channel (November 21, 2026), tagged `v0.3.15` with a GitHub release; v0.3.14 was published from `66bcfc6`; v0.3.13 was published from `8cbd446`; v0.3.12 was published from `124f696`; v0.3.11 was published from `a1df563`; v0.3.10 was published from `ebf5185`; 0.3.8 was a local build only, and its changes ship in 0.3.9; the latest prerelease is v0.3.4 from `72d8911`. Earlier checkpoints are recorded in the sections below. The owner authorized v0.3.17 on the Marketplace prerelease channel on December 12, 2026.
+- Actions 默认只读，开启 Allow GitHub Actions to create and approve pull requests。版本任务使用内置 GITHUB_TOKEN 创建 PR，不自动批准。建议将 release-review 作为版本分支合并前的检查，普通 PR 无此状态。
+- 在仓库 Settings → Secrets and variables → Actions 配置专用的 T3_TEST_OPENAI_API_KEY，供隔离 Codex 登录。需要可使用 GPT-6 Luna 的低成本测试账户，真机测试会发起少量请求。缺少凭据、模型或原生撤销验证时停止发布。无需 npm 或扩展市场令牌。
+- 先合并[带 Changeset 的功能 PR](../CONTRIBUTING.md)。Prepare release 在 main 上汇总待发布条目，使用 Changesets 计算版本并更新 CHANGELOG.md。首次预计从 0.3.17 到 0.4.0。没有条目时不创建版本 PR。
 
-## Version policy
+## 审核与发布
 
-Read the version directly from `package.json`; use the same value in release notes and installer filenames. Local revisions may rebuild the same unpublished candidate version. Keep the three-number version and channel metadata unchanged unless the owner requests a change. Historical versions remain in the feature history.
+1. 检查机器人创建的 changeset-release/main → main PR。默认 stable，添加 prerelease 标签切换预览版，移除可切回。等待自动更新完成。两种渠道共用递增的三段数字版本，预览版设置 preview 并标记 GitHub prerelease。转正式版需新版本。
+2. 由全新上下文的独立 Agent 对比上个发布提交和候选提交，首版覆盖全部变更。明确检查原生撤销，修复阻断项并复核。仓库所有者按 PR 提示评论 /release-reviewed 命令，替换末尾占位文字为真实评审摘要。流水线校验所有者、提交、版本、渠道和记录，无法代替人工核实评审内容。每次提交变化都要重新评审。
+3. 等待 release-review 通过。仅限所有者本人合并该版本 PR，合并即授权该版本及渠道。不要在合并后修改标签或评审评论。合并时再次校验评审、基线和源码树。普通 PR 不打包。
+4. Publish VSIX 重跑 Linux 和 Windows 检查及 Linux UI 测试。隔离的 T3 服务分两阶段准备测试数据，真实 VS Code 与 Chrome 共用私有 Xvfb。通过原生撤销门禁后执行 pnpm package。发布任务下载同一份产物，创建指向合并提交的附注标签 vX.Y.Z，回读比对草稿附件后公开 VSIX、SHA-256、中文说明和评审验证链接。
 
-## Build and review
+## 故障恢复
 
-1. Complete the requested implementation and update the changelog and linked feature history without changing the manifest version.
-2. Run relevant unit, type, browser and isolated native checks; use GPT-6 Luna with low effort only when a live provider check is needed.
-3. Start a regression reviewer with fresh context, resolve blockers, obtain final signoff and record the outcome in the feature history.
-4. Run `node scripts/verify-edh.mjs --base-dir <isolated-home> --undo-only` against an isolated T3 server. It records a stamp of the exact source, and `pnpm package` refuses to build without a matching one (see AGENTS.md, "Protected behavior: native undo").
-5. Run `pnpm package` and verify the VSIX version, publisher, channel metadata and bundled assets. Store the installer and checksum under `target-installer/`.
+版本准备失败时在 main 手动运行 Prepare release。发布失败优先选择 Actions → Re-run failed jobs，复用同一运行的已验证产物。已有标签必须是同提交的附注标签，已有附件必须逐字节一致，冲突时停止，禁止覆盖。评审缺失或基线过期时不要强行重跑，恢复待发布 Changeset 并重新走版本 PR。
 
-The packaging script reads the existing manifest and derives the prerelease flag from `preview: true`. Keep packaging separate from publication, do not bump without the owner's specific request, and publish only the specifically authorized version/channel. Packaging does not authorize installation into the normal VS Code profile. T3 Code and providers remain separately installed applications.
+## 上游历史归档
 
 ## First public release
 

@@ -1,11 +1,27 @@
 name: Check
 on:
+  workflow_call:
   pull_request:
   push:
     branches: [main]
 permissions:
   contents: read
 jobs:
+  changeset:
+    if: github.event_name == 'pull_request' && github.event.action != 'closed' && !(github.head_ref == 'changeset-release/main' && github.event.pull_request.user.login == 'github-actions[bot]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node scripts/changesets.mjs check "$BASE" HEAD
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
   check:
     strategy:
       fail-fast: false
