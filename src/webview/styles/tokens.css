@@ -2511,7 +2511,16 @@ body.vscode-high-contrast-light .session-tree-row:has(> .thread.active) {
   font-size: 0.75rem;
 }
 .composer-suggestions > button[aria-selected='true'] {
-  background: var(--muted);
+  background: var(
+    --vscode-list-activeSelectionBackground,
+    color-mix(in srgb, var(--foreground) 14%, var(--card))
+  );
+  color: var(--vscode-list-activeSelectionForeground, var(--foreground));
+  outline: 1px solid var(--vscode-contrastActiveBorder, transparent);
+  outline-offset: -1px;
+}
+.composer-suggestions > button[aria-selected='true'] .suggestion-description {
+  color: inherit;
 }
 .composer-suggestions > button > svg {
   flex-shrink: 0;

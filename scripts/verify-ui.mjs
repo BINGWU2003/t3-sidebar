@@ -210,6 +210,10 @@ function mockBridge() {
       window.t3Requests.push(request)
       const params = request.params ?? {}
       if (window.t3SideChatFixture && request.method === 'composerSuggestions') {
+        if (params.query === 'gri') {
+          window.t3ResolveSearch = () => window.postMessage({ id: request.id, result: [] }, '*')
+          return
+        }
         const { record } = window.t3SideChatFixture
         const result =
           params.kind === 'path'
@@ -3862,9 +3866,35 @@ Escaped delimiters \(\alpha+\beta\) and \[\int_0^1 x^2\,dx=\frac{1}{3}\].`
     'Duplicate thread',
   )
   await main.keyboard.press('Escape')
+  await mainMessage.fill('/gri')
+  await main.waitForFunction(() => !!window.t3ResolveSearch)
+  await mainMessage.press('Enter')
+  assert.equal(await mainMessage.inputValue(), '/gri')
+  assert.equal(
+    await main.evaluate(() => window.t3Requests.some((r) => r.method === 'sendMessage')),
+    false,
+  )
+  await main.evaluate(() => window.t3ResolveSearch())
+  await main.getByText('No matches.', { exact: true }).waitFor()
+  await mainMessage.fill('')
   await mainMessage.pressSequentially('/')
   await main.getByRole('option', { name: /\/side Ask a side question/ }).waitFor()
   await main.getByRole('option', { name: /\/btw Same as/ }).waitFor()
+  const selectedOption = main.locator('.composer-suggestions [aria-selected=true]')
+  assert.match(await selectedOption.innerText(), /\/side/)
+  assert.ok(await mainMessage.evaluate((el) => el === document.activeElement))
+  assert.ok(
+    await selectedOption.evaluate((el) => {
+      el.parentElement.style.setProperty('--muted', 'var(--card)')
+      return (
+        getComputedStyle(el).backgroundColor !== getComputedStyle(el.parentElement).backgroundColor
+      )
+    }),
+  )
+  await mainMessage.press('ArrowDown')
+  assert.match(await selectedOption.innerText(), /\/btw/)
+  await mainMessage.pressSequentially('s')
+  assert.match(await selectedOption.innerText(), /\/side/)
   await mainMessage.fill('')
   await mainMessage.pressSequentially('Use this')
   await main.evaluate(

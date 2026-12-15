@@ -30,7 +30,7 @@ The published v0.1.16 includes selected-text image descriptions, local model man
 | [Untouched chat cleanup](#untouched-chat-cleanup) | Removes untouched root/worktree chats while retaining drafts and setup attempts for retry. | v0.0.8 | v0.2.0 |
 | [Compact composer](#compact-composer) | Shared editor and sidebar composer with visible model, permission and send controls. | v0.0.1 | Unreleased |
 | [Context window meter](#context-window-meter) | Ring + percent in the composer toolbar showing live provider usage against the model's context window. | v0.2.2 | v0.2.2 |
-| [Slash commands and file suggestions](#slash-commands-and-file-suggestions) | Offers provider commands, skills and files with explicit source checkout paths. | v0.0.6 | v0.3.14 |
+| [Slash commands and file suggestions](#slash-commands-and-file-suggestions) | Highlights the first matching command, skill or reference while typing. | v0.0.6 | Unreleased |
 | [Queue and steer](#queue-and-steer) | The send key queues follow-ups; the opposite Ctrl/Cmd shortcut steers supported active runs, or sends and opens the next session when idle. | v0.0.6 | v0.3.17 |
 | [Send shortcut](#send-shortcut) | Chooses whether Enter or Ctrl/Cmd+Enter sends, as T3 Code's send shortcut setting does. | v0.3.17 | v0.3.17 |
 | [Queue controls and task progress](#queue-controls-and-task-progress) | Edits, reorders and sends queued follow-ups, with a Ctrl+Enter Send now shortcut; shows current tasks. | v0.0.6 | v0.3.17 |
@@ -991,6 +991,11 @@ Typed composer text uses the editor foreground for stronger contrast, while plac
 - An independent regression-review agent checked the implementation and found one bug: rounding to the nearest thousand could itself reach `1000k` (e.g. 999,999 tokens) instead of rolling into the millions format; fixed by checking the rounded thousands value before choosing the `k`/`M` branch, with added test coverage around the 999.5k–999.999k boundary. No other issues were found in the band thresholds, percent rounding/clamping, tie-break ordering, prop wiring from `hostState.ts` through to `ContextMeter.tsx`, or the CSS layout/coloring.
 
 ### Slash commands and file suggestions
+
+#### Unreleased — T3 Sidebar
+
+- Keep focus in the composer and show the first match with a full-row highlight when `/`, `$` or `@` results arrive. Ignore plain Enter while loading. With no matches, Enter keeps its usual behavior.
+- Independent regression review against `42d76e6` found no blockers. Browser checks passed for focus, filtering and pending Enter. Isolated VS Code verified single-step undo and redo for typing, clipboard images, first and repeated quotes, and editor references in new chats and Sessions tabs.
 
 #### v0.3.14 — upstream slash detection
 
