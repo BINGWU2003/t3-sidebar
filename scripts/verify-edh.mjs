@@ -85,7 +85,7 @@ if (visualsOnly)
     }),
   )
 await writeFile(settingsFile, settingsText)
-// Exercise the user-bindable command without shipping a default binding that conflicts with T3 VSCode.
+// Keep testing custom bindings alongside the extension's default Ctrl+Alt+L.
 if (!setupOnly) {
   const file = join(profile, 'User/keybindings.json')
   const existing = jsonc.parse(await readFile(file, 'utf8').catch(() => '[]')) ?? []

@@ -222,7 +222,9 @@ Model ordering, visibility and favorites are local to T3 Sidebar. Pairing anothe
 
 ## References, citations and attachments
 
-Select code and choose **Add Selection to T3 Sidebar** from the context menu. T3 Sidebar inserts a reference such as `@README.md:43-46` in the most recently used chat. If that view is read-only, the editable view receives it. With no chat target, a new sidebar draft opens. No message is sent automatically. To assign a shortcut, search Keyboard Shortcuts for `t3-sidebar.insertReference`. Ctrl+K and Alt+K remain unbound by default.
+Press **Ctrl+Alt+L** in a file editor. With code selected, T3 Sidebar adds the selection and its range (for example, `@README.md:43-46`). With no selection, it references the whole file (`@README.md`). You can also right-click selected code and choose **Add Selection to T3 Sidebar**.
+
+The most recently used chat receives the reference. If that view is read-only, the editable view receives it. With no chat target, a new sidebar draft opens. No message is sent automatically. To change the shortcut, search Keyboard Shortcuts for `t3-sidebar.insertReference`. Ctrl+K and Alt+K remain unbound by default.
 
 Select text in an assistant or user message, right-click and choose **Quote**. The quote/comment box opens; save with or without a comment to insert the reference at the last prompt cursor position, replacing selected prompt text when present. Cancel leaves the draft unchanged. Then Ctrl/Cmd+click the inline reference, or plain-click its quote chip, to edit it; **Alt+Enter** opens the reference at the cursor. A plain click on an inline reference only moves the caret, so its text can be edited by hand. Removing the quote chip also removes its inline references, and deleting an inline reference prevents that quote from being sent. Quotes keep their T3 source link and readable text when sent; saved source links can reopen and highlight the source message. References and drafts stay with their own conversation and view.
 

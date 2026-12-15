@@ -91,5 +91,12 @@ test('T3 Sidebar can be installed alongside T3 VSCode without claiming its short
         selector.every(({ filenamePattern }) => filenamePattern !== '*.t3-session'),
     ),
   )
-  assert.equal(c.keybindings?.length ?? 0, 0)
+  assert.deepEqual(c.keybindings, [
+    {
+      key: 'ctrl+alt+l',
+      command: 't3-sidebar.insertReference',
+      when: 'editorTextFocus && resourceScheme == file',
+      args: { omitCursorLine: true },
+    },
+  ])
 })
