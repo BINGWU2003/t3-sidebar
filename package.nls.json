@@ -1,5 +1,4 @@
 {
-  "extension.displayName": "T3 Sidebar",
   "extension.description": "Chat with T3 Code agents in the VS Code sidebar or editor. Browse workspace sessions, review changes and manage approvals.",
   "command.openInTab": "Open New Chat in Editor Tab",
   "command.newThread": "New Thread",

@@ -214,6 +214,61 @@ export function EnvironmentsSection({ state }: { readonly state: HostStateSnapsh
   const local = environments.local
   return (
     <>
+      {open ? (
+        <div
+          className="section-resize section-resize-top"
+          role="separator"
+          tabIndex={0}
+          aria-label={t('env.resizeList')}
+          aria-orientation="horizontal"
+          aria-valuemin={60}
+          aria-valuemax={Math.max(60, maxHeight)}
+          {...(listHeight !== null ? { 'aria-valuenow': listHeight } : {})}
+          title="Drag or use arrow keys to resize; double-click to fit the list"
+          onPointerDown={(event) => {
+            if (event.button !== 0) return
+            event.preventDefault()
+            const start = listHeight ?? shownHeight()
+            drag.current = { y: event.clientY, height: start, moved: false }
+            dragHeight.current = start
+            event.currentTarget.setPointerCapture(event.pointerId)
+          }}
+          onPointerMove={(event) => {
+            const current = drag.current
+            if (!current || (event.clientY === current.y && !current.moved)) return
+            current.moved = true
+            resize(current.height - (event.clientY - current.y))
+          }}
+          onPointerUp={(event) => {
+            finishResize()
+            if (event.currentTarget.hasPointerCapture(event.pointerId))
+              event.currentTarget.releasePointerCapture(event.pointerId)
+          }}
+          onPointerCancel={finishResize}
+          onLostPointerCapture={finishResize}
+          onDoubleClick={() => {
+            setLive(null)
+            setHeight(null)
+          }}
+          onKeyDown={(event) => {
+            if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
+            event.preventDefault()
+            const current = listHeight ?? shownHeight()
+            setHeight(
+              resize(
+                event.key === 'Home'
+                  ? 60
+                  : event.key === 'End'
+                    ? maxHeight
+                    : current + (event.key === 'ArrowUp' ? 20 : -20),
+              ),
+            )
+            setLive(null)
+          }}
+        >
+          <span className="find-grip" />
+        </div>
+      ) : null}
       <details
         ref={section}
         className="environments"
@@ -360,61 +415,6 @@ export function EnvironmentsSection({ state }: { readonly state: HostStateSnapsh
           )}
         </div>
       </details>
-      {open ? (
-        <div
-          className="section-resize"
-          role="separator"
-          tabIndex={0}
-          aria-label={t('env.resizeList')}
-          aria-orientation="horizontal"
-          aria-valuemin={60}
-          aria-valuemax={Math.max(60, maxHeight)}
-          {...(listHeight !== null ? { 'aria-valuenow': listHeight } : {})}
-          title="Drag or use arrow keys to resize; double-click to fit the list"
-          onPointerDown={(event) => {
-            if (event.button !== 0) return
-            event.preventDefault()
-            const start = listHeight ?? shownHeight()
-            drag.current = { y: event.clientY, height: start, moved: false }
-            dragHeight.current = start
-            event.currentTarget.setPointerCapture(event.pointerId)
-          }}
-          onPointerMove={(event) => {
-            const current = drag.current
-            if (!current || (event.clientY === current.y && !current.moved)) return
-            current.moved = true
-            resize(current.height + event.clientY - current.y)
-          }}
-          onPointerUp={(event) => {
-            finishResize()
-            if (event.currentTarget.hasPointerCapture(event.pointerId))
-              event.currentTarget.releasePointerCapture(event.pointerId)
-          }}
-          onPointerCancel={finishResize}
-          onLostPointerCapture={finishResize}
-          onDoubleClick={() => {
-            setLive(null)
-            setHeight(null)
-          }}
-          onKeyDown={(event) => {
-            if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
-            event.preventDefault()
-            const current = listHeight ?? shownHeight()
-            setHeight(
-              resize(
-                event.key === 'Home'
-                  ? 60
-                  : event.key === 'End'
-                    ? maxHeight
-                    : current + (event.key === 'ArrowDown' ? 20 : -20),
-              ),
-            )
-            setLive(null)
-          }}
-        >
-          <span className="find-grip" />
-        </div>
-      ) : null}
     </>
   )
 }

@@ -62,7 +62,7 @@ export function SessionTagMenu({
       ref={popup}
       className="selection-context-menu session-tag-menu"
       role="menu"
-      aria-label="Filter sessions by tag"
+      aria-label={t('sessions.tags.title')}
       style={{ left: position.x, top: position.y }}
       onKeyDown={(event) => {
         if (event.key === 'Escape' || event.key === 'Tab') {
@@ -110,7 +110,7 @@ export function SessionTagMenu({
           </button>
         ))
       ) : (
-        <p className="tag-menu-hint">No tags yet. Add tags from a session's actions menu → Tags.</p>
+        <p className="tag-menu-hint">{t('sessions.tags.empty')}</p>
       )}
       <button role="menuitem" onClick={() => onChange(new Set())}>
         {t('sessions.tags.clear')}

@@ -1996,10 +1996,10 @@ try {
     Math.abs((await listHeight()) - before) <= 1,
     'clicking the separator does not resize the list',
   )
-  await separator.press('ArrowUp')
+  await separator.press('ArrowDown')
   assert.ok(
     Math.abs((await listHeight()) - (before - 20)) <= 2,
-    `ArrowUp shrinks from the visible height: ${before} -> ${await listHeight()}`,
+    `ArrowDown shrinks bottom-docked list from the visible height: ${before} -> ${await listHeight()}`,
   )
   await separator.focus()
   await separator.press('Home')
@@ -2008,19 +2008,19 @@ try {
     (await listHeight()) < before && (await listHeight()) <= 22 + 60 + 2,
     'Home shrinks the machines list to its minimum',
   )
-  for (let index = 0; index < 5; index++) await separator.press('ArrowDown')
+  for (let index = 0; index < 5; index++) await separator.press('ArrowUp')
   assert.ok(
     Math.abs((await listHeight()) - (22 + 160)) <= 2,
-    `arrow keys grow the list in 20 px steps: ${await listHeight()}`,
+    `ArrowUp grows bottom-docked list in 20 px steps: ${await listHeight()}`,
   )
   const box = await separator.boundingBox()
   await page.mouse.move(box.x + box.width / 2, box.y + 3)
   await page.mouse.down()
-  await page.mouse.move(box.x + box.width / 2, box.y + 103, { steps: 4 })
+  await page.mouse.move(box.x + box.width / 2, box.y - 97, { steps: 4 })
   await page.mouse.up()
   assert.ok(
     Math.abs((await listHeight()) - (22 + 260)) <= 3,
-    `dragging resizes the list: ${await listHeight()}`,
+    `dragging upward resizes the bottom-docked list: ${await listHeight()}`,
   )
   await titlesOnScreen()
   await page.screenshot({ path: `${evidence}/sections-pinned.png` })

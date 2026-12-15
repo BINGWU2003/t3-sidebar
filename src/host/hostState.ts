@@ -6003,8 +6003,8 @@ export class HostState {
   }
   private languageOverride: LocalePreference | undefined
   async setLanguage(value: LocalePreference): Promise<void> {
-    this.languageOverride = value
     await this.options.saveLanguage?.(value)
+    this.languageOverride = value
     this.emit()
   }
   async setSearchPreferences(patch: Partial<SearchPreferences>): Promise<void> {
@@ -7177,9 +7177,7 @@ export class HostState {
       ),
       dateFormat: resolveDateFormat(this.options.dateFormat?.()),
       timeFormat: resolveTimeFormat(this.options.timeFormat?.()),
-      locale: this.languageOverride
-        ? resolveLocale(this.languageOverride, this.options.locale?.())
-        : resolveLocale(this.options.locale?.()),
+      locale: resolveLocale(this.options.locale?.() ?? this.languageOverride),
       appearance: resolveAppearance(this.options.appearance?.() ?? DEFAULT_APPEARANCE),
       ...(this.notice ? { notice: this.notice } : {}),
       ...((activeThreadId ? this.configForThread(activeThreadId) : this.draftConfig(view))

@@ -115,6 +115,7 @@ The published v0.1.16 includes selected-text image descriptions, local model man
 
 - Added English (`en`) and Simplified Chinese (`zh-CN`) localization via shared `src/shared/i18n.ts`, `LocaleContext`, and VS Code native `package.nls.json` / `package.nls.zh-cn.json`.
 - Added `t3-sidebar.language` (`auto` | `en` | `zh-CN`, defaulting to VS Code's display language) and a quick `EN` / `中` toggle in the sidebar top bar that updates all open surfaces immediately without resetting drafts or undo history.
+- Independent regression review against `86de922` caught 4 blocking issues (settings override precedence after `setLanguage`, bottom-docked Machines resize direction, narrow topbar tab wrapping, and footer dock height capping) plus non-blocking selector/contrast/NLS details; all were fixed and signed off with 0 blockers remaining. Verified with `pnpm format:check`, `pnpm lint`, `pnpm boundaries`, `pnpm docs:check`, `pnpm typecheck`, unit tests, full Playwright `pnpm test:ui`, `scripts/verify-composer-undo.ts`, and real Windows VS Code isolated native undo gate (`scripts/verify-edh.mjs --undo-only`).
 
 #### Unreleased — secondary sidebar chat
 

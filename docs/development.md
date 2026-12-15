@@ -13,7 +13,7 @@ The pre-commit hook runs `oxlint --fix` and Oxfmt on staged files. Run `pnpm lin
 
 The Webview uses React’s exhaustive dependency check and allows additional triggers for layout and navigation. Tests may await sequential actions. Unit tests and named fixture builders can construct partial SDK objects. Production loops with required ordering document their reasons locally. Unused disable directives fail lint.
 
-The extension consumes the published SDK through package exports. The pnpm patch adds the Markdown helper and orchestration fixtures already present in 0.1.16. Remove the patch after both subpaths ship upstream and the full verification suite passes. The retained vendor source is outside the build and workspace.
+The extension consumes the published SDK through package exports. The pnpm patch adds the Markdown helper and orchestration fixtures already present in 0.1.16. Remove the patch after both subpaths ship upstream and the full verification suite passes.
 
 
 ## Choose a test
@@ -82,7 +82,7 @@ pnpm exec tsx scripts/prepare-rich-fixture.ts --base-dir /tmp/t3-sidebar-dev --s
 node scripts/verify-edh.mjs --base-dir /tmp/t3-sidebar-dev --visuals-only
 ```
 
-The fixture contains validated synthetic history, collapsed activity, an image, the repository's interactive navigation mockup, Mermaid and ML equations. The native check verifies rail/settings/draft preservation, equation copying, real OS clipboard image paste, `showOpenDialog` file selection outside the workspace, upload/provider delivery and empty-tab cleanup. It uses a temporary native simple-dialog setting to automate the file-picker API, restores clipboard contents and never seeds a running server or the normal T3 home.
+The fixture contains validated synthetic history, collapsed activity, an image, an inline interactive HTML attachment, Mermaid and ML equations. The native check verifies rail/settings/draft preservation, equation copying, real OS clipboard image paste, `showOpenDialog` file selection outside the workspace, upload/provider delivery and empty-tab cleanup. It uses a temporary native simple-dialog setting to automate the file-picker API, restores clipboard contents and never seeds a running server or the normal T3 home.
 
 Use `--cleanup-only` in place of `--visuals-only` to verify untouched-chat deletion and typed-then-cleared preservation without seeding history or calling a provider.
 
@@ -93,8 +93,6 @@ The preparation step creates the demo workspace as its own Git repository and re
 For deterministic browser checks without a server, run `node scripts/verify-ui.mjs` after building. It verifies message navigation, native-frame bridge forwarding, subagent trees and live hover cards, attachments, interactive graphics, math/copying, models, requests, themes and 1,000-item virtualization. It uses `/usr/bin/chromium` by default (`CHROMIUM_PATH` overrides it). The VS Code check uses `/usr/share/code/code` (`VSCODE_BIN` overrides it). Screenshots go to `/tmp/t3-sidebar-ui`; neither check changes your normal VS Code profile.
 
 `node --import tsx scripts/verify-views.ts` checks the built UI in headless editor and sidebar pages sharing the actual host and bridge with a deterministic transport. It covers workspace filtering, independent selections and drafts, references, quote/comment submission, provider-instance search, favorites, effort, new threads, reconnect, closing a view, and native font preferences including reset, reload and external edits. Screenshots go to `/tmp/t3-sidebar-views-ui`. It does not launch VS Code. `scripts/verify-draft.ts --base-dir <fresh-isolated-home>` additionally verifies draft settings, workspace scope and independent subscriptions against a real isolated server without running a provider turn.
-
-After `verify-edh.mjs`, run `node --import tsx scripts/verify-native-web.ts --base-dir <fresh-isolated-home>` to reproduce the original T3 web UI feasibility check. It presets the workspace project filter in isolated browser storage, verifies independent windows/drafts, and records that original file links open T3's internal file panel. This experiment does not replace the extension UI. A plain iframe trial in VS Code could not establish its authenticated session; embedding the full UI needs an authentication adapter and a cooperative bridge for native editor links and references.
 
 ## Build a VSIX
 

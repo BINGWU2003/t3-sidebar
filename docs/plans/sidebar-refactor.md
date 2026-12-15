@@ -39,7 +39,7 @@
 
 ## SDK 迁移
 
-[当前副本](../../vendor/VERSION.json)基于 `0.1.15-rev.0`。[t3-sdk@0.1.16](https://github.com/BINGWU2003/t3-sdk/releases/tag/v0.1.16) 基于官方 T3 Code `v0.1.16`。SDK 仓库根清单是构建工具，消费端使用 npm 正式包，不依赖本机相邻目录。
+历史 `vendor/VERSION.json` 基于 `0.1.15-rev.0`。[t3-sdk@0.1.16](https://github.com/BINGWU2003/t3-sdk/releases/tag/v0.1.16) 基于官方 T3 Code `v0.1.16`。SDK 仓库根清单是构建工具，消费端使用 npm 正式包，不依赖本机相邻目录。
 
 | 核查项 | 迁移工作 |
 | --- | --- |

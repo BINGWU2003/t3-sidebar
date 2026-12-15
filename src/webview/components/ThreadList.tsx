@@ -32,15 +32,14 @@ import { snoozeWakeLabel } from 't3-sdk/client-runtime/state/thread-settled'
 import type { HostStateSnapshot, ThreadSearchMatch, ThreadSummary } from '../../shared/bridge'
 import { searchThreads } from '../../shared/composerSuggestions'
 import { useActions } from '../actions'
-import { useT } from '../i18n'
+import { useLocale, useT } from '../i18n'
 import { IconButton, SearchInput, UiIcon } from '../ui'
 import { useBridgeQuery } from '../useBridgeQuery'
 import { ThreadActionsMenu } from './ThreadActionsMenu'
 import { ScheduledTaskRows } from './ScheduledTaskList'
 import { SessionTagMenu } from './SessionTagMenu'
-import { SessionSortMenu } from './SessionSortMenu'
+import { SessionSortMenu, sessionSortLabel } from './SessionSortMenu'
 import { useSessionSort } from '../sessionSortPreference'
-import { SESSION_SORTS } from '../../shared/sessionSort'
 import { ProviderIcon } from './ProviderIcon'
 import { providerBrand } from '../../shared/usage'
 import { withRemoteSubagents } from '../../shared/remoteSubagents'
@@ -80,6 +79,7 @@ export function ThreadList({
   readonly onSelect?: (threadId: string) => void
   readonly compact?: boolean
 }) {
+  const locale = useLocale()
   const t = useT()
   const [sort, setSort] = useSessionSort()
   const [sortOpen, setSortOpen] = useState(false)
@@ -502,7 +502,7 @@ export function ThreadList({
                   aria-haspopup="menu"
                   aria-expanded={sortOpen}
                   title={t('sessions.sortSessionsTitle', {
-                    label: SESSION_SORTS.find((option) => option.value === sort)!.label,
+                    label: sessionSortLabel(sort, locale),
                   })}
                   onClick={() => {
                     setSortOpen(!sortOpen)

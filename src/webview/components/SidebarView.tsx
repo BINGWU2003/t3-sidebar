@@ -153,8 +153,12 @@ export function SidebarView({
             <button
               type="button"
               className="sidebar-lang-btn"
-              aria-label={t('lang.label')}
-              title={`${t('lang.label')}: ${locale === 'zh-CN' ? t('lang.zhCN') : t('lang.en')}`}
+              aria-label={t('lang.switchTo', {
+                target: locale === 'zh-CN' ? t('lang.en') : t('lang.zhCN'),
+              })}
+              title={t('lang.switchTo', {
+                target: locale === 'zh-CN' ? t('lang.en') : t('lang.zhCN'),
+              })}
               onClick={() =>
                 void run('setLanguage', { value: locale === 'zh-CN' ? 'en' : 'zh-CN' })
               }

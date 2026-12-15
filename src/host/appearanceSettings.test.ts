@@ -5,6 +5,7 @@ import { HostState, SIDEBAR_VIEW_ID } from './hostState.js'
 import { FakeWebview } from './testing/fakeWebview.js'
 import { credentials, FakeTransport, publishText, viewsHarness } from './testing/fakeTransport.js'
 import { DEFAULT_APPEARANCE, resolveAppearance } from '../shared/appearance.js'
+import { resolveLocale, type LocalePreference } from '../shared/i18n.js'
 import { Events, type HostStateSnapshot } from '../shared/bridge.js'
 
 test('Native settings opens without modifying preferences, and external font edits update independent views', async (t) => {
@@ -177,4 +178,44 @@ test('Time format changes reach every view without changing conversations or dra
     assert.equal(host.snapshot().timeFormat, value)
     assert.equal(states.at(-1)!.activeThreadId, undefined)
   }
+})
+
+test('Language changes via setLanguage RPC and native settings stay in sync and reject invalid values', async (t) => {
+  let setting: LocalePreference = 'auto'
+  const saved: LocalePreference[] = []
+  const host = new HostState(
+    {
+      home: '/tmp/fake-t3-locale-test',
+      credentials,
+      locale: () => resolveLocale(setting, 'en-US'),
+      saveLanguage: async (value) => {
+        saved.push(value)
+        setting = value
+      },
+    },
+    new FakeTransport(),
+  )
+  t.after(() => host.dispose())
+  const registry = new WebviewRegistry()
+  const bridge = new BridgeHandler(host, registry)
+  const sidebar = new FakeWebview()
+  registry.add(SIDEBAR_VIEW_ID, sidebar.webview)
+  bridge.attach(sidebar.webview, SIDEBAR_VIEW_ID)
+
+  assert.equal(host.snapshot().locale, 'en')
+  const validReply = await sidebar.request('setLanguage', { value: 'zh-CN' })
+  assert.equal(validReply.locale, 'zh-CN')
+  assert.deepEqual(saved, ['zh-CN'])
+  assert.equal(host.snapshot().locale, 'zh-CN')
+
+  // Changing the native VS Code setting later must take effect rather than being shadowed by setLanguage.
+  setting = 'en'
+  host.refreshAppearance()
+  assert.equal(host.snapshot().locale, 'en')
+
+  await assert.rejects(
+    () => sidebar.request('setLanguage', { value: 'fr-FR' }),
+    /Invalid language/i,
+  )
+  assert.equal(host.snapshot().locale, 'en')
 })

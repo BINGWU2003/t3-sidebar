@@ -1,5 +1,4 @@
 {
-  "extension.displayName": "T3 Sidebar",
   "extension.description": "在 VS Code 侧边栏或编辑器中与 T3 Code 智能体对话，浏览工作区会话、审查变更并管理审批。",
   "command.openInTab": "在编辑器标签页新建对话",
   "command.newThread": "新建对话",

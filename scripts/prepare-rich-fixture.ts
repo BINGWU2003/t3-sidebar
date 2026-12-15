@@ -244,7 +244,7 @@ if (process.argv.includes('--seed')) {
     await writeFile(join(home, 'clipboard-fixture.png'), png)
     await writeFile(
       join(attachments, `${htmlAttachmentId}.html`),
-      await readFile(new URL('../docs/mockups/timeline-minimap.html', import.meta.url)),
+      '<!doctype html><html><head><meta charset="utf-8"><title>Interactive fixture</title></head><body><button id="theme" type="button">Try dark theme</button><script>const btn=document.querySelector("#theme");btn.addEventListener("click",()=>{btn.textContent=btn.textContent==="Try dark theme"?"Try light theme":"Try dark theme";});</script></body></html>',
     )
     await writeFile(
       join(home, 'workspace/visual-image.svg'),

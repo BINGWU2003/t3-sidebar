@@ -69,9 +69,9 @@ export const EN_MESSAGES = {
   'sessions.sort.createdOldest': 'Oldest created',
   'sessions.sort.titleAsc': 'Title A–Z',
   'sessions.sort.titleDesc': 'Title Z–A',
-  'sessions.tags.title': 'Filter by tag',
-  'sessions.tags.clear': 'Clear filter',
-  'sessions.tags.empty': 'No tags in this workspace.',
+  'sessions.tags.title': 'Filter sessions by tag',
+  'sessions.tags.clear': 'Clear',
+  'sessions.tags.empty': "No tags yet. Add tags from a session's actions menu → Tags.",
   'sessions.tags.all': 'All sessions',
 
   // Account & Usage
@@ -156,6 +156,7 @@ export const EN_MESSAGES = {
 
   // Language quick label
   'lang.label': 'Language',
+  'lang.switchTo': 'Switch language to {target}',
   'lang.auto': 'Auto',
   'lang.en': 'English',
   'lang.zhCN': '简体中文',
@@ -219,9 +220,9 @@ export const ZH_CN_MESSAGES: Record<MessageKey, string> = {
   'sessions.sort.createdOldest': '最早创建',
   'sessions.sort.titleAsc': '标题 A–Z',
   'sessions.sort.titleDesc': '标题 Z–A',
-  'sessions.tags.title': '按标签筛选',
-  'sessions.tags.clear': '清除筛选',
-  'sessions.tags.empty': '当前工作区暂无标签。',
+  'sessions.tags.title': '按标签筛选会话',
+  'sessions.tags.clear': '清除',
+  'sessions.tags.empty': '暂无标签，可在会话操作菜单 → 标签 中添加。',
   'sessions.tags.all': '全部会话',
 
   // Account & Usage
@@ -306,6 +307,7 @@ export const ZH_CN_MESSAGES: Record<MessageKey, string> = {
 
   // Language quick label
   'lang.label': '语言',
+  'lang.switchTo': '切换语言为 {target}',
   'lang.auto': '跟随 VS Code',
   'lang.en': 'English',
   'lang.zhCN': '简体中文',
