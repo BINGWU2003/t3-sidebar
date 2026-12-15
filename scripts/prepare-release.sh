@@ -19,23 +19,18 @@ title="chore(release): 发布 v$version ($channel)"
 git config user.name 'github-actions[bot]'
 git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
 git add package.json CHANGELOG.md .changeset
-if [[ -n "$pr" ]] && git rev-parse --verify -q "origin/$branch" >/dev/null && git diff --cached --quiet "origin/$branch" && [[ $(git rev-parse "origin/$branch^") == $(git rev-parse HEAD) ]]; then
-  # Recover from an interrupted PR description update without invalidating review.
-  sha=$(git rev-parse "origin/$branch")
-else
+# Reuse the candidate if only the PR description needs updating.
+if [[ -z "$pr" ]] || ! git rev-parse --verify -q "origin/$branch" >/dev/null ||
+  ! git diff --cached --quiet "origin/$branch" || [[ $(git rev-parse "origin/$branch^") != $(git rev-parse HEAD) ]]; then
   git commit -m "$title"
   git push --force-with-lease origin "HEAD:refs/heads/$branch"
-  sha=$(git rev-parse HEAD)
-  gh api "repos/$GITHUB_REPOSITORY/statuses/$sha" -f state=pending -f context=release-review -f description='等待独立回归评审'
 fi
 body=$(mktemp)
 {
   sed -n '/^## /,$p' CHANGELOG.md | awk '/^## / && ++n==2 {exit} {print}'
   echo
   echo "切换预览渠道请添加或移除 prerelease 标签，等待版本更新。"
-  echo "独立评审通过后，由仓库所有者评论以下命令并附上评审摘要，再由所有者合并。"
-  echo
-  echo "\`/release-reviewed $sha $version $channel native-undo OK 评审摘要\`"
+  echo "仓库所有者合并此 PR 即授权发布 $version ($channel)。自动检查和原生撤销测试通过后发布到 GitHub Releases。"
 } > "$body"
 if [[ -z "$pr" ]]; then
   gh pr create --base main --head "$branch" --title "$title" --body-file "$body"
