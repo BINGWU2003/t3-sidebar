@@ -3,10 +3,10 @@ import { verifyMessageOptions } from './verify-message-options.mjs'
 import assert from 'node:assert/strict'
 import { readFile, mkdir } from 'node:fs/promises'
 import { createServer } from 'node:http'
-import { chromium } from 'playwright-core'
+import { launchBrowser, evidenceDir } from './testBrowser.ts'
 import { verifyOnboarding } from './verify-onboarding.mjs'
 
-const evidence = process.env.T3_VSCODE_UI_EVIDENCE ?? '/tmp/t3-sidebar-ui'
+const evidence = evidenceDir('t3-sidebar-ui')
 await mkdir(evidence, { recursive: true })
 const now = '2026-10-06T12:00:00.000Z'
 const appearance = { fontSizeInterface: 16, fontSizePrompt: 14, fontSizeCode: 13 }
@@ -533,11 +533,7 @@ const server = createServer((request, response) => {
   )
 })
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
-const browser = await chromium.launch({
-  executablePath: process.env.CHROMIUM_PATH ?? '/usr/bin/chromium',
-  headless: true,
-  args: ['--no-sandbox'],
-})
+const browser = await launchBrowser()
 const errors = []
 
 const setup = ({ record: currentRecord, activeThreadId }) => {
@@ -2210,6 +2206,9 @@ try {
     () => document.documentElement.scrollWidth > window.innerWidth,
   )
   assert.equal(overflow, false, 'Sidebar must not overflow horizontally')
+  // Start the virtualization case with a mounted chat and a fresh scroll position.
+  await page.reload()
+  await page.getByText('The core chat is ready.', { exact: false }).waitFor()
   await page.evaluate(() => (document.body.className = 'vscode-light'))
   await page.waitForFunction(() => !document.documentElement.classList.contains('dark'))
   await page.screenshot({ path: `${evidence}/chat-light.png` })

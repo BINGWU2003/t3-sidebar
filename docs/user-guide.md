@@ -291,3 +291,42 @@ code --user-data-dir /tmp/t3-vscode-preview/user-data --extensions-dir /tmp/t3-v
 The installed extension normally discovers your already-running T3 service under `~/.t3`. Leave **T3 Sidebar: T3 Home** empty to use that default; an explicit setting or `T3CODE_HOME` overrides it. Packaging does not install the extension or start a server.
 
 Time display follows **T3 Sidebar: Time Format** in native VS Code settings: **Automatic** uses the webview locale default, while **12-hour** and **24-hour** override it across timestamps and tooltips. Automatic does not necessarily match a customized operating-system clock.
+
+## Scope and limitations
+
+- Requires VS Code 1.100 or later and a separately running local T3 service.
+- Other machines can be added by pairing link (**T3 Sidebar: Add Environment from Pairing Link**). Their sessions for the same repository appear in Sessions; available actions depend on the remote server’s capabilities. See the [user guide](#other-machines).
+- Specialized tool previews and interactive checkpoint restore remain later work; rendering is not full web-app parity.
+- No embedded terminal, and moving a chat between windows is unverified.
+
+## Editor gallery
+
+These screenshots show inherited editor features with synthetic conversations. The sidebar navigation and branding have changed.
+
+![T3 VSCode with workspace sessions, rendered cross-entropy equations and a comparison table](screenshots/math-and-sessions.png)
+
+*Sessions beside the conversation. Equations, tables and code render in the editor tab.*
+
+![A response's changed-file summary in chat beside VS Code's side-by-side diff editor showing the agent's edit to trainer/metrics.py](screenshots/response-diff.png)
+
+*A response's agent-only changes, opened in VS Code's read-only diff editor.*
+
+![Find in session showing five highlighted matches for "gradient" above the conversation](screenshots/find-in-session.png)
+
+*Find in session searches the whole recorded conversation.*
+
+![The model picker listing Codex and Claude models with a starred favorite, above the effort and permission controls](screenshots/models-and-effort.png)
+
+*Any model the server advertises, with its effort and permission mode.*
+
+![A Mermaid training pipeline and an interactive experiment comparison inside T3 VSCode](screenshots/diagrams-and-graphics.png)
+
+*Mermaid diagrams and T3 HTML graphics render in the transcript.*
+
+![The sidebar task editor with a name, prompt, model, reasoning effort and a daily schedule](screenshots/scheduled-tasks.png)
+
+*Scheduled tasks get their own model, effort and schedule.*
+
+![Selecting assistant text and commenting on a quote in T3 VSCode's light theme](screenshots/quotes-and-code.png)
+
+*Quote a passage and comment on it; the reference lands at your prompt cursor.*

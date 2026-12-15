@@ -62,8 +62,8 @@ The published v0.1.16 includes selected-text image descriptions, local model man
 | [Missing-server setup](#missing-server-setup) | Guides first connection, distinguishes failures and opens Sessions directly; background service is optional. | v0.0.1 | v0.1.13 |
 | [Settings organization](#settings-organization) | Independent appearance, reading, composer, usage, refresh and connection preferences. | v0.0.9 | Unreleased |
 | [Native themes and fonts](#native-themes-and-fonts) | Theme foregrounds and equal chat/search typography. | v0.0.1 | v0.1.13 |
-| [T3 VSCode branding](#t3-vscode-branding) | T3 Sidebar by BINGWU2003, with isolated extension and resource identifiers. | v0.0.7 | Unreleased |
-| [Isolated development and packaging](#isolated-development-and-packaging) | Node 24 checks, isolated native undo and reviewed VSIX packaging. | v0.0.1 | Unreleased |
+| [T3 Sidebar branding](#t3-sidebar-branding) | T3 Sidebar by 冰雾 (BINGWU2003), with a shared T3 mark and distinct extension and resource identifiers. | v0.0.7 | Unreleased |
+| [Isolated development and packaging](#isolated-development-and-packaging) | Windows and Linux checks, browser suites, isolated native undo and reviewed VSIX packaging. | v0.0.1 | Unreleased |
 | [Release versioning](#release-versioning) | Keeps the owner-selected version, publishes only a specifically authorized version/channel, and tags each published version with a GitHub release. | v0.1.10 | v0.3.7 |
 | [Feature tracking and regression review](#feature-tracking-and-regression-review) | Maintains this history and requires an independent review before packaging. | v0.0.8 | v0.0.8 |
 | [Tab History](#tab-history) | Searchable conversation switching within each editor tab. | v0.1.13 | v0.1.22 |
@@ -972,7 +972,7 @@ Typed composer text uses the editor foreground for stronger contrast, while plac
 
 #### v0.2.2
 
-- Add a small ring + percent to the composer's formatting toolbar, immediately left of "List assist". It reads the active thread's latest provider turn with a known context ceiling (`OrchestrationV2ProviderTurnTokenUsage`, extension docs/mockups/context-meter-options.md) and is hidden entirely until that usage is known, so a new thread or a provider that never reports it reserves no space. The ring and percent follow the existing warning/error theme colors at 55%/85% usage; the title tooltip gives exact tokens, percent and cached tokens.
+- Add a small ring + percent to the composer's formatting toolbar, immediately left of "List assist". It reads the active thread's latest provider turn with a known context ceiling (`OrchestrationV2ProviderTurnTokenUsage`) and is hidden entirely until that usage is known, so a new thread or a provider that never reports it reserves no space. The ring and percent follow the existing warning/error theme colors at 55%/85% usage; the title tooltip gives exact tokens, percent and cached tokens.
 - An independent regression-review agent checked the implementation and found one bug: rounding to the nearest thousand could itself reach `1000k` (e.g. 999,999 tokens) instead of rolling into the millions format; fixed by checking the rounded thousands value before choosing the `k`/`M` branch, with added test coverage around the 999.5k–999.999k boundary. No other issues were found in the band thresholds, percent rounding/clamping, tie-break ordering, prop wiring from `hostState.ts` through to `ContextMeter.tsx`, or the CSS layout/coloring.
 
 ### Slash commands and file suggestions
@@ -1025,7 +1025,7 @@ Typed composer text uses the editor foreground for stronger contrast, while plac
 - Open a draft token with Ctrl/Cmd+click rather than a plain click, so a chosen path can be retyped by hand to reach a file the suggestions cannot offer. The chip and the sent message are unchanged. See [Compact composer](#compact-composer).
 - Label the token with the workspace-relative path, so files that share a name stay distinguishable.
 
-The archived [read-only file-reference investigation](archive/file-reference-investigation.md) explains directory-search limits as they stood in v0.1.16 and a proposed Tab/Enter split; those proposals are not implemented, and the cited line numbers may have drifted since.
+Directory search was limited in v0.1.16. The proposed split between Tab and Enter was never implemented.
 
 ### Queue and steer
 
@@ -2473,11 +2473,12 @@ The selected-text context menu fits its labels instead of reserving a 190px mini
 
 - Match search-result text to chat font size and line height, and give entered prompt text the theme’s input foreground at full opacity.
 
-### T3 VSCode branding
+### T3 Sidebar branding
 
 #### Unreleased — T3 Sidebar
 
 - Use BINGWU2003.t3-sidebar for the new extension. Give commands, views, custom editors and diff resources distinct identifiers. Preserve upstream copyrights and release history.
+- Credit [冰雾 (BINGWU2003)](https://github.com/BINGWU2003) as the author. Use the cyan and indigo T3 mark for the extension listing and its monochrome variants in the activity bar, editor tabs, empty chats, connection setup and assistant headers.
 
 #### v0.0.7
 
@@ -2509,6 +2510,8 @@ The selected-text context menu fits its labels instead of reserving a 190px mini
 
 #### Unreleased — T3 Sidebar
 
+- Run daily checks on Windows and Ubuntu. Check local Markdown links, images and headings. Separate [browser, native and live verification](development.md#choose-a-test) and keep real VS Code undo mandatory for packaging. Consolidate sidebar acceptance criteria in the [refactor plan](plans/sidebar-refactor.md#验收矩阵).
+- Independent review against `58ef48f` covered the test changes and concurrent branding updates, including native undo. No blocking issues remained. Windows validation passed local links, all four browser suites (the long-chat suite after a fixture reset), live host integration and real VS Code undo across new chats, Sessions, sidebar and both handoff directions. The native harness waits for the requested model before applying effort.
 - Add Oxfmt, type-aware Oxlint, staged-file hooks, dependency boundary checks and CI. Bundle t3-sdk 0.1.16 with two temporary public export mappings. Use ws when the Node 20 extension host has no native WebSocket.
 - An independent regression review against `d393d14` found no remaining blocking code issues after fixes. The review included native undo paths. The initial refactor passed 939 tests with one platform skip. Both browser suites passed, including composer undo, bidirectional draft transfers, shared subscriptions and 300, 360 and 400 px layouts across three themes.
 - Remove the 2,404-finding lint baseline. Run type-aware Oxlint directly in CI and fix staged files on commit. Narrow bridge payloads, preserve sequential Git and draft operations, keep duplicate list entries distinct, and retry transient Windows file replacement failures during worktree preparation. See [development checks](development.md#build-and-check) for scoped rule exceptions.

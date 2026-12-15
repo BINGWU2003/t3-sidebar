@@ -11,7 +11,7 @@ import {
 import type { HostStateSnapshot } from '../../shared/bridge'
 import type { ConnectionProblem } from '../../shared/connectionSetup'
 import { useActions } from '../actions'
-import { T3VSCodeIcon } from './T3VSCodeIcon'
+import { T3SidebarIcon } from './T3SidebarIcon'
 
 const install = 'https://github.com/pingdotgg/t3code/blob/main/docs/user/install.md'
 const service = 'https://github.com/pingdotgg/t3code/blob/main/docs/user/background-service.md'
@@ -143,7 +143,7 @@ export function ServerSetup({ state }: { readonly state: HostStateSnapshot }) {
   return (
     <main className="server-setup">
       <header className="setup-brand">
-        <T3VSCodeIcon width={30} height={30} aria-hidden="true" />
+        <T3SidebarIcon width={30} height={30} />
         <strong>T3 Sidebar</strong>
         <span className="setup-connection-state">Not connected</span>
       </header>

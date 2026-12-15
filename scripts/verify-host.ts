@@ -1,21 +1,15 @@
 /** Real HostState integration check. Requires an already-running, isolated T3 server. */
 import assert from 'node:assert/strict'
-import { mkdir, realpath, writeFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { isolatedHome } from './isolatedHome.ts'
+import { join } from 'node:path'
 import { HostState } from '../src/host/hostState.js'
 import { T3Client } from '../src/host/t3Client.js'
 import type { PairedSession } from '../src/host/pairing.js'
 import type { HostStateSnapshot } from '../src/shared/bridge.js'
 import { configureLiveTestModel } from './liveTestModel.js'
 
-const flag = process.argv.indexOf('--base-dir')
-if (flag < 0 || !process.argv[flag + 1])
-  throw new Error('Usage: pnpm exec tsx scripts/verify-host.ts --base-dir <isolated-home>')
-const home = await realpath(resolve(process.argv[flag + 1]!))
-const live = await realpath(join(homedir(), '.t3')).catch(() => join(homedir(), '.t3'))
-if (home === live || home.startsWith(`${live}/`))
-  throw new Error('Verification must not use the live ~/.t3 home.')
+const home = await isolatedHome(process.argv)
 await mkdir(join(home, 'workspace'), { recursive: true })
 let session: PairedSession | null = null
 const host = new HostState(

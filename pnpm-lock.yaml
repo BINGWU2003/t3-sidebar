@@ -280,9 +280,15 @@ importers:
       '@vscode/vsce':
         specifier: 4.0.0
         version: 4.0.0
+      github-slugger:
+        specifier: 2.0.0
+        version: 2.0.0
       lint-staged:
         specifier: 16.4.0
         version: 16.4.0
+      mdast-util-to-string:
+        specifier: 4.0.0
+        version: 4.0.0
       micromark-util-types:
         specifier: ^2.0.2
         version: 2.0.3
@@ -2418,6 +2424,9 @@ packages:
   get-tsconfig@5.0.0-beta.5:
     resolution: {integrity: sha512-/6gFNr0N04nob252sTQxyFLi3eKFRqIg1I87YcqAMT1i6SQrSF6KujUEQrtrjMV0H/eejTCltLdDSTEMzHbnsQ==}
     engines: {node: '>=20.20.0'}
+
+  github-slugger@2.0.0:
+    resolution: {integrity: sha512-IaOQ9puYtjrkq7Y0Ygl9KDZnrf/aiUJYUpVf89y8kyaxbRG7Y1SrX/jaumrv81vc61+kiMempujsM3Yw7w5qcw==}
 
   gopd@1.2.0:
     resolution: {integrity: sha512-ZUKRh6/kUFoAiTAtTYPZJ3hw9wNxx+BIBOijnlG9PnrJsCcSjs1wyyD6vJpaYtgnzDrKYRSqf3OO6Rfa93xsRg==}
@@ -5364,6 +5373,8 @@ snapshots:
   get-tsconfig@5.0.0-beta.5:
     dependencies:
       resolve-pkg-maps: 1.0.0
+
+  github-slugger@2.0.0: {}
 
   gopd@1.2.0: {}
 

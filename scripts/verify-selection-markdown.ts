@@ -1,7 +1,7 @@
 /** Real DOM ranges and Markdown output; a disposable browser, no T3 service/provider. */
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { chromium } from 'playwright-core'
+import { launchBrowser } from './testBrowser.ts'
 import ts from 'typescript'
 
 declare global {
@@ -23,11 +23,7 @@ const js = ts.transpileModule(
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
   },
 ).outputText
-const browser = await chromium.launch({
-  executablePath: process.env.CHROMIUM_PATH ?? '/usr/bin/chromium',
-  headless: true,
-  args: ['--no-sandbox'],
-})
+const browser = await launchBrowser()
 try {
   const page = await browser.newPage()
   await page.addScriptTag({ content: `${js}\nwindow.serializeSelection = selectionMarkdown;` })

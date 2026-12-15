@@ -4,7 +4,8 @@ import { pathToFileURL } from 'node:url'
 import assert from 'node:assert/strict'
 import { mkdir, readFile } from 'node:fs/promises'
 import { createServer, type ServerResponse } from 'node:http'
-import { chromium, type Page } from 'playwright-core'
+import type { Page } from 'playwright-core'
+import { launchBrowser, evidenceDir } from './testBrowser.ts'
 import { BridgeHandler, WebviewRegistry } from '../src/host/bridge.js'
 import { SIDEBAR_VIEW_ID } from '../src/host/hostState.js'
 import { FakeWebview } from '../src/host/testing/fakeWebview.js'
@@ -45,7 +46,7 @@ import { verifyComposerEditing } from './verify-composer-editing.js'
 import { verifyComposerUndo } from './verify-composer-undo.js'
 import { verifyComposerClipboard } from './verify-composer-clipboard.js'
 
-const evidence = process.env.T3_VSCODE_UI_EVIDENCE ?? '/tmp/t3-sidebar-views-ui'
+const evidence = evidenceDir('t3-sidebar-views-ui')
 await mkdir(evidence, { recursive: true })
 const taskOrigins: TaskOrigin[] = []
 let preferences = DEFAULT_APPEARANCE
@@ -283,7 +284,7 @@ const server = createServer(async (request, response) => {
     response.end(String(cause))
   }
 })
-let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined
+let browser: Awaited<ReturnType<typeof launchBrowser>> | undefined
 const errors: string[] = []
 let debugPages: Page[] = []
 
@@ -546,11 +547,7 @@ try {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const address = server.address()
   assert.ok(address && typeof address !== 'string')
-  browser = await chromium.launch({
-    executablePath: process.env.CHROMIUM_PATH ?? '/usr/bin/chromium',
-    headless: true,
-    args: ['--no-sandbox'],
-  })
+  browser = await launchBrowser()
   {
     const sidebar = await browser.newPage({ viewport: { width: 320, height: 760 } })
     const editor = await browser.newPage()

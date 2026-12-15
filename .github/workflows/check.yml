@@ -7,9 +7,14 @@ permissions:
   contents: read
 jobs:
   check:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
-      - run: echo "T3CODE_HOME=$RUNNER_TEMP/t3-sidebar-check" >> "$GITHUB_ENV"
+      - shell: bash
+        run: echo "T3CODE_HOME=$RUNNER_TEMP/t3-sidebar-check" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
@@ -18,9 +23,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
-      - run: node scripts/verify-ui.mjs
-        env:
-          CHROMIUM_PATH: /usr/bin/google-chrome
-      - run: node --import tsx scripts/verify-views.ts
+      - if: runner.os == 'Linux'
+        run: pnpm test:ui
         env:
           CHROMIUM_PATH: /usr/bin/google-chrome

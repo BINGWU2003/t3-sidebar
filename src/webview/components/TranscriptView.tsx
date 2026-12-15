@@ -51,8 +51,7 @@ import { ChatMarkdown } from './ChatMarkdown'
 import { shouldFocusCitedSource } from '../citationFocus'
 import { WorkLogBlock, WorkLogButton, WorkLogDetails } from './t3/WorkLog'
 import { TimelineSystemDivider } from './t3/TimelineSystemDivider'
-import { T3Wordmark } from './t3/T3Wordmark'
-import { T3VSCodeIcon } from './T3VSCodeIcon'
+import { T3SidebarIcon } from './T3SidebarIcon'
 import {
   captureAssistantMessageOpening,
   findAssistantCitationSourceAnchor,
@@ -1056,7 +1055,7 @@ function AssistantHeader({
 }) {
   return (
     <div className="message-author response-header" data-run-header={headerKey}>
-      <T3Wordmark className="size-5" />
+      <T3SidebarIcon className="size-5" />
       <span>Assistant</span>
       {working ? (
         <span className="working-label" role="status">
@@ -1843,7 +1842,7 @@ export function TranscriptView({
   if (!id || (!state.transcript.length && !state.threadLoading && !working))
     return (
       <div className="chat-empty">
-        <T3VSCodeIcon className="empty-wordmark" />
+        <T3SidebarIcon className="empty-wordmark" />
         <h1>What would you like to build?</h1>
         <p>Start a conversation with an agent, or open a thread from your projects.</p>
       </div>

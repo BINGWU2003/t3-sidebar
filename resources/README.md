@@ -1,6 +1,8 @@
-# T3 VSCode assets
+# T3 Sidebar assets
 
-The activity-bar icon, extension PNG and light/dark tab icons use the ribbon artwork supplied in `t3-ribbon-suite.zip`. The monochrome activity icon inherits VS Code’s foreground color; the tab variants retain contrast in native light and dark themes.
+The extension listing uses a cyan T3 mark on an indigo tile. The activity bar, light and dark editor tabs, empty chat, connection setup and assistant headers use monochrome versions of the same [T3 Sidebar mark](../src/webview/components/T3SidebarIcon.tsx).
+
+Run `node --import tsx scripts/build-brand-icons.tsx` with a local Chromium browser to regenerate the checked-in PNG and three SVGs. Set `CHROMIUM_PATH` if the browser is outside the standard locations.
 
 `provider-codex.svg` and `provider-claude.svg` reuse the small provider marks from T3 Code’s `apps/web/src/components/Icons.tsx`. The upstream MIT notice is retained in `vendor/LICENSE.t3code`. The Kimi initial and generic provider mark are local drawings. React renders these paths at 12px in session rows.
 

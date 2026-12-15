@@ -1,9 +1,9 @@
 /** Real scheduled-task RPC/dispatch verification; requires an explicitly isolated running T3 home. */
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdir, realpath } from 'node:fs/promises'
-import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { mkdir } from 'node:fs/promises'
+import { isolatedHome } from './isolatedHome.ts'
+import { join } from 'node:path'
 import { HostState } from '../src/host/hostState.js'
 import { T3Client } from '../src/host/t3Client.js'
 import type { PairedSession } from '../src/host/pairing.js'
@@ -11,12 +11,7 @@ import type { HostStateSnapshot } from '../src/shared/bridge.js'
 import type { TaskOrigin } from '../src/shared/scheduledTasks.js'
 import { liveTestSelection } from './liveTestModel.js'
 
-const flag = process.argv.indexOf('--base-dir')
-if (flag < 0 || !process.argv[flag + 1]) throw new Error('Pass --base-dir <isolated-home>.')
-const home = await realpath(resolve(process.argv[flag + 1]!))
-const normal = await realpath(join(homedir(), '.t3')).catch(() => join(homedir(), '.t3'))
-if (home === normal || home.startsWith(`${normal}/`))
-  throw new Error('Never verify against normal T3 data.')
+const home = await isolatedHome(process.argv)
 await mkdir(join(home, 'workspace'), { recursive: true })
 let session: PairedSession | null = null
 const origins: TaskOrigin[] = []

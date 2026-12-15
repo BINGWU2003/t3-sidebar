@@ -21,7 +21,10 @@
     "url": "https://github.com/BINGWU2003/t3-sidebar/issues"
   },
   "license": "MIT",
-  "author": "BINGWU2003",
+  "author": {
+    "name": "冰雾 (BINGWU2003)",
+    "url": "https://github.com/BINGWU2003"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/BINGWU2003/t3-sidebar.git"
@@ -41,12 +44,17 @@
     "vscode:prepublish": "pnpm run build && node scripts/generate-notices.mjs",
     "package": "node scripts/package-vsix.mjs",
     "test": "tsx --test src/host/*.test.ts src/shared/*.test.ts src/webview/*.test.ts scripts/*.test.mjs",
+    "test:ui": "node scripts/run-ui.mjs",
+    "test:native": "node scripts/verify-edh.mjs --undo-only",
+    "test:live": "node --import tsx scripts/verify-host.ts",
+    "docs:check": "node scripts/check-docs.mjs",
+    "check:all": "pnpm check && pnpm test:ui",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
     "lint": "oxlint .",
     "lint:fix": "oxlint --fix .",
     "boundaries": "node scripts/check-boundaries.mjs",
-    "check": "pnpm format:check && pnpm lint && pnpm boundaries && pnpm typecheck && pnpm test && pnpm build",
+    "check": "pnpm format:check && pnpm lint && pnpm boundaries && pnpm docs:check && pnpm typecheck && pnpm test && pnpm build",
     "prepare": "simple-git-hooks"
   },
   "dependencies": {
@@ -81,7 +89,9 @@
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^4.4.1",
     "@vscode/vsce": "4.0.0",
+    "github-slugger": "2.0.0",
     "lint-staged": "16.4.0",
+    "mdast-util-to-string": "4.0.0",
     "micromark-util-types": "^2.0.2",
     "oxfmt": "0.74.0",
     "oxlint": "1.79.0",

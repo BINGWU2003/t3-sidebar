@@ -6,7 +6,6 @@ These components were copied from `apps/web/src/components/` in T3 Code at
 - `WorkLog.tsx`: tool/work rows and their expanded details.
 - `ComposerPendingApprovalPanel.tsx`: pending approval presentation.
 - `TimelineSystemDivider.tsx`: system-event rows.
-- `T3Wordmark.tsx`: upstream wordmark.
 
 Portable helpers from the same revision also retain the upstream algorithms:
 

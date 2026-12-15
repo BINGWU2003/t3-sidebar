@@ -330,11 +330,15 @@ async function chooseLiveTestModel(view, favorite = false) {
   // Effort lives in the model picker's Reasoning column: reopen it and choose the cheapest level the model offers.
   await view.evaluate(`document.querySelector('.model-trigger').click()`)
   await view.wait('document.querySelector(".model-picker")')
+  // Closing the picker precedes the host acknowledging a model change.
+  // Never set effort or send a test turn against the previous selection.
+  const selected = `document.querySelector(${JSON.stringify(selector + '[aria-pressed="true"]')})`
+  await view.wait(selected)
   const low = `[aria-label="Effort level"] .model-choice[data-value="low"]`
   if (await view.evaluate(`!!document.querySelector(${JSON.stringify(low)})`)) {
     await view.evaluate(`document.querySelector(${JSON.stringify(low)}).click()`)
     await view.wait(
-      `document.querySelector(${JSON.stringify(low)})?.getAttribute('aria-pressed') === 'true' && !document.querySelector(${JSON.stringify(low)}).disabled && document.querySelector('.model-trigger').dataset.effort === 'low'`,
+      `${selected} && document.querySelector(${JSON.stringify(low)})?.getAttribute('aria-pressed') === 'true' && !document.querySelector(${JSON.stringify(low)}).disabled && document.querySelector('.model-trigger').dataset.effort === 'low'`,
     )
   }
   await view.evaluate(`document.querySelector('.model-trigger').click()`)
@@ -352,7 +356,7 @@ async function runCommand(label) {
   await workbench.keyboard.press('Enter')
 }
 try {
-  const deadline = Date.now() + 30_000
+  const deadline = Date.now() + 60_000
   while (Date.now() < deadline) {
     if (launchError) throw launchError
     if (child.exitCode !== null) throw new Error(`VS Code exited; inspect ${profile}/code.log`)

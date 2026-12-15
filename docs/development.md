@@ -1,6 +1,6 @@
 # Development and testing
 
-See the [README](../README.md) for installation and chat features. Run these commands from the repository root with Node.js 24 and the pnpm version pinned in the manifest.
+See the [README](../README.md) for setup and the [user guide](user-guide.md) for chat features. Run these commands from the repository root with Node.js 24 and the pnpm version pinned in the manifest.
 
 ## Build and check
 
@@ -15,6 +15,21 @@ The Webview uses React’s exhaustive dependency check and allows additional tri
 
 The extension consumes the published SDK through package exports. The pnpm patch adds the Markdown helper and orchestration fixtures already present in 0.1.16. Remove the patch after both subpaths ship upstream and the full verification suite passes. The retained vendor source is outside the build and workspace.
 
+
+## Choose a test
+
+| Command | Coverage | Requirements |
+| --- | --- | --- |
+| `pnpm test` | Unit tests and script fixtures | Node.js 24 |
+| `pnpm check` | Format, lint, import boundaries, documentation links, types, unit tests and build | Same as above |
+| `pnpm test:ui` | Sidebar UI, shared views, selection Markdown and worktrees | Built webview and local Chromium |
+| `pnpm check:all` | Daily checks followed by all four browser suites | Local Chromium |
+| `pnpm test:native --base-dir <home>` | Real VS Code undo and redo, including clipboard images | Build and [seeded isolated server](#windows-native-undo) |
+| `pnpm test:live --base-dir <home>` | Host integration with one provider turn | Running isolated server and an available test model |
+
+Use `pnpm check` during development. CI runs it on Ubuntu and Windows, then runs the browser suites on Ubuntu. Set `CHROMIUM_PATH` if Chrome, Edge or Chromium is outside the standard locations. Set `T3_VSCODE_UI_EVIDENCE` to collect screenshots in a specific directory. The browser runner removes its temporary T3 home after all suites finish.
+
+Run `pnpm docs:check` alone to check local Markdown links, headings and images. No network access is required. Run native and live tests separately. Only the real undo test can satisfy the packaging gate.
 
 ## Test from VS Code
 
@@ -41,7 +56,7 @@ For development, start a separate server with an explicit home and point `t3-sid
 
 ```sh
 t3 serve --base-dir /tmp/t3-sidebar-dev --host 127.0.0.1 --port 47777 --no-browser
-pnpm exec tsx scripts/verify-host.ts --base-dir /tmp/t3-sidebar-dev
+pnpm test:live --base-dir /tmp/t3-sidebar-dev
 node scripts/verify-edh.mjs --base-dir /tmp/t3-sidebar-dev
 # Also exercise saved-turn diffs and real Queue/Steer/task progress:
 node scripts/verify-edh.mjs --base-dir /tmp/t3-sidebar-dev --deep
@@ -71,7 +86,7 @@ The fixture contains validated synthetic history, collapsed activity, an image, 
 
 Use `--cleanup-only` in place of `--visuals-only` to verify untouched-chat deletion and typed-then-cleared preservation without seeding history or calling a provider.
 
-To regenerate the README gallery, use `scripts/prepare-readme-fixture.ts --base-dir <fresh-home-in-tmp>` against an isolated server, stop it, repeat with `--seed`, and restart it. Then run `node scripts/verify-edh.mjs --base-dir <same-home> --screenshots-only`. This uses a clean disposable VS Code profile and synthetic conversations without sending provider messages; it writes the seven images under `docs/screenshots/`.
+To regenerate the [user guide gallery](user-guide.md#editor-gallery), use `scripts/prepare-readme-fixture.ts --base-dir <fresh-home-in-tmp>` against an isolated server, stop it, repeat with `--seed`, and restart it. Then run `node scripts/verify-edh.mjs --base-dir <same-home> --screenshots-only`. This uses a clean disposable VS Code profile and synthetic conversations without sending provider messages; it writes the seven images under `docs/screenshots/`.
 
 The preparation step creates the demo workspace as its own Git repository and records a synthetic saved turn there — a baseline tree, two ready checkpoints and one completed run — so the response-diff capture opens T3's real saved-diff path in VS Code's diff editor. The capture also exercises **Find in session**, the model catalog and a scheduled task that it saves disabled, so no schedule can reach a provider. Keep both scripts in step: new conversations belong in `scripts/prepare-readme-fixture.ts` and new capture steps in `scripts/capture-readme.mjs`.
 
@@ -83,10 +98,12 @@ After `verify-edh.mjs`, run `node --import tsx scripts/verify-native-web.ts --ba
 
 ## Build a VSIX
 
-With Node.js 24 and the pnpm version pinned in the manifest, run from this repository:
+After independent regression review, set `T3CODE_HOME` to the seeded isolated server directory. Rebuild after any source change.
 
 ```sh
 pnpm install --frozen-lockfile
+pnpm build
+pnpm test:native --base-dir "$T3CODE_HOME"
 pnpm run package
 ```
 
@@ -94,64 +111,17 @@ This rebuilds both bundles and produces a versioned installer under `target-inst
 
 For a same-version follow-up, link the exact new filename in the handoff and preserve published artifacts. Replace a canonical installer only when the owner requests that replacement, archiving its previous bytes under `target-installer/archive/` with a descriptive name. Compare bundled files or SHA-256 hashes when diagnosing a same-version install. An authorized reinstall should target the intended profile and be followed by **Developer: Reload Window**; CLI reinstalls can use `--force` with the same isolated storage arguments. Packaging alone never authorizes installation.
 
-## Where things live
+## Code and release references
 
-| Path | Purpose |
-| --- | --- |
-| `.vscode/launch.json`, `tasks.json`, `settings.json` | Default-profile F5 launch, build/check tasks and an explicitly started isolated development server |
-| `scripts/prepare-vscode-profile.mjs` | Copies Default settings and extensions into isolated F5 storage without changing the normal installation |
-| `.vscodeignore`, `scripts/generate-notices.mjs` | Limits the VSIX to bundled runtime files and retains third-party license notices |
-| `scripts/package-vsix.mjs`, `target-installer/` | Builds local VSIX installers into one output directory without installing them |
-| `src/extension.ts` | VS Code activation, commands, sidebar and editor containers, webview CSP |
-| `src/host/serverDiscovery.ts` | Runtime-file discovery, PID check and environment probe |
-| `src/host/pairing.ts`, `sessionStore.ts` | CLI pairing, headless bearer exchange and SecretStorage |
-| `src/host/t3Client.ts` | Vendored Effect RPC transport and authenticated history requests |
-| `src/host/hostState.ts` | Shared connection and projections, workspace scope, per-view navigation and drafts, subscription ownership |
-| `src/host/bridge.ts` | Validated intents and state replies tied to each webview; native clipboard/file/link actions |
-| `src/host/fileLinks.ts` | Resolve chat file URLs and line ranges for VS Code's native editor |
-| `src/shared/bridge.ts` | Snapshot DTOs and the allowed postMessage methods |
-| `src/host/usageStatusBar.ts`, `src/shared/usage.ts` | Native per-account status meters and quota identities |
-| `src/host/inputNotifications.ts` | Deduplicated notifications for pending workspace requests, including unopened sessions |
-| `src/webview/components/SidebarView.tsx`, `AccountUsage.tsx`, `ServerSetup.tsx` | Sessions sidebar, collapsed account limits and missing-server setup |
-| `docs/feature-history.md`, `AGENTS.md` | Linked versioned feature inventory and independent regression-review requirement |
-| `src/shared/sessionTree.ts`, `src/webview/components/SubagentCard.tsx` | Per-section nested sessions, live subagent hover cards and child navigation |
-| `src/webview/components/MessageNavigator.tsx` | Configurable prompt/response rail and instant history jumps |
-| `src/webview/components/ChatMedia.tsx`, `HtmlVisual.tsx`, `MermaidVisual.tsx` | Authenticated inline media, sandboxed HTML and lazy local diagrams |
-| `src/webview/components/MathContextMenu.tsx`, `scripts/build-math.mjs` | Native copy formats for equations and bundled math CSS/fonts |
-| `src/host/composerDraftStore.ts` | Atomic extension-owned draft records, local attachment backups and cross-window leases |
-| `src/webview/composerAttachments.ts`, `src/shared/composerAttachments.ts` | Clipboard/file upload drafts, cursor-positioned references and ownership validation |
-| `src/shared/appearance.ts` | T3 font defaults and bounds for native VS Code settings |
-| `src/host/editorReference.ts`, `src/shared/composerContext.ts` | Capture precise editor ranges and format file/assistant references for messages |
-| `src/webview/components/ChatView.tsx`, `ThreadList.tsx` | Responsive chat shell and workspace-scoped navigation |
-| `src/webview/components/ThreadActionsMenu.tsx` | Shared mouse/keyboard thread management menu for history rows and editor headers |
-| `src/webview/components/Composer.tsx`, `src/webview/composerDrafts.ts` | Independent text/context drafts, model effort, permissions and Stop |
-| `src/webview/components/ModelPicker.tsx`, `src/shared/modelOptions.ts` | Provider browsing, fuzzy search, favorites and capability-based model options |
-| `src/webview/components/AssistantSelectionMenu.tsx`, `CitationCommentEditor.tsx`, `AssistantCitationLink.tsx` | Quote selection, optional comments and saved citation/source previews |
-| `src/webview/components/TranscriptView.tsx`, `ChatMarkdown.tsx` | Virtualized typed turn items, markdown and native file/link intents |
-| `src/webview/components/PendingRequests.tsx` | Provider approval choices and question forms |
-| `src/host/checkpointRestore.ts`, `src/webview/components/RestorePreview.tsx` | Edit-from-here rewind and the guarded "Restore files to this point" Git restore and preview panel |
-| `src/host/mergeRecords.ts` | Per-destination-thread record of files merged in from a subagent checkout via Apply files |
-| `src/shared/contextUsage.ts`, `src/webview/components/ContextMeter.tsx` | Composer context-window ring/percent meter, derived from the active thread's latest provider turn usage |
-| `src/shared/selectionMarkdown.ts` | Pure escaping/blank-line helpers for Copy as Markdown, shared with `AssistantSelectionMenu.tsx` |
-| `src/webview/components/t3/` | Portable components copied from T3, retaining upstream presentation |
-| `src/webview/styles/tokens.css` | VS Code theme colors, Tailwind tokens and VS Code surface layout |
-| `vendor/` | Pinned T3 contracts and client runtime; provenance and license |
-| `scripts/prepare-rich-fixture.ts`, `verify-rich-chat.mjs` | Validated isolated rendering fixtures and native math, media, clipboard/picker and cleanup checks |
-| `scripts/verify-host.ts`, `verify-edh.mjs`, `verify-ui.mjs` | Real-server, real-VS-Code and deterministic browser verification |
-| `scripts/verify-views.ts`, `src/host/testing/` | Three built webviews sharing the real bridge/host with test transports, without launching VS Code |
-| `scripts/verify-native-web.ts` | Isolated original T3 web UI experiment: project scope, independent windows/drafts and file-panel behavior |
-| `src/host/*.test.ts`, `src/shared/*.test.ts` | Host behavior and bridge boundary regression tests |
-
-The [feature history](feature-history.md) records introduction and change versions for every implemented feature. [AGENTS.md](../AGENTS.md) requires a separate agent with fresh context to check regressions before each VSIX is packaged.
-
-See [the architecture](t3-sidebar-architecture.md) for the host/webview boundary and milestones. The archived [feature comparison](archive/kilo-kimi-t3-feature-matrix.md) is historical decision-draft material, not a scope checklist.
-
+- [Architecture](t3-vscode-architecture.md) covers the host, webview and server boundaries.
+- [Sidebar refactor](plans/sidebar-refactor.md) tracks implementation and acceptance criteria.
+- [Publishing](publishing.md) covers channels, signing off and release artifacts.
 
 ## Editor controls verification
 
 `verify-views.ts` also runs `verify-composer-editing.ts` for tab-local History, independent drafts, raw Markdown formatting, native undo/redo, list continuation, automatic numbering with undo, selection wrapping, indentation, IME handling, focus traversal and dense spacing at desktop and narrow widths.
 
-Run `npx tsx scripts/verify-composer-undo.ts` after building for the focused deterministic check, including both side-chat insertion paths. The full harness also runs `verify-composer-undo.ts` for native undo across plain typing, a picked-file reference, a paste nested inside a native command, first/repeated/reordered quotes, a reply to a response (hidden for an unknown or 0.1.9 server version; first reply and reply after typing, replying again adds no step), a question answer carried to the composer when Stop cancels its question, and a host-state snapshot mid-typing.
+Run `node --import tsx scripts/verify-views.ts --composer-undo-only` after building for the focused deterministic check, including both side-chat insertion paths. The full harness also runs `verify-composer-undo.ts` for native undo across plain typing, a picked-file reference, a paste nested inside a native command, first/repeated/reordered quotes, a reply to a response (hidden for an unknown or 0.1.9 server version; first reply and reply after typing, replying again adds no step), a question answer carried to the composer when Stop cancels its question, and a host-state snapshot mid-typing.
 
 For native editor groups and Command Palette routing, run `node scripts/verify-edh.mjs --base-dir <fresh-isolated-home> --editor-controls-only` against an explicitly isolated server with an available provider. This uses disposable VS Code user data, extensions and shared data; it checks new tabs in two editor groups, local History selection, title changes empty-chat cleanup, and close/reopen recovery of typed text and a pasted image without sending provider messages.
 
@@ -159,9 +129,9 @@ For native editor groups and Command Palette routing, run `node scripts/verify-e
 
 ### Windows native undo
 
-Run from the repository root with a regular Windows VS Code installation, Windows PowerShell, Node.js 22.13+ and a T3 CLI with GPT-6 Luna available. Only `--undo-only` uses the Windows launcher. It starts Code on a hidden desktop with disposable user, shared and extension directories. Set `$env:VSCODE_BIN` to the full path of an installed Code.exe if discovery fails. Portable Code can override the isolated directories and is rejected.
+Run from the repository root with a regular Windows VS Code installation, Windows PowerShell, Node.js 24 and a T3 CLI with GPT-6 Luna available. The Windows launcher supports `--undo-only`, `--references-only` and `--editor-controls-only`. It starts Code on a hidden desktop with disposable user, shared and extension directories. Set `$env:VSCODE_BIN` to the full path of an installed Code.exe if discovery fails. Portable Code can override the isolated directories and is rejected.
 
-The test briefly uses the Windows system clipboard twice. Avoid copying until each paste finishes. The helper backs up native formats in memory, refuses to replace data it cannot save and restores the previous clipboard unless another application has changed it. It needs no administrator privileges, WSL, Xvfb or separate browser.
+The test briefly uses the Windows system clipboard several times. Avoid copying until each paste finishes. The helper backs up native formats in memory, refuses to replace data it cannot save and restores the previous clipboard unless another application has changed it. It needs no administrator privileges, WSL, Xvfb or separate browser.
 
 In PowerShell, prepare the fixture and keep the same shell open for all steps. Run the server command in a second PowerShell window using the printed directory in place of `<home>`.
 
@@ -175,7 +145,7 @@ node --import tsx scripts/prepare-rich-fixture.ts --base-dir $fixture
 # Stop only that server with Ctrl+C in the second window.
 node --import tsx scripts/prepare-rich-fixture.ts --base-dir $fixture --seed
 # Restart the same server in the second window.
-node scripts/verify-edh.mjs --base-dir $fixture --undo-only
+pnpm test:native --base-dir $fixture
 # Stop the isolated server when finished.
 ```
 

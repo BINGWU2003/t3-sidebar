@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict'
 import { readFile, mkdir } from 'node:fs/promises'
 import { createServer } from 'node:http'
-import { chromium } from 'playwright-core'
+import { launchBrowser, evidenceDir } from './testBrowser.ts'
+const evidence = evidenceDir('t3-worktree-ui')
 const now = '2026-10-06T12:00:00.000Z'
 const appearance = { fontSizeInterface: 16, fontSizePrompt: 14, fontSizeCode: 13 }
 const selection = { instanceId: 'codex', model: 'gpt-6-astra' }
@@ -332,13 +333,9 @@ const server = createServer((req, res) => {
   )
 })
 await new Promise((r) => server.listen(0, '127.0.0.1', r))
-const browser = await chromium.launch({
-  executablePath: process.env.CHROMIUM_PATH ?? '/usr/bin/chromium',
-  headless: true,
-  args: ['--no-sandbox'],
-})
+const browser = await launchBrowser()
 const errors = []
-await mkdir('/tmp/t3-worktree-ui', { recursive: true })
+await mkdir(evidence, { recursive: true })
 try {
   const page = await browser.newPage({ viewport: { width: 360, height: 850 } })
   page.on('pageerror', (e) => {
@@ -378,7 +375,7 @@ try {
     .locator('#worktrees-manager')
     .getByText('Migrate the T3 chat experience', { exact: true })
     .waitFor()
-  await page.screenshot({ path: '/tmp/t3-worktree-ui/sidebar.png' })
+  await page.screenshot({ path: `${evidence}/sidebar.png` })
   await page.evaluate(() =>
     window.t3Replace({
       worktrees: {
@@ -434,7 +431,7 @@ try {
     ),
     true,
   )
-  await page.screenshot({ path: '/tmp/t3-worktree-ui/comparison.png' })
+  await page.screenshot({ path: `${evidence}/comparison.png` })
   await page.getByRole('button', { name: 'Worktrees', exact: true }).click()
   await page.getByRole('button', { name: 'Worktree settings for Local development' }).click()
   await page.getByLabel('Environment location', { exact: true }).waitFor()
@@ -466,7 +463,7 @@ try {
     'follow',
   )
   await page.getByLabel('Default session branch policy', { exact: true }).selectOption('pinned')
-  await page.screenshot({ path: '/tmp/t3-worktree-ui/settings.png' })
+  await page.screenshot({ path: `${evidence}/settings.png` })
   await page.getByRole('button', { name: 'Save settings', exact: true }).click()
   await page.waitForFunction(() =>
     window.t3Requests.some((x) => x.method === 'saveWorktreeSettings'),
@@ -574,7 +571,7 @@ try {
         .innerText()
     ).includes('Kimi for Coding'),
   )
-  await page.screenshot({ path: '/tmp/t3-worktree-ui/picker.png' })
+  await page.screenshot({ path: `${evidence}/picker.png` })
   await page.getByRole('button', { name: 'Use checkout', exact: true }).click()
   await page
     .getByRole('dialog', { name: 'Choose checkout', exact: true })
@@ -651,7 +648,7 @@ try {
   await page.waitForFunction(() =>
     document.querySelector('textarea[aria-label=Message]').value.includes('@src/train.py:2'),
   )
-  await page.screenshot({ path: '/tmp/t3-worktree-ui/composer.png' })
+  await page.screenshot({ path: `${evidence}/composer.png` })
   await page.evaluate(() => window.t3Replace({ activeThreadId: 'thread-two' }))
   await page.getByLabel('Permissions and worktree', { exact: true }).click()
   await page.getByRole('button', { name: 'Worktree: feature', exact: true }).click()
@@ -696,8 +693,8 @@ try {
     }),
   )
   await page.getByText('Branch · Kept · Changed', { exact: true }).waitFor()
-  await mkdir('/tmp/t3-worktree-ui', { recursive: true })
-  await page.screenshot({ path: '/tmp/t3-worktree-ui/session-branch.png' })
+  await mkdir(evidence, { recursive: true })
+  await page.screenshot({ path: `${evidence}/session-branch.png` })
   await page.evaluate(() =>
     window.t3Replace({
       threads: Array.from(window.t3State.threads, (x) =>
@@ -1173,7 +1170,7 @@ try {
     'grandchild',
     'Opening a grouped child preserves its own session binding',
   )
-  await page.screenshot({ path: '/tmp/t3-worktree-ui/repository-subagents.png' })
+  await page.screenshot({ path: `${evidence}/repository-subagents.png` })
   await page.getByRole('button', { name: 'Clear worktree search', exact: true }).click()
   for (const [child, parent] of [
     ['Finished worker', 'Finished session'],
@@ -1284,7 +1281,7 @@ try {
     'Machines',
   )
   await page.getByRole('button', { name: 'Visible machines', exact: true }).click()
-  await page.screenshot({ path: '/tmp/t3-worktree-ui/group-visibility.png' })
+  await page.screenshot({ path: `${evidence}/group-visibility.png` })
   await page
     .getByRole('dialog', { name: 'Visible machines', exact: true })
     .getByRole('checkbox')
@@ -1301,7 +1298,7 @@ try {
     false,
     'Repository controls fit narrow sidebar',
   )
-  await page.screenshot({ path: '/tmp/t3-worktree-ui/hidden-groups.png' })
+  await page.screenshot({ path: `${evidence}/hidden-groups.png` })
   await page.reload()
   await page.getByRole('tab', { name: 'Worktrees', exact: true }).click()
   assert.equal(
@@ -1373,7 +1370,7 @@ try {
   console.log('Browser errors:', errors)
   for (const page of browser.contexts().flatMap((c) => c.pages())) {
     console.log('Page:', page.url(), await page.locator('body').innerText())
-    await page.screenshot({ path: '/tmp/t3-worktree-ui/failure.png' })
+    await page.screenshot({ path: `${evidence}/failure.png` })
   }
   throw error
 } finally {
