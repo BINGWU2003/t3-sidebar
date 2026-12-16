@@ -1,0 +1,319 @@
+/* The VS Code title bar owns navigation. Keep the reading and input columns aligned. */
+.t3-readable-col,
+.timeline-row,
+.composer-column,
+.preferences-scroll {
+  max-width: 900px;
+  width: 100%;
+  margin-inline: auto;
+  min-width: 0;
+}
+[data-testid='task-header'] {
+  padding: 8px 12px;
+  max-height: 34vh;
+  overflow: auto;
+}
+[data-testid='task-header'] .t3-readable-col > div {
+  padding: 0;
+  background: transparent;
+  border: 0;
+}
+[data-testid='task-header-details'] {
+  overflow-wrap: anywhere;
+}
+[data-testid='task-header-details'] span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-testid='welcome-section'] {
+  padding: 24px 12px;
+}
+[data-testid='welcome-section'] h1 {
+  font-size: 1rem;
+}
+.welcome-location,
+.welcome-location span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.welcome-location {
+  color: var(--vsc-desc);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.welcome-location span + span {
+  border-inline-start: 1px solid var(--vsc-border);
+  padding-inline-start: 8px;
+}
+.connection-strip,
+.date-toggle {
+  min-height: 26px;
+  color: var(--vsc-desc);
+  background: none;
+  border: 0;
+  font-size: 0.75rem;
+  text-align: left;
+  padding: 4px 8px;
+}
+.connection-strip {
+  color: var(--vscode-textLink-foreground);
+  border-bottom: 1px solid var(--vsc-border);
+}
+.date-toggle {
+  width: 100%;
+  font-weight: 600;
+}
+.date-toggle span {
+  float: right;
+  font-weight: 400;
+}
+.task-scope {
+  border: 0;
+  background: var(--vsc-sidebar-bg);
+  color: var(--vsc-fg);
+  max-width: 32vw;
+  font-size: 0.75rem;
+}
+.date-toggle:hover,
+.connection-strip:hover {
+  background: var(--vsc-toolbar-hover);
+  color: var(--vsc-fg);
+}
+.preferences-page {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.preferences-scroll {
+  overflow: auto;
+  padding: 0 12px 20px;
+}
+.preferences-scroll section {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--vsc-border);
+}
+.preferences-scroll h2 {
+  font-size: 0.8125rem;
+  margin: 0 0 8px;
+  font-weight: 600;
+}
+.preferences-scroll label {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  font-size: 0.8125rem;
+}
+.preferences-scroll :is(input, select) {
+  min-width: 0;
+  max-width: 100%;
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+  border: 1px solid var(--vsc-input-border);
+  border-radius: 4px;
+  padding: 4px;
+}
+.preferences-scroll input[type='number'] {
+  width: 68px;
+}
+.preferences-scroll [role='alert'] {
+  color: var(--vscode-errorForeground);
+}
+.composer-add {
+  anchor-name: --composer-add;
+  flex: none;
+  width: 26px;
+  height: 26px;
+}
+.composer-formatting[popover] {
+  display: none;
+}
+.composer-formatting:popover-open {
+  display: flex;
+  position: fixed;
+  inset: auto;
+  position-anchor: --composer-add;
+  left: anchor(left);
+  bottom: calc(anchor(top) + 6px);
+  width: min(304px, calc(100vw - 48px));
+  max-height: 60vh;
+  overflow: auto;
+  margin: 0;
+  padding: 8px;
+  gap: 6px;
+  border: 1px solid var(--vscode-menu-border, var(--vsc-border));
+  border-radius: 6px;
+  background: var(--vscode-menu-background, var(--vsc-editor-bg));
+  color: var(--vscode-menu-foreground, var(--vsc-fg));
+  box-shadow: 0 4px 14px var(--vscode-widget-shadow);
+}
+.composer-formatting .formatting-group:has([aria-label='Attach files']) {
+  order: -1;
+}
+.composer-bottom .effort-select {
+  max-width: 100px;
+  flex-shrink: 1;
+}
+.work-entry:is(.file_change, .command_execution) {
+  border: 1px solid var(--vsc-border);
+  border-radius: 5px;
+  padding: 4px 6px;
+  margin-block: 4px;
+}
+.work-entry.failed {
+  border-inline-start: 2px solid var(--vscode-errorForeground);
+}
+.command-input,
+.tool-output {
+  font-family: var(--vscode-editor-font-family);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (hover: hover) {
+  .timeline-row:not(:hover, :focus-within) .response-actions button {
+    opacity: 0;
+  }
+}
+@media (width < 480px) {
+  body[data-surface] .timeline-row,
+  body[data-surface] .composer-area {
+    padding-inline: 10px;
+  }
+  .composer-shortcuts[aria-hidden] {
+    display: none;
+  }
+}
+@media (width < 300px) {
+  body[data-surface] .timeline-row,
+  body[data-surface] .composer-area,
+  [data-testid='task-header'] {
+    padding-inline: 6px;
+  }
+  .permission-current,
+  .composer-shortcuts[aria-hidden] {
+    display: none;
+  }
+  .composer-controls {
+    gap: 0;
+  }
+  .composer-box {
+    padding-inline: 4px;
+  }
+}
+@media (width > 800px) {
+  .preferences-scroll {
+    padding-inline: 24px;
+  }
+  .chat-reading .timeline-row {
+    padding-inline: 24px;
+  }
+}
+@keyframes panel-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .preferences-page,
+  .sidebar-manager,
+  [data-testid='env-usage-view'],
+  .composer-formatting:popover-open {
+    animation: panel-in 100ms ease-out;
+  }
+  [data-testid='task-header-details'],
+  .work-group-items {
+    animation: panel-in 150ms ease-out;
+  }
+  button {
+    transition: background-color 100ms;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+  .reasoning-streaming {
+    background: none;
+    color: var(--vsc-desc);
+    -webkit-text-fill-color: currentColor;
+  }
+}
+@media (forced-colors: active) {
+  button:focus-visible {
+    outline: 2px solid Highlight;
+  }
+}
+
+/* ResizeObserver updates the compact toolbar after layout. Keep controls inside the
+   available width during the frame where a docked sidebar is being resized. */
+.composer-controls {
+  max-width: 100%;
+}
+.composer-controls > .composer-traits {
+  min-width: 0;
+  flex-shrink: 1;
+}
+.composer-controls > .composer-traits select {
+  min-width: 0;
+  max-width: 100%;
+}
+.composer-controls .effort-select {
+  min-width: 0;
+}
+body[data-surface='panel'] .t3-readable-col {
+  max-width: 900px;
+}
+.server-setup,
+.provider-setup,
+.task-editor-panel {
+  max-width: 900px;
+  margin-inline: auto;
+  width: 100%;
+  min-width: 0;
+}
+.server-setup .setup-step {
+  border: 0;
+  background: none;
+  padding-inline: 0;
+}
+.server-setup .setup-command {
+  border-radius: 4px;
+  background: var(--vsc-code-bg);
+}
+.server-setup .setup-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+[data-testid='env-usage-view'] .t3-readable-col {
+  gap: 8px;
+}
+@media (width < 300px) {
+  .composer-controls > .effort-select {
+    display: none;
+  }
+  .composer-controls > .composer-traits {
+    overflow: hidden;
+  }
+  [data-testid='task-header'] .t3-readable-col > div > div:first-child {
+    flex-wrap: wrap;
+    gap: 2px;
+  }
+  [data-testid='task-header'] .chat-heading {
+    flex-basis: 70px;
+  }
+}

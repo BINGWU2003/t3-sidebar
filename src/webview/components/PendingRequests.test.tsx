@@ -27,7 +27,7 @@ describe('PendingRequests (docked approval bar)', () => {
     const { actionSpy } = renderWithState(<PendingRequests state={state} />, { state })
 
     expect(screen.getByText('pnpm run check')).toBeInTheDocument()
-    const approveButton = screen.getByRole('button', { name: /approve/i })
+    const approveButton = screen.getByRole('button', { name: /run command/i })
     await user.click(approveButton)
     expect(actionSpy).toHaveBeenCalledWith(
       'respondToRequest',

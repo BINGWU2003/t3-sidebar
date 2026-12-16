@@ -1,17 +1,11 @@
+import { CopyIcon, GlobeIcon } from '../ui/Codicons'
 import type { ReactNode } from 'react'
 import { useState } from 'react'
-import {
-  ArrowUpRightIcon,
-  CopyIcon,
-  GlobeIcon,
-  InfoIcon,
-  RefreshCwIcon,
-  SettingsIcon,
-} from 'lucide-react'
+import { ArrowUpRightIcon, InfoIcon, RefreshCwIcon, SettingsIcon } from 'lucide-react'
 import type { HostStateSnapshot } from '../../shared/bridge'
 import type { ConnectionProblem } from '../../shared/connectionSetup'
 import { useActions } from '../actions'
-import { useT } from '../i18n'
+import { useLocale, useT } from '../i18n'
 import { T3SidebarIcon } from './T3SidebarIcon'
 
 const install = 'https://github.com/pingdotgg/t3code/blob/main/docs/user/install.md'
@@ -132,6 +126,7 @@ const copy: Record<
 export function ServerSetup({ state }: { readonly state: HostStateSnapshot }) {
   const run = useActions()
   const t = useT()
+  const zh = useLocale() === 'zh-CN'
   const setup = state.connectionSetup
   const kind =
     setup?.problem?.kind ?? (state.phase === 'no-server' ? 'missing-runtime' : 'connection')
@@ -314,7 +309,7 @@ export function ServerSetup({ state }: { readonly state: HostStateSnapshot }) {
           }}
         >
           <RefreshCwIcon size={14} />
-          {pairing ? 'Pair again' : 'Retry connection'}
+          {pairing ? (zh ? '重新配对' : 'Pair again') : zh ? '重试连接' : 'Retry connection'}
         </button>
         <button
           className="btn"
@@ -323,7 +318,7 @@ export function ServerSetup({ state }: { readonly state: HostStateSnapshot }) {
           }}
         >
           <SettingsIcon size={14} />
-          Connection settings
+          {zh ? '连接设置' : 'Connection settings'}
         </button>
         {state.phase === 'error' && !pairing ? (
           <button
@@ -340,11 +335,11 @@ export function ServerSetup({ state }: { readonly state: HostStateSnapshot }) {
         Once T3 is running, retry here. VS Code pairs automatically and the sidebar opens Sessions.
       </p>
       <details className="setup-diagnostics" open={kind === 'connection' || kind === 'pairing'}>
-        <summary>Connection details</summary>
+        <summary>{zh ? '连接详情' : 'Connection details'}</summary>
         <dl>
-          <dt>Stage</dt>
+          <dt>{zh ? '阶段' : 'Stage'}</dt>
           <dd>{message.stage}</dd>
-          <dt>T3 directory</dt>
+          <dt>{zh ? 'T3 目录' : 'T3 directory'}</dt>
           <dd>
             <code>{state.home}</code>
           </dd>

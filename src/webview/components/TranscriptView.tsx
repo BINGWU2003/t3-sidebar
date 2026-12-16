@@ -274,7 +274,14 @@ function Disclosure({
 }) {
   const [loading, setLoading] = useState(false)
   const target = useContext(SearchTargetContext)
-  const [open, setOpen] = useRevealed(target?.rowKey === row.key ? target : null)
+  const autoOpen =
+    row.item.status === 'failed' || (streaming && row.item.type === 'reasoning' && !!row.item.text)
+  const [open, setOpen] = useRevealed(target?.rowKey === row.key ? target : autoOpen)
+  const [wasStreaming, setWasStreaming] = useState(streaming)
+  if (wasStreaming !== streaming) {
+    setWasStreaming(streaming)
+    if (!streaming && !autoOpen && target?.rowKey !== row.key) setOpen(false)
+  }
   const run = useActions()
   // An open row loads its full detail whenever it starts needing one, such as a thought trimmed once it settles;
   // once per revision, and opening it again retries.
@@ -301,7 +308,7 @@ function Disclosure({
   }
   return (
     <WorkLogBlock>
-      <div className={`work-entry ${row.item.status}`}>
+      <div className={`work-entry ${row.item.status} ${row.item.type}`}>
         <WorkLogButton
           icon={icon}
           label={streaming ? <span className="reasoning-streaming">{label}</span> : label}
@@ -552,7 +559,8 @@ const WorkGroup = memo(function WorkGroup({
         onClick={() => setOpen(!open)}
       >
         <ChevronRightIcon size={13} className={open ? 'rotate-90' : ''} />
-        <span>{label}</span>
+        <span>{description}</span>
+        <span className="work-group-meta">{label}</span>
         {running ? <span className="work-running">{running} running</span> : null}
       </button>
       {open ? (
@@ -602,7 +610,7 @@ const RoundFold = memo(function RoundFold({
       {open ? (
         <div className="work-group-items">
           {steps.map((step) =>
-            isWorkItem(step.rows[0]!) ? (
+            step.rows.length > 1 && isWorkItem(step.rows[0]!) ? (
               <WorkGroup
                 key={step.key}
                 rows={step.rows}
@@ -788,7 +796,13 @@ const TurnContent = memo(function TurnContent({
     case 'reasoning':
       return (
         <Disclosure
-          label={item.streaming ? 'Thinking…' : 'Thought process'}
+          label={
+            item.streaming
+              ? 'Thinking…'
+              : item.completedAt && item.startedAt
+                ? 'Thought process · ' + workElapsed([row])
+                : 'Thought process'
+          }
           icon={<BrainIcon size={14} />}
           row={row}
           threadId={threadId}
@@ -1823,7 +1837,7 @@ export function TranscriptView({
               threadId={id ?? ''}
               environmentId={state.environment?.environmentId ?? ''}
             />
-          ) : isWorkItem(first) ? (
+          ) : item.rows.length > 1 && isWorkItem(first) ? (
             <WorkGroup
               rows={item.rows}
               threadId={id ?? ''}

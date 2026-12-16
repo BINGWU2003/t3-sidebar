@@ -1,16 +1,11 @@
-/** Copying part of a numbered list keeps the items' numbers. Needs a real browser (Range and selection), so it is skipped without CHROMIUM_PATH. */
+/** Copying part of a numbered list keeps the items' numbers. Uses the same Chromium as the UI suite. */
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { existsSync } from 'node:fs'
-import { chromium } from 'playwright-core'
+import { launchBrowser } from './testBrowser.ts'
 
-const chromiumPath = process.env.CHROMIUM_PATH
-const skip =
-  !chromiumPath || !existsSync(chromiumPath) ? 'set CHROMIUM_PATH to a Chromium binary' : false
-
-test('Copying items from the middle of a numbered list keeps their numbers', { skip }, async () => {
+test('Copying items from the middle of a numbered list keeps their numbers', async () => {
   const esbuild = createRequire(createRequire(import.meta.url).resolve('vite')).resolve('esbuild')
   const { buildSync } = createRequire(import.meta.url)(esbuild)
   const bundle = buildSync({
@@ -20,7 +15,7 @@ test('Copying items from the middle of a numbered list keeps their numbers', { s
     globalName: 'T3Selection',
     write: false,
   }).outputFiles[0].text
-  const browser = await chromium.launch({ executablePath: chromiumPath })
+  const browser = await launchBrowser()
   try {
     const page = await browser.newPage()
     await page.setContent(

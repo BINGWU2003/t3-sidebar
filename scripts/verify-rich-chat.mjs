@@ -4,6 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createServer } from 'node:http'
 import { chromium } from 'playwright-core'
+import { browserPath } from './testBrowser.ts'
 
 export async function verifyRichChat({
   home,
@@ -28,7 +29,7 @@ export async function verifyRichChat({
     'Use the same isolated display as VS Code for clipboard verification',
   )
   const clipboardBrowser = await chromium.launch({
-    executablePath: process.env.CHROMIUM_PATH ?? '/usr/bin/chromium',
+    executablePath: browserPath(),
     headless: false,
     args: ['--no-sandbox'],
     env: environment,
@@ -92,7 +93,7 @@ export async function verifyRichChat({
     await panel.evaluate('document.querySelector(".math-context-menu button").click()')
     await panel.wait('!document.querySelector(".math-context-menu")')
     await panel.evaluate('document.querySelector("textarea").focus()')
-    await workbench.keyboard.press('Control+v')
+    await workbench.keyboard.press('ControlOrMeta+v')
     await panel.wait(`document.querySelector('textarea').value === ${JSON.stringify(latex)}`)
     const setMessage = async (text) => {
       await panel.evaluate(
@@ -150,15 +151,8 @@ export async function verifyRichChat({
     }
     await jumpRail('End')
     await panel.wait(
-      'document.querySelector(".work-group") && document.querySelector(".attachment-thumbnail img")',
+      'document.querySelector(".work-entry.command_execution button[aria-expanded=false]") && document.querySelector(".attachment-thumbnail img")',
     )
-    assert.equal(
-      await panel.evaluate(
-        'document.querySelector(".work-group-toggle").getAttribute("aria-expanded")',
-      ),
-      'false',
-    )
-    await panel.evaluate(`document.querySelector('.work-group-toggle').click()`)
     await panel.wait(
       `[...document.querySelectorAll('.work-entry button')].some(button=>button.textContent.includes('command height verification'))`,
     )
@@ -180,7 +174,9 @@ export async function verifyRichChat({
       ),
       true,
     )
-    await panel.evaluate(`document.querySelector('.work-group-toggle').click()`)
+    await panel.evaluate(
+      `document.querySelector('.work-entry.command_execution button[aria-expanded=true]').click()`,
+    )
     await panel.wait('document.querySelector(".attachment-thumbnail img").naturalWidth > 0')
     await panel.wait('document.querySelector("iframe[title=\\"Actual T3 navigation mockup\\"]")')
     const visual = await findVisualFrame()
@@ -233,7 +229,7 @@ export async function verifyRichChat({
     await panel.evaluate(
       `window.__pasteSeen=[];document.querySelector('textarea').addEventListener('paste',event=>window.__pasteSeen.push({types:[...event.clipboardData.types],files:[...event.clipboardData.files].map(file=>({type:file.type,size:file.size}))}));document.querySelector('textarea').focus()`,
     )
-    await workbench.keyboard.press('Control+v')
+    await workbench.keyboard.press('ControlOrMeta+v')
     await panel.wait(
       'window.__pasteSeen.some(event => event.files.some(file => file.type === "image/png" && file.size > 0))',
     )

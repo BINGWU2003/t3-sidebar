@@ -1,15 +1,17 @@
 /** Native Ctrl+Z in the editor-tab composer: real workbench clicks and keystrokes, so VS Code's own undo routing is exercised. */
+import { keys as shortcuts } from './editorKeys.ts'
 import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createServer } from 'node:http'
-import { withWindowsImage } from './windowsUndo.mjs'
+import { withNativeImage } from './windowsUndo.mjs'
 import { chromium } from 'playwright-core'
+import { browserPath } from './testBrowser.ts'
 
 const message = 'textarea[aria-label="Message"]'
 
 export async function verifyNativeUndo(options) {
-  if (process.platform === 'win32') return verifyUndo(options)
+  if (process.platform !== 'linux') return verifyUndo(options)
   const server = createServer((_request, response) =>
     response.end('<!doctype html><title>Undo clipboard fixture</title>'),
   )
@@ -24,7 +26,7 @@ export async function verifyNativeUndo(options) {
       'Use the same isolated display as VS Code for clipboard verification',
     )
     browser = await chromium.launch({
-      executablePath: process.env.CHROMIUM_PATH ?? '/usr/bin/chromium',
+      executablePath: browserPath(),
       headless: false,
       args: ['--no-sandbox'],
       env: options.environment,
@@ -120,29 +122,40 @@ async function verifyUndo({
     await view.evaluate(
       'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))',
     )
-    const inner = await view.evaluate(
-      `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: innerWidth, h: innerHeight }; })()`,
-    )
-    const frames = await workbench.locator('iframe.webview').evaluateAll((elements) =>
-      elements
-        .filter((element) => {
-          const box = element.getBoundingClientRect()
-          return (
-            box.width > 0 &&
-            box.height > 0 &&
-            getComputedStyle(element).visibility !== 'hidden' &&
-            document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === element
-          )
-        })
-        .map((element) => {
-          const box = element.getBoundingClientRect()
-          return { x: box.x, y: box.y, width: box.width, height: box.height }
-        }),
-    )
-    const candidates = frames
-      .filter((box) => Math.abs(box.width - inner.w) < 2 && Math.abs(box.height - inner.h) < 2)
-      .toSorted((a, b) => a.x - b.x)
-    const frame = group === 'right' ? candidates.at(-1) : candidates[0]
+    const deadline = Date.now() + 5000
+    // A tab close can resize the frame between the two CDP samples. Re-measure
+    // both surfaces until they agree, before issuing the single real click.
+    const locate = async () => {
+      const inner = await view.evaluate(
+        `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: innerWidth, h: innerHeight }; })()`,
+      )
+      const frames = await workbench.locator('iframe.webview').evaluateAll((elements) =>
+        elements
+          .filter((element) => {
+            const box = element.getBoundingClientRect()
+            return (
+              box.width > 0 &&
+              box.height > 0 &&
+              getComputedStyle(element).visibility !== 'hidden' &&
+              document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === element
+            )
+          })
+          .map((element) => {
+            const box = element.getBoundingClientRect()
+            return { x: box.x, y: box.y, width: box.width, height: box.height }
+          }),
+      )
+      const candidates = frames
+        .filter((box) => Math.abs(box.width - inner.w) < 2 && Math.abs(box.height - inner.h) < 2)
+        .toSorted((a, b) => a.x - b.x)
+      const frame = group === 'right' ? candidates.at(-1) : candidates[0]
+      if (!frame && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 100))
+        return locate()
+      }
+      return { frame, inner }
+    }
+    const { frame, inner } = await locate()
     assert.ok(frame, `webview frame for ${selector}`)
     await workbench.mouse.click(frame.x + inner.x, frame.y + inner.y)
   }
@@ -157,7 +170,7 @@ async function verifyUndo({
       `document.querySelector('${message}').value === ${JSON.stringify(`${before} plain words`)}`,
     )
     await new Promise((resolve) => setTimeout(resolve, 2500))
-    await workbench.keyboard.press('Control+z')
+    await workbench.keyboard.press(shortcuts.undo)
     await new Promise((resolve) => setTimeout(resolve, 800))
     const after = await view.evaluate(`document.querySelector('${message}').value`)
     const log = await view.evaluate('window.__undoLog')
@@ -168,13 +181,13 @@ async function verifyUndo({
       `${before} plain word`,
       `${label}: Ctrl+Z must undo the last typed step once`,
     )
-    await workbench.keyboard.press('Control+Shift+z')
+    await workbench.keyboard.press(shortcuts.alternateRedo)
     await view.wait(
       `document.querySelector('${message}').value === ${JSON.stringify(`${before} plain words`)}`,
       5_000,
     )
-    await workbench.keyboard.press('Control+z')
-    await workbench.keyboard.press('Control+y')
+    await workbench.keyboard.press(shortcuts.undo)
+    await workbench.keyboard.press(shortcuts.redo)
     await view.wait(
       `document.querySelector('${message}').value === ${JSON.stringify(`${before} plain words`)}`,
       5_000,
@@ -226,7 +239,7 @@ async function verifyUndo({
     await click(view, message)
     await workbench.keyboard.type('after the send', { delay: 30 })
     await view.wait(`document.querySelector('${message}').value === 'after the send'`)
-    await workbench.keyboard.press('Control+z')
+    await workbench.keyboard.press(shortcuts.undo)
     await new Promise((resolve) => setTimeout(resolve, 800))
     const undone = await view.evaluate(`document.querySelector('${message}').value`)
     assert.ok(
@@ -355,9 +368,9 @@ async function verifyUndo({
       5_000,
     )
     // Check immediately, without a click that could mask an insertion's broken focus handoff.
-    await workbench.keyboard.press('Control+z')
+    await workbench.keyboard.press(shortcuts.undo)
     await expected(view, originalValue)
-    await workbench.keyboard.press('Control+y')
+    await workbench.keyboard.press(shortcuts.redo)
     await expected(view, inserted)
     // Tag the textarea: a failure below then says whether it was remounted (lost history) or only unfocused.
     await view.evaluate(`document.querySelector('${message}').dataset.roundTrip = '1'`)
@@ -371,7 +384,9 @@ async function verifyUndo({
       // Retry only this setup click, never the insertion-focus checks above or the composer return
       // below: those handoffs and every undo/redo assertion must still succeed without intervention.
       for (let attempt = 1; ; attempt += 1) {
-        const inChat = await sidebar.evaluate('!!document.querySelector(".sidebar-conversation")')
+        const inChat = await sidebar.evaluate(
+          '!!document.querySelector(".sidebar-conversation")?.offsetHeight',
+        )
         await click(sidebar, inChat ? '.chat-heading strong' : 'input[aria-label="Search threads"]')
         try {
           await sidebar.wait(
@@ -406,8 +421,8 @@ async function verifyUndo({
         `${label}: composer focus after sidebar: ${await view.evaluate(`JSON.stringify({active:document.activeElement?.outerHTML.slice(0,300),focus:document.hasFocus(),sameTextarea:document.querySelector('${message}')?.dataset.roundTrip === '1',log:window.__undoLog?.slice(-15)})`)}`,
       )
     }
-    for (const redo of ['Control+y', 'Control+Shift+z']) {
-      await workbench.keyboard.press('Control+z')
+    for (const redo of [shortcuts.redo, shortcuts.alternateRedo]) {
+      await workbench.keyboard.press(shortcuts.undo)
       try {
         await expected(view, originalValue)
       } catch {
@@ -419,17 +434,17 @@ async function verifyUndo({
       await expected(view, inserted)
     }
     // History must still reach typing from before the insertion.
-    await workbench.keyboard.press('Control+z')
+    await workbench.keyboard.press(shortcuts.undo)
     await expected(view, originalValue)
-    await workbench.keyboard.press('Control+z')
+    await workbench.keyboard.press(shortcuts.undo)
     const prior = await value(view)
     assert.ok(
       prior.length < originalValue.length && originalValue.startsWith(prior),
       `${label}: earlier typing remains undoable: ${JSON.stringify(prior)}`,
     )
-    await workbench.keyboard.press('Control+y')
+    await workbench.keyboard.press(shortcuts.redo)
     await expected(view, originalValue)
-    await workbench.keyboard.press('Control+y')
+    await workbench.keyboard.press(shortcuts.redo)
     await expected(view, inserted)
     console.log(
       `PASS: ${label}; one insertion step, both redo shortcuts, earlier typing and sidebar focus round-trip`,
@@ -465,10 +480,10 @@ async function verifyUndo({
         `window.__nativePasteSeen=false; document.querySelector('${message}').addEventListener('paste', event => { window.__nativePasteSeen=[...event.clipboardData.files].some(file=>file.type==='image/png'); }, {once:true})`,
       )
       const paste = async () => {
-        await workbench.keyboard.press('Control+v')
+        await workbench.keyboard.press('ControlOrMeta+v')
         await view.wait('window.__nativePasteSeen')
       }
-      if (process.platform === 'win32') await withWindowsImage(home, paste)
+      if (process.platform !== 'linux') await withNativeImage(home, paste)
       else await paste()
       await view
         .wait(
@@ -490,7 +505,9 @@ async function verifyUndo({
     ) {
       if (view === sidebar) {
         await click(view, 'button[aria-label="Back to Sessions"]')
-        await view.wait('!document.querySelector(".chat-main")')
+        await view.wait(
+          'document.querySelector("#sessions-manager")?.offsetHeight > 0 && !document.querySelector(".chat-main")?.offsetHeight',
+        )
         await click(view, '.thread[data-thread-id="' + fixture.threadId + '"]')
         await view.wait(
           'document.querySelector(".chat-main")?.dataset.threadId===' +
@@ -507,6 +524,18 @@ async function verifyUndo({
         )
       }
     }
+    // The twelve individual command cards can put response 24 outside the virtual window.
+    // Scroll through the actual transcript until that exact citation source mounts.
+    await view.wait(
+      'document.querySelector(".transcript-list") && document.querySelector(".timeline-row")',
+    )
+    await view.evaluate(`(async()=>{
+      const list=document.querySelector('.transcript-list')
+      for(let n=0;n<32&&!document.querySelector(${JSON.stringify(quoteSelector)});n++){
+        list.scrollBy(0,-Math.max(list.clientHeight*0.6,120))
+        await new Promise(resolve=>setTimeout(resolve,100))
+      }
+    })()`)
     await view.wait(`document.querySelector(${JSON.stringify(quoteSelector)})`)
     const quote = async () => {
       const selector = quoteSelector
@@ -520,7 +549,9 @@ async function verifyUndo({
       await workbench.keyboard.press('Shift+F10')
       await view.wait('document.querySelector(".selection-context-menu")')
       await click(view, '.selection-context-menu button:last-of-type')
-      await view.wait('document.querySelector(".citation-comment")')
+      await view.wait(
+        'document.querySelector(".citation-comment-actions .primary")?.disabled === false',
+      )
       await click(view, '.citation-comment-actions .primary')
       await view.wait('!document.querySelector(".citation-comment")')
     }
@@ -592,8 +623,8 @@ async function verifyUndo({
       const kind = selected ? 'selection' : 'whole file'
       await scenario(view, `${label}: Ctrl+Alt+L / ${kind}`, async () => {
         await openReferenceFile()
-        await workbench.keyboard.press('Control+Home')
-        if (selected) await workbench.keyboard.press('Shift+End')
+        await workbench.keyboard.press(shortcuts.start)
+        if (selected) await workbench.keyboard.press(shortcuts.selectLineEnd)
         await workbench.keyboard.press('Control+Alt+l')
         await view.wait(
           `document.querySelector('${message}').value.includes('@undo-reference.ts') && document.activeElement === document.querySelector('${message}')`,
@@ -607,8 +638,8 @@ async function verifyUndo({
     await scenario(view, `${label}: editor reference / hidden tab`, async () => {
       await writeFile(join(home, 'workspace/undo-reference.ts'), 'const undoReference = 1;\n')
       await openReferenceFile()
-      await workbench.keyboard.press('Control+Home')
-      await workbench.keyboard.press('Shift+End')
+      await workbench.keyboard.press(shortcuts.start)
+      await workbench.keyboard.press(shortcuts.selectLineEnd)
       await workbench.keyboard.press('Control+k')
       await view.wait(
         `document.querySelector('${message}').value.includes('undo-reference.ts') && document.activeElement === document.querySelector('${message}')`,
@@ -620,18 +651,22 @@ async function verifyUndo({
   // use real tab clicks instead of forwarding unrelated shortcuts through a webview.
   await writeFile(join(home, 'workspace/undo-reference.ts'), 'const undoReference = 1;\n')
   await openReferenceFile()
-  // Open the History subview first if the sidebar starts on Welcome so the Sessions toolbar actions are visible.
+  // Use the same native commands as the title bar. History keeps the underlying textarea mounted.
   if (
     await sidebar.evaluate(
       `getComputedStyle(document.querySelector('#sessions-manager')).display === 'none'`,
     )
   ) {
-    await click(sidebar, 'button[data-testid="navbar-tab-history"]')
+    await runCommand('T3 Sidebar: Sessions')
     await sidebar.wait(
       `getComputedStyle(document.querySelector('#sessions-manager')).display !== 'none'`,
     )
   }
-  await click(sidebar, 'button[aria-label="New chat in editor"]')
+  await runCommand('T3 Sidebar: Sidebar Preferences')
+  await sidebar.wait('document.querySelector(".preferences-page select")?.offsetHeight > 0')
+  await runCommand('T3 Sidebar: Sessions')
+  await sidebar.wait('document.querySelector("#sessions-manager")?.offsetHeight > 0')
+  await runCommand('T3 Sidebar: Open New Chat in Editor Tab')
   const fresh = await findWebview('panel')
   await fresh.wait(`document.querySelector('${message}')`)
   await typeAndUndo(fresh, 'new chat tab')
@@ -650,7 +685,7 @@ async function verifyUndo({
       `getComputedStyle(document.querySelector('#sessions-manager')).display === 'none'`,
     )
   ) {
-    await click(sidebar, 'button[data-testid="navbar-tab-history"]')
+    await runCommand('T3 Sidebar: Sessions')
     await sidebar.wait(
       `getComputedStyle(document.querySelector('#sessions-manager')).display !== 'none'`,
     )
@@ -674,14 +709,15 @@ async function verifyUndo({
   const oldTab = await conversationTab(existing)
   await oldTab.hover()
   await oldTab.locator('.tab-actions .action-label[aria-label^="Close"]').click()
-  await click(sidebar, 'button[aria-label="New thread"]')
+  await runCommand('T3 Sidebar: New Thread')
+  await sidebar.wait('document.querySelector(".sidebar-conversation")?.offsetHeight > 0')
   await sidebar.wait('document.querySelector("textarea[aria-label=Message]")?.readOnly===false')
   await typeAndUndo(sidebar, 'new sidebar conversation')
   await insertions(sidebar, 'sidebar new and existing session')
   await typeAndUndo(sidebar, 'existing sidebar conversation')
   await reset(sidebar, 'Transfer draft')
   const transfer = await value(sidebar)
-  await click(sidebar, 'button[aria-label="Open in editor"]')
+  await runCommand('T3 Sidebar: Open Current Chat in Editor')
   const editor = await findWebview('panel')
   const take = async (view, other, label) => {
     await view.wait('document.querySelector(".conversation-reader button")')

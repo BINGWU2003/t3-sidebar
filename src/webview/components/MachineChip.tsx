@@ -1,3 +1,4 @@
+import { useCloseOnNavigation } from '../useCloseOnNavigation'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -315,6 +316,7 @@ export function MachineChip({
     setOpen(false)
     setAdding(false)
   }, [])
+  useCloseOnNavigation(close)
   const run = useActions()
   useLayoutEffect(() => {
     if (!open || !anchor) return

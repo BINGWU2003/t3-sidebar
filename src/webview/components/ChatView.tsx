@@ -43,14 +43,12 @@ function quoteContextId(contexts: ReadonlyArray<ComposerContext>): string {
 export function ChatView({
   state,
   onOpenHistory,
-  onOpenWorktrees,
-  onOpenEnvironments,
+  onOpenTasks,
   onBackToSessions,
 }: {
   readonly state: HostStateSnapshot
   readonly onOpenHistory?: () => void
-  readonly onOpenWorktrees?: () => void
-  readonly onOpenEnvironments?: () => void
+  readonly onOpenTasks?: () => void
   readonly onBackToSessions?: () => void
 }) {
   const t = useT()
@@ -233,7 +231,7 @@ export function ChatView({
             if (findOpen) closeFind()
             else setFindOpen(true)
           }}
-          onToggleScheduled={() => setScheduledOpen(!scheduledOpen)}
+          onToggleScheduled={onOpenTasks ?? (() => setScheduledOpen(!scheduledOpen))}
           onToggleHistory={() => {
             setHistoryOpen(!historyOpen)
             setThreadMenu(null)
@@ -340,8 +338,6 @@ export function ChatView({
                 {...(onOpenHistory
                   ? { onOpenHistory }
                   : { onOpenHistory: () => setHistoryOpen(true) })}
-                {...(onOpenWorktrees ? { onOpenWorktrees } : {})}
-                {...(onOpenEnvironments ? { onOpenEnvironments } : {})}
               />
             ) : (
               <TranscriptView
@@ -386,7 +382,7 @@ export function ChatView({
                 />
                 {thread ? <GuestPendingMessages key={thread.id} thread={thread} /> : null}
                 <Composer
-                  key={state.activeThreadId ?? 'draft'}
+                  key={'composer:' + (state.activeThreadId ?? 'draft')}
                   state={state}
                   onSelectionChange={rememberSelection}
                   onUsage={() => {

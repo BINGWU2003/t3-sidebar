@@ -1,7 +1,7 @@
 /** Real HostState integration check. Requires an already-running, isolated T3 server. */
 import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
-import { isolatedHome } from './isolatedHome.ts'
+import { runningHome } from './isolatedHome.ts'
 import { join } from 'node:path'
 import { HostState } from '../src/host/hostState.js'
 import { T3Client } from '../src/host/t3Client.js'
@@ -9,7 +9,7 @@ import type { PairedSession } from '../src/host/pairing.js'
 import type { HostStateSnapshot } from '../src/shared/bridge.js'
 import { configureLiveTestModel } from './liveTestModel.js'
 
-const home = await isolatedHome(process.argv)
+const home = await runningHome(process.argv)
 await mkdir(join(home, 'workspace'), { recursive: true })
 let session: PairedSession | null = null
 const host = new HostState(

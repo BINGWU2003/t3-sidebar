@@ -10,10 +10,10 @@ The published v0.1.16 includes selected-text image descriptions, local model man
 
 | Feature name | Description | Introduced in | Last changed in |
 | --- | --- | --- | --- |
-| [GitHub releases](#github-releases) | Changesets version PRs, owner authorization and VSIX verification with an isolated T3 CLI. | Unreleased | Unreleased |
-| [Sessions sidebar](#sessions-sidebar) | Cline-style chat-first sidebar shell with Welcome screen, unified top icon navbar, collapsible TaskHeader, flat timeline, full-panel subviews (`ViewHeader` + Done), and a slim 28px status footer. | v0.0.7 | Unreleased |
-| [Localization (en / zh-CN)](#localization-en--zh-cn) | English and Simplified Chinese UI and VS Code manifest localization (`t3-sidebar.language` + quick toggle). | Unreleased | Unreleased |
-| [Scheduled task management](#scheduled-task-management) | Machine-grouped project/session task lists, once and webhook schedules, and independent editor tabs. | v0.1.16 | v0.3.16 |
+| [GitHub releases](#github-releases) | Changesets version PRs, owner authorization, cross-platform checks and VSIX verification with an isolated T3 CLI. | Unreleased | Unreleased |
+| [Sessions sidebar](#sessions-sidebar) | Native title actions, chat-first welcome, grouped history and full-panel management pages. | v0.0.7 | Unreleased |
+| [Localization (en / zh-CN)](#localization-en--zh-cn) | English and Simplified Chinese navigation, settings and VS Code manifest labels. | Unreleased | Unreleased |
+| [Scheduled task management](#scheduled-task-management) | All tasks and current-chat schedules with independent editors. | v0.1.16 | Unreleased |
 | [Workspace scope](#workspace-scope) | Project-wide sessions and tasks across main and linked checkout windows. | v0.0.2 | v0.3.0 |
 | [Independent chat views](#independent-chat-views) | Shared conversations with one editable draft per window and explicit takeover. | v0.0.2 | Unreleased |
 | [Conversation management](#conversation-management) | Rename or regenerate titles, pin, snooze, duplicate, copy details, mark unread, set auto-settle, archive, restore and delete conversations. | v0.0.1 | v0.3.15 |
@@ -28,7 +28,7 @@ The published v0.1.16 includes selected-text image descriptions, local model man
 | [Side chats](#side-chats) | Side questions in editor tabs beside the main conversation, with composer references and nested Sessions rows. | v0.3.15 | v0.3.15 |
 | [Subagent conversations](#subagent-conversations) | Nested local and remote child conversations in Sessions and Worktrees with a route back to the parent. | v0.0.1 | v0.3.11 |
 | [Untouched chat cleanup](#untouched-chat-cleanup) | Removes untouched root/worktree chats while retaining drafts and setup attempts for retry. | v0.0.8 | v0.2.0 |
-| [Compact composer](#compact-composer) | Shared editor and sidebar composer with visible model, permission and send controls. | v0.0.1 | Unreleased |
+| [Compact composer](#compact-composer) | Shared editor and sidebar composer with adaptive model, reasoning, permission and send controls. | v0.0.1 | Unreleased |
 | [Context window meter](#context-window-meter) | Ring + percent in the composer toolbar showing live provider usage against the model's context window. | v0.2.2 | v0.2.2 |
 | [Slash commands and file suggestions](#slash-commands-and-file-suggestions) | Highlights the first matching command, skill or reference while typing. | v0.0.6 | Unreleased |
 | [Queue and steer](#queue-and-steer) | The send key queues follow-ups; the opposite Ctrl/Cmd shortcut steers supported active runs, or sends and opens the next session when idle. | v0.0.6 | v0.3.17 |
@@ -62,7 +62,7 @@ The published v0.1.16 includes selected-text image descriptions, local model man
 | [Remote environments](#remote-environments) | Manual pairing, remote conversations and separate agent access. | v0.3.0 | Unreleased |
 | [Managed policy](#managed-policy) | Shows the managing organization and applies server policy restrictions. | v0.3.7 | v0.3.7 |
 | [Missing-server setup](#missing-server-setup) | Guides first connection, distinguishes failures and opens Sessions directly; background service is optional. | v0.0.1 | v0.1.13 |
-| [Settings organization](#settings-organization) | Independent appearance, reading, composer, usage, refresh and connection preferences. | v0.0.9 | Unreleased |
+| [Settings organization](#settings-organization) | In-panel preferences synchronized with VS Code and links to advanced options. | v0.0.9 | Unreleased |
 | [Native themes and fonts](#native-themes-and-fonts) | Theme foregrounds and equal chat/search typography. | v0.0.1 | v0.1.13 |
 | [T3 Sidebar branding](#t3-sidebar-branding) | T3 Sidebar by 冰雾 (BINGWU2003), with a shared T3 mark and distinct extension and resource identifiers. | v0.0.7 | Unreleased |
 | [Isolated development and packaging](#isolated-development-and-packaging) | Windows and Linux checks, Vitest + React Testing Library webview tests, modular Playwright suites, isolated native undo and reviewed VSIX packaging. | v0.0.1 | Unreleased |
@@ -70,10 +70,10 @@ The published v0.1.16 includes selected-text image descriptions, local model man
 | [Feature tracking and regression review](#feature-tracking-and-regression-review) | Maintains this history and requires an independent review before packaging. | v0.0.8 | v0.0.8 |
 | [Tab History](#tab-history) | Searchable conversation switching within each editor tab. | v0.1.13 | v0.1.22 |
 | [New chat editor actions](#new-chat-editor-actions) | Fresh chat tabs from the Command Palette, header and sidebar. | v0.1.13 | v0.2.0 |
-| [Markdown composer tools](#markdown-composer-tools) | Literal formatting, selection wrapping, automatic numbering, indentation and undo. | v0.1.13 | v0.1.21 |
+| [Markdown composer tools](#markdown-composer-tools) | Attachment and formatting menu, selection wrapping, automatic numbering, indentation and undo. | v0.1.13 | Unreleased |
 | [Message timestamps](#message-timestamps) | Recorded local date/time beside prompts and run footers; extension-wide Date Format and Time Format settings. | v0.1.22 | v0.3.16 |
-| [Dense transcript spacing](#dense-transcript-spacing) | Compact gaps, one author per run and unobtrusive message actions. | v0.1.13 | v0.1.22 |
-| [Worktree management](#worktree-management) | Machine-grouped checkouts, creation, import, parallel runs, review, selected-file apply and session branch policies. | v0.2.0 | v0.3.10 |
+| [Dense transcript spacing](#dense-transcript-spacing) | Individual command and edit cards, grouped reads and searches, expandable reasoning and visible failures. | v0.1.13 | Unreleased |
+| [Worktree management](#worktree-management) | Machine-grouped checkout lists, checkout details, comparison, import, parallel runs and selected-file apply. | v0.2.0 | Unreleased |
 | [Worktree environments and settings](#worktree-environments-and-settings) | Service-backed native settings, extension-owned Python environments per checkout and a default session branch policy. | v0.2.0 | v0.3.7 |
 
 ## Sessions and navigation
@@ -104,6 +104,8 @@ The published v0.1.16 includes selected-text image descriptions, local model man
 
 ### GitHub releases
 
+- **Unreleased — T3 Sidebar** — Node.js runs the same checks and pinned Chromium UI suites on Windows, Linux and macOS CI. Independent review confirmed native undo coverage. Windows passed 953 Node tests, 19 Vitest tests and five UI scripts. Real VS Code passed typing, first and repeated quotes and editor references in both tab types. Windows denied OS clipboard access, so packaging remained blocked. Linux and macOS runs are pending.
+
 - **Unreleased** — Linux release checks use the same downloaded T3 CLI for server startup and pairing. Reproduced the missing executable on Linux and verified pairing and seeding of 66 fixture items after the fix.
 
 - **Unreleased — T3 Sidebar** — Changesets prepares Chinese release notes and a version PR. The owner’s merge of the version PR authorizes GitHub-only publication with a real native undo gate, annotated tag, VSIX and SHA-256. No review comment is required. The native suite uses a local deterministic provider without credentials. Verified in isolated Windows VS Code with three local requests, including OS clipboard undo and redo.
@@ -112,18 +114,20 @@ The published v0.1.16 includes selected-text image descriptions, local model man
 
 #### Unreleased — T3 Sidebar
 
-- Start on Sessions, restore the last chat per workspace and server, and return to the same filtered list. The separate secondary chat view is retired. Move the whole view with VS Code layout controls.
+- Follow [Cline’s VS Code shell](https://github.com/cline/cline/tree/df56020eed56a6f375e39f04746968d41d0b4df6/apps/vscode) for native New Thread, Sessions, Worktrees and Settings actions. More includes tasks, environments, editor handoff, reconnect and Web UI. Show the three most recent chats, retain the composer across overlays and display remote or unhealthy connections without a permanent footer.
+- Independent regression review against `01baff7` found an offline Settings regression and transient menus that could cover the next page. The final review confirmed both fixes and checked the protected native undo scenarios. The VS Code sidebar uses native actions. Standalone webview hosts retain their own navigation.
+- Verification passed on the final source with 954 unit tests, 19 webview tests, the full browser UI suite and isolated Linux VS Code 1.151.0 on Xvfb using the local test provider. Checked typing, system image paste, first and repeated quotes, replies and editor references with one-step undo and both redo shortcuts in new tabs, Sessions tabs, the sidebar and after draft handoff. Windows denied system clipboard access, so the Windows run was incomplete.
+- Start with a new chat or restore the last chat per workspace and server. Return to the same filtered history list. The separate secondary chat view is retired. Move the whole view with VS Code layout controls.
 - Keep a new, untouched conversation while another editor still displays it, including a read-only mirror. Clean it up when the last view closes.
-- Completed full UI & interaction redesign (`design-system.css`, `@base-ui/react` upward `PopoverSheet`, unified `1.5` stroke `UiIcon`, `IconButton`, `SearchInput`, `StatusDot`): single-row segmented `Sessions / Worktrees / Tasks` top bar, search bar with embedded tag/sort actions, compact borderless two-line session rows (for both the sidebar and tab History picker) with aligned 7px status dots and hover-revealed direct-child actions, inline collapsible `Active / Snoozed / Settled / Archive` shelves, a 30px single-line footer status bar (Machines & Account Usage upward popovers plus `EN`/`中` toggle), and refreshed Chat, Worklog, Approval, Composer, Worktrees, and Tasks surfaces while preserving native textarea undo.
-- Refactored the sidebar, editor chat tabs, and subviews to a Cline-inspired Chat-first architecture (`theme.css`, `cline-chat.css`, `cline-subviews.css`, expanded `@base-ui/react` + Tailwind v4 `src/webview/ui/` primitives): unified top `Navbar` switching full-panel subviews (`ViewHeader` + Done) for History, Worktrees, Scheduled Tasks, and combined `EnvironmentsUsageView` (Machines & Peers + Account & Usage segmented tabs); `WelcomeSection` with quick Worktree/Environment chips and Recent Sessions preview; collapsible `TaskHeader` with Context Window progress bar and quick actions; flat timeline user cards, shimmer streaming thinking rows, docked approval cards, and Cline compact Composer chrome with zero changes to native `<textarea>` undo.
 - Added Cline-style Webview component testing (`vitest.config.ts`, `src/webview/setupTests.ts`, `src/webview/testing/renderWithState.tsx`, colocated `*.test.tsx` tests) and modular Playwright E2E navigation (`scripts/e2e/helpers.ts`, `scripts/e2e/cline-shell.mjs`) alongside existing Node unit tests and protected native undo gates.
 
 ### Localization (en / zh-CN)
 
 #### Unreleased — T3 Sidebar
 
+- Move the language selector to General settings and localize new native actions, history groups and task scope.
 - Added English (`en`) and Simplified Chinese (`zh-CN`) localization via shared `src/shared/i18n.ts`, `LocaleContext`, and VS Code native `package.nls.json` / `package.nls.zh-cn.json`.
-- Added `t3-sidebar.language` (`auto` | `en` | `zh-CN`, defaulting to VS Code's display language) and a quick `EN` / `中` toggle in the sidebar footer status bar that updates all open surfaces immediately without resetting drafts or undo history.
+- Added `t3-sidebar.language` (`auto` | `en` | `zh-CN`, defaulting to VS Code's display language) with live updates across open surfaces without resetting drafts or undo history.
 - Final independent regression review against `86de922` (fresh-context review of M1–M4) caught 4 blocking issues (portaled `PopoverSheet` lingering when the sidebar front is hidden via `display: none`, stale provider selection on closed-popover `usageRequest`, `.compact-history` row stacking, and remote subagent expand chevron hiding after archive load) plus non-blocking Escape-handling and narrow-footer polish; all blockers and key polish items were fixed and signed off with **GO** (0 blockers remaining). Verified with `pnpm format:check`, `pnpm lint`, `pnpm boundaries`, `pnpm docs:check`, `pnpm typecheck`, full unit tests, `scripts/verify-composer-undo.ts`, full Playwright `pnpm test:ui` (`verify-ui.mjs`, `verify-views.ts`, `verify-selection-markdown.ts`, `verify-worktrees.mjs`), and real Windows VS Code isolated native undo gate (`scripts/verify-edh.mjs --undo-only`).
 
 #### Unreleased — secondary sidebar chat
@@ -228,6 +232,10 @@ Single-clicking an entry opens a native VS Code preview tab. Another preview rep
 - Colors are more solid: status icons and labels (Done, Failed, Woke, branch, machine) draw at full strength instead of 70–85% opacity, chips use VS Code's opaque badge colors, and restore badges are filled.
 
 ### Scheduled task management
+
+#### Unreleased — T3 Sidebar
+
+- Select all tasks or the current conversation in the task header. The chat shortcut opens the current conversation directly.
 
 #### v0.3.16 — clear result-session binding
 
@@ -847,6 +855,7 @@ Session resources retain the current History selection for restoration. Opening 
 
 #### Unreleased — T3 Sidebar
 
+- Show effort beside the model when space permits. Keep the existing model picker, queue, steering, permission semantics and native textarea.
 - Keep permissions identifiable at narrow widths and move checkout choices into the overflow menu. Recheck the target after pending uploads finish.
 
 #### Unreleased — Windows native undo verification
@@ -958,6 +967,10 @@ Typed composer text uses the editor foreground for stronger contrast, while plac
 - Require Ctrl/Cmd+click to open a reference in the message box, and show a pointer cursor while that modifier is held. A plain click only places the caret, so a path can be edited by hand to reach a file the suggestion list cannot offer, such as a gitignored one. Previously any click jumped away, and v0.1.20 extended that to paths chosen from the `@` menu, which made it harder rather than easier.
 
 ### Markdown composer tools
+
+#### Unreleased — T3 Sidebar
+
+- Open attachments, Markdown tools and list assistance from the plus button. Formatting still uses the existing selection and undo paths.
 
 #### v0.1.13
 
@@ -1299,6 +1312,10 @@ Ctrl/Cmd+click (or Alt+Enter) on an inline image reference opens an image-captio
 
 ### Dense transcript spacing
 
+#### Unreleased — T3 Sidebar
+
+- Keep commands and file edits visible after completion. Group adjacent reads and searches by kind, expand failures, and fold streaming reasoning when complete. Task details start expanded and remember the last choice.
+
 #### v0.1.13
 
 - Reduce message gaps to 8px, author gaps to 4px and paragraph gaps to 6px without changing font sizes or line height.
@@ -1600,6 +1617,10 @@ Native Date Format and Time Format settings use dropdowns only: seven short-date
 ## Worktrees
 
 ### Worktree management
+
+#### Unreleased — T3 Sidebar
+
+- Open checkout details in a full-panel dialog. Native navigation dismisses the dialog without discarding list state.
 
 #### v0.3.10
 
@@ -2445,6 +2466,7 @@ The selected-text context menu fits its labels instead of reserving a 190px mini
 
 #### Unreleased — T3 Sidebar
 
+- Edit appearance, language, shortcuts, account display and refresh intervals in the sidebar. Advanced settings and offline setup use VS Code settings.
 - Use the t3-sidebar namespace. Remove the fork and chat location settings. Existing T3 VSCode preferences and credentials stay in place.
 
 #### v0.3.17 — Composer category

@@ -22,6 +22,7 @@ export class T3WebviewProvider
       await vscode.commands.executeCommand('t3-sidebar.sessions.focus')
       const id = SIDEBAR_VIEW_ID
       await this.host.newSidebarChat()
+      this.registry.postWhenReady(id, Events.sidebarAction, 'none')
       this.registry.focus(id)
       return id
     })
@@ -242,9 +243,12 @@ export class T3WebviewProvider
   async editScheduledTask(request: ScheduledTaskEditorRequest, preview = false): Promise<void> {
     await this.enqueue(() => this.openResource({ task: request }, preview))
   }
+  async sidebarAction(action: string) {
+    await vscode.commands.executeCommand('t3-sidebar.sessions.focus')
+    this.registry.postWhenReady(SIDEBAR_VIEW_ID, Events.sidebarAction, action)
+  }
   async showThreads(): Promise<void> {
     await vscode.commands.executeCommand('t3-sidebar.sessions.focus')
-    await this.host.showSessions()
     this.registry.postWhenReady(SIDEBAR_VIEW_ID, Events.showNavigation, undefined)
   }
   async showUsage(accountKey?: string, sourceViewId = this.registry.focusedViewId): Promise<void> {
@@ -256,7 +260,6 @@ export class T3WebviewProvider
       accountKey ??
       usageAccounts(state).find((account) => account.instanceIds.includes(instanceId ?? ''))?.key
     await vscode.commands.executeCommand('t3-sidebar.sessions.focus')
-    await this.host.showSessions()
     this.registry.postWhenReady(SIDEBAR_VIEW_ID, Events.showUsage, key)
   }
   async createNewPanel(
@@ -486,7 +489,7 @@ export class T3WebviewProvider
   <title>T3 Sidebar</title>
   <link rel="stylesheet" href="${mathCssUri.toString()}" />
 </head>
-<body data-secondary-chat="${surface === 'sidebar'}" data-surface="${surface}" data-mermaid-url="${visualsUri.toString()}">
+<body data-native-navigation="true" data-secondary-chat="${surface === 'sidebar'}" data-surface="${surface}" data-mermaid-url="${visualsUri.toString()}">
   <div id="root"></div>
   <script nonce="${nonce}" src="${scriptUri.toString()}"></script>
 </body>

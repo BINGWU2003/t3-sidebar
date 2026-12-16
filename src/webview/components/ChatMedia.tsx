@@ -1,3 +1,4 @@
+import { useCloseOnNavigation } from '../useCloseOnNavigation'
 import { useCallback, useLayoutEffect, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -97,6 +98,7 @@ export function ExpandedVisual({
   onClose: () => void
   className?: string
 }) {
+  useCloseOnNavigation(onClose)
   useEffect(() => {
     const close = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose()

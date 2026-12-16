@@ -1,3 +1,4 @@
+import { keys as shortcuts } from './editorKeys.ts'
 import { verifyMessageOptions } from './verify-message-options.mjs'
 /** Browser verification of the actual built webview, using deterministic host snapshots. */
 import assert from 'node:assert/strict'
@@ -632,11 +633,11 @@ try {
     )
     const inserted = await input.inputValue()
     assert.ok(inserted.startsWith('Review '))
-    await input.press('Control+z')
+    await input.press(shortcuts.undo)
     assert.equal(await input.inputValue(), 'Review ')
-    await input.press('Control+y')
+    await input.press(shortcuts.redo)
     assert.equal(await input.inputValue(), inserted)
-    await input.press('Control+z')
+    await input.press(shortcuts.undo)
   }
   await chat.close()
   console.log('PASS: secondary chat restores the draft and undoes cold and warm references.')
@@ -747,7 +748,8 @@ try {
   for (const label of ['Unsafe', 'Command'])
     assert.equal(await page.getByText(label, { exact: true }).getAttribute('href'), null)
   await verifyMessageOptions(page)
-  await page.getByRole('button', { name: 'Ran 1 command · 1 tool call' }).click()
+  await page.locator('.work-entry.command_execution').first().waitFor()
+  await page.locator('.work-entry.file_change').first().waitFor()
   await page.getByRole('button', { name: 'pnpm run typecheck' }).click()
   await page.getByText('Typecheck passed', { exact: false }).waitFor()
   assert.equal(
@@ -801,7 +803,7 @@ try {
       },
     }),
   )
-  await page.getByRole('button', { name: 'Approve', exact: true }).click()
+  await page.getByRole('button', { name: 'Run command', exact: true }).click()
   assert.ok(
     await page.evaluate(() =>
       window.t3Requests.some(
@@ -845,7 +847,7 @@ try {
   const composerBox = page.getByRole('textbox', { name: 'Message', exact: true })
   const composerBefore = await composerBox.inputValue()
   await composerBox.focus()
-  await page.keyboard.press('End')
+  await page.keyboard.press(shortcuts.lineEnd)
   await page.keyboard.type('2')
   assert.equal(
     await composerBox.inputValue(),
@@ -1159,16 +1161,15 @@ try {
     'Applying the suggestion fills the composer',
   )
   // Protected behaviour: the insertion must join the textarea's own undo history.
-  await message.press('Control+z')
+  await message.press(shortcuts.undo)
   assert.equal(await message.inputValue(), '', 'Applying a suggestion is one native undo step')
   await page.evaluate(() => window.t3Replace({ promptSuggestion: undefined }))
   await page.waitForFunction(() => !document.querySelector('.prompt-suggestion'))
   await message.fill('')
   // T3 0.1.8: images a tool returned in its own output lead its details, ahead of the inputs.
   await page.evaluate(() => window.t3Replace({ transcript: [window.t3Fixtures.toolImages] }))
-  // The row may sit inside a collapsed work group; expand it only if it is not already reachable.
+  // A standalone tool result is directly reachable after the snapshot renders.
   const screenshotRow = page.getByRole('button', { name: /screenshot/i })
-  if (!(await screenshotRow.count())) await page.locator('.work-group-toggle').first().click()
   await screenshotRow.first().waitFor()
   await screenshotRow.first().click()
   // A mid-run image is a chip that opens the overlay, not a full-width preview.
@@ -2738,7 +2739,7 @@ Escaped delimiters \(\alpha+\beta\) and \[\int_0^1 x^2\,dx=\frac{1}{3}\].`
   )
   // Regression guard: undo removes a pasted image reference as one native step, and redo restores it.
   const pastedText = await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue()
-  await page.getByRole('textbox', { name: 'Message', exact: true }).press('Control+z')
+  await page.getByRole('textbox', { name: 'Message', exact: true }).press(shortcuts.undo)
   await page
     .waitForFunction(
       () =>
@@ -2752,7 +2753,7 @@ Escaped delimiters \(\alpha+\beta\) and \[\int_0^1 x^2\,dx=\frac{1}{3}\].`
         `Ctrl+Z after pasting an image left ${JSON.stringify(await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue())}`,
       )
     })
-  await page.getByRole('textbox', { name: 'Message', exact: true }).press('Control+y')
+  await page.getByRole('textbox', { name: 'Message', exact: true }).press(shortcuts.redo)
   await page.waitForFunction(
     (value) => document.querySelector('textarea[aria-label="Message"]').value === value,
     pastedText,
@@ -2787,7 +2788,7 @@ Escaped delimiters \(\alpha+\beta\) and \[\int_0^1 x^2\,dx=\frac{1}{3}\].`
     await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue(),
     beforeCaption.replace('[clipboard.png]', '[Training chart]'),
   )
-  await page.getByRole('textbox', { name: 'Message', exact: true }).press('Control+z')
+  await page.getByRole('textbox', { name: 'Message', exact: true }).press(shortcuts.undo)
   assert.equal(
     await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue(),
     beforeCaption,
@@ -2796,6 +2797,7 @@ Escaped delimiters \(\alpha+\beta\) and \[\int_0^1 x^2\,dx=\frac{1}{3}\].`
   await page
     .getByRole('textbox', { name: 'Message', exact: true })
     .evaluate((field) => field.setSelectionRange(field.value.length, field.value.length))
+  await page.locator('.composer-add').click()
   await page.getByRole('button', { name: 'Attach files', exact: true }).click()
   await page.getByRole('button', { name: 'Remove outside-workspace.txt', exact: true }).waitFor()
   await page.screenshot({ path: `${evidence}/composer-attachments.png` })
@@ -2848,7 +2850,7 @@ Escaped delimiters \(\alpha+\beta\) and \[\int_0^1 x^2\,dx=\frac{1}{3}\].`
     true,
     'Pasting leaves the caret after the inserted reference',
   )
-  await page.getByRole('textbox', { name: 'Message', exact: true }).press('Control+End')
+  await page.getByRole('textbox', { name: 'Message', exact: true }).press(shortcuts.end)
   await page
     .getByRole('textbox', { name: 'Message', exact: true })
     .pressSequentially(' More context.')
@@ -3909,10 +3911,10 @@ Escaped delimiters \(\alpha+\beta\) and \[\int_0^1 x^2\,dx=\frac{1}{3}\].`
   const inserted = await mainMessage.inputValue()
   assert.match(inserted, /t3-context:\/\/v1\/thread\//)
   await main.screenshot({ path: `${evidence}/side-chat-chip.png` })
-  await mainMessage.press('Control+z')
+  await mainMessage.press(shortcuts.undo)
   assert.equal(await mainMessage.inputValue(), 'Use this')
   await chip.waitFor({ state: 'hidden' })
-  await mainMessage.press('Control+y')
+  await mainMessage.press(shortcuts.redo)
   assert.equal(await mainMessage.inputValue(), inserted)
   await chip.waitFor()
   await main.getByRole('button', { name: 'Send message', exact: true }).click()
@@ -3932,9 +3934,9 @@ Escaped delimiters \(\alpha+\beta\) and \[\int_0^1 x^2\,dx=\frac{1}{3}\].`
   await main.screenshot({ path: `${evidence}/side-chat-mentions.png` })
   await mention.click()
   const mentioned = await mainMessage.inputValue()
-  await mainMessage.press('Control+z')
+  await mainMessage.press(shortcuts.undo)
   assert.equal(await mainMessage.inputValue(), 'Read @check')
-  await mainMessage.press('Control+y')
+  await mainMessage.press(shortcuts.redo)
   assert.equal(await mainMessage.inputValue(), mentioned)
   await main.evaluate((currentRecord) => {
     const sent = window.t3Fixtures.user

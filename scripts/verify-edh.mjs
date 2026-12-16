@@ -1,23 +1,19 @@
 /** Verify both real VS Code surfaces against an explicitly isolated T3 server. */
+import { keys as shortcuts } from './editorKeys.ts'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { createWriteStream, watch } from 'node:fs'
-import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
-import { homedir, tmpdir } from 'node:os'
-import { join, resolve, relative, isAbsolute, sep } from 'node:path'
+import { createWriteStream, existsSync, watch } from 'node:fs'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'node:net'
 import { createRequire } from 'node:module'
 import { chromium } from 'playwright-core'
 import { windowsCode, launchWindowsUndo } from './windowsUndo.mjs'
-const flag = process.argv.indexOf('--base-dir')
-if (flag < 0 || !process.argv[flag + 1])
-  throw new Error('Usage: node scripts/verify-edh.mjs --base-dir <isolated-home>')
-const home = await realpath(resolve(process.argv[flag + 1]))
-const live = await realpath(join(homedir(), '.t3')).catch(() => join(homedir(), '.t3'))
-const delta = relative(live, home)
-if (!isAbsolute(delta) && delta !== '..' && !delta.startsWith('..' + sep))
-  throw new Error('Never run verification against live ~/.t3.')
+import { isolatedHome, runningHome } from './isolatedHome.ts'
+import { browserPath } from './testBrowser.ts'
+
 const setupOnly = process.argv.includes('--setup-only')
 const requestsOnly = process.argv.includes('--requests-only')
 const referencesOnly = process.argv.includes('--references-only')
@@ -27,14 +23,29 @@ const editorControlsOnly = process.argv.includes('--editor-controls-only')
 const undoOnly = process.argv.includes('--undo-only')
 const screenshotsOnly = process.argv.includes('--screenshots-only')
 const testModel = process.env.T3_VSCODE_TEST_MODEL || 'gpt-6-luna'
-if (!setupOnly) {
-  const runtime = JSON.parse(await readFile(join(home, 'userdata/server-runtime.json'), 'utf8'))
-  assert.ok(runtime.pid && runtime.origin, 'Start an isolated T3 server first.')
-  process.kill(runtime.pid, 0)
+const home = await (setupOnly ? isolatedHome : runningHome)(process.argv)
+const windowsUndo = process.platform === 'win32'
+const mac = process.platform === 'darwin'
+const code = windowsUndo
+  ? windowsCode()
+  : (process.env.VSCODE_BIN ??
+    (mac ? '/Applications/Visual Studio Code.app/Contents/MacOS/Electron' : '/usr/share/code/code'))
+if (!existsSync(code))
+  throw new Error('Set VSCODE_BIN to the installed VS Code executable: ' + code)
+if (undoOnly) {
+  for (const file of ['clipboard-fixture.png', 'rich-chat-fixture.json', 'rich-chat-items.json'])
+    if (!existsSync(join(home, file)))
+      throw new Error(
+        'Missing ' +
+          file +
+          '. Prepare the isolated fixture with scripts/prepare-rich-fixture.ts and its --seed step first.',
+      )
+  if (!windowsUndo && !mac) browserPath()
 }
-const windowsUndo =
-  process.platform === 'win32' && (undoOnly || referencesOnly || editorControlsOnly)
-const code = windowsUndo ? windowsCode() : (process.env.VSCODE_BIN ?? '/usr/share/code/code')
+if (visualsOnly && process.platform !== 'linux')
+  throw new Error(
+    'The full clipboard and file picker suite requires a private Linux display. Use --undo-only for native undo.',
+  )
 const profile = await mkdtemp(join(tmpdir(), 't3-sidebar-edh-'))
 const evidence = process.env.T3_VSCODE_UI_EVIDENCE ?? join(tmpdir(), 't3-sidebar-ui')
 await mkdir(evidence, { recursive: true })
@@ -42,15 +53,6 @@ await mkdir(join(profile, 'User'))
 await mkdir(join(home, 'workspace'), { recursive: true })
 if (process.argv.includes('--deep'))
   await rm(join(home, 'workspace/roundtrip.txt'), { force: true })
-// Carry Default preferences into disposable storage; never share its extension catalog.
-for (const file of screenshotsOnly ? [] : ['settings.json', 'keybindings.json']) {
-  await cp(
-    join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'Code/User', file),
-    join(profile, 'User', file),
-  ).catch((error) => {
-    if (error.code !== 'ENOENT') throw error
-  })
-}
 const require = createRequire(import.meta.url)
 const jsonc = createRequire(require.resolve('@vscode/vsce'))('jsonc-parser')
 const settingsFile = join(profile, 'User/settings.json')
@@ -128,21 +130,29 @@ const baseEnvironment = Object.fromEntries(
   Object.entries(process.env).filter(
     ([key]) =>
       !key.startsWith('T3') &&
-      !['ELECTRON_RUN_AS_NODE', 'VITE_HTTP_URL', 'VITE_WS_URL'].includes(key),
+      ![
+        'VSCODE_PORTABLE',
+        'VSCODE_APPDATA',
+        'ELECTRON_RUN_AS_NODE',
+        'VITE_HTTP_URL',
+        'VITE_WS_URL',
+      ].includes(key),
   ),
 )
 // Windows uses a hidden desktop and guards each real clipboard paste separately.
 // Linux uses one private X server for Code and its clipboard browser.
 const { startIsolatedDisplay, isolatedDisplayEnvironment } = await import('./isolatedDisplay.mjs')
-const isolated = windowsUndo
-  ? { stop() {} }
-  : await startIsolatedDisplay(process.env.T3_VSCODE_TEST_DISPLAY)
-const environment = windowsUndo
-  ? { ...baseEnvironment, T3CODE_HOME: home }
-  : isolatedDisplayEnvironment(isolated.display, baseEnvironment)
+const isolated =
+  windowsUndo || mac
+    ? { stop() {} }
+    : await startIsolatedDisplay(process.env.T3_VSCODE_TEST_DISPLAY)
+const environment =
+  windowsUndo || mac
+    ? { ...baseEnvironment, T3CODE_HOME: home }
+    : isolatedDisplayEnvironment(isolated.display, { ...baseEnvironment, T3CODE_HOME: home })
 process.on('exit', () => isolated.stop())
 const codeArgs = [
-  ...(windowsUndo ? ['--lang=en'] : []),
+  '--lang=en',
   '--no-sandbox',
   '--disable-gpu',
   '--new-window',
@@ -480,7 +490,7 @@ try {
     const inputTabs = workbench.locator('.tab')
     await inputTabs.first().waitFor()
     assert.equal(await inputTabs.count(), 1)
-    await workbench.keyboard.press('Control+p')
+    await workbench.keyboard.press('ControlOrMeta+p')
     await workbench
       .locator('.quick-input-widget input')
       .filter({ visible: true })
@@ -643,7 +653,7 @@ try {
       `document.activeElement === document.querySelector('${composer}') && document.hasFocus()`,
       10_000,
     )
-    await workbench.keyboard.press('Control+z')
+    await workbench.keyboard.press(shortcuts.undo)
     try {
       await inputPanel.wait(
         `document.querySelector('${composer}').value === ${JSON.stringify(draft)}`,
@@ -654,20 +664,20 @@ try {
         `One Ctrl+Z must remove only the carried answer; got ${JSON.stringify(await composerValue())}`,
       )
     }
-    await workbench.keyboard.press('Control+Shift+z')
+    await workbench.keyboard.press(shortcuts.alternateRedo)
     await inputPanel.wait(
       `document.querySelector('${composer}').value === ${JSON.stringify(carried)}`,
       5_000,
     )
-    await workbench.keyboard.press('Control+z')
-    await workbench.keyboard.press('Control+y')
+    await workbench.keyboard.press(shortcuts.undo)
+    await workbench.keyboard.press(shortcuts.redo)
     await inputPanel.wait(
       `document.querySelector('${composer}').value === ${JSON.stringify(carried)}`,
       5_000,
     )
     // Earlier typing is still undoable behind the carried answer.
-    await workbench.keyboard.press('Control+z')
-    await workbench.keyboard.press('Control+z')
+    await workbench.keyboard.press(shortcuts.undo)
+    await workbench.keyboard.press(shortcuts.undo)
     try {
       await inputPanel.wait(
         `document.querySelector('${composer}').value.length < ${draft.length}`,

@@ -44,11 +44,13 @@ test('Partial answers and steers always separate activity, with one author bound
     before.map((group) => group.rows.map((candidate) => candidate.key)),
     [
       ['question'],
-      ['thought-before', 'command-before'],
+      ['thought-before'],
+      ['command-before'],
       ['partial-answer'],
       ['thought-middle'],
       ['steer'],
-      ['thought-after', 'command-after'],
+      ['thought-after'],
+      ['command-after'],
       ['answer'],
     ],
   )
@@ -69,7 +71,7 @@ test('Partial answers and steers always separate activity, with one author bound
   assert.equal(boundaries.get('thread:run')?.first, 'thought-before')
   assert.equal(boundaries.get('thread:run')?.answer?.key, 'answer')
   assert.equal(
-    workElapsed(before[1]!.rows, Date.parse('2026-10-07T12:01:02Z')),
+    workElapsed(before[2]!.rows, Date.parse('2026-10-07T12:01:02Z')),
     'Working for 1m 2s',
   )
   assert.equal(workElapsed(after[1]!.rows), 'Worked for 32s')
@@ -147,10 +149,13 @@ test('A settled round folds its working steps and keeps the prompt, the steer re
     shape(foldSettledRounds(transcriptRows(items), null)),
     [
       'question',
-      { fold: ['thought+command', 'progress', 'viewed'] },
+      'thought',
+      'command',
+      { fold: ['progress', 'viewed'] },
       'reply',
       'steer',
-      { fold: ['more', 'note', 'tool'] },
+      { fold: ['more', 'note'] },
+      'tool',
       'answer',
     ],
     'The reply to the steer and the final answer must stay visible; the folds keep their nested work groups',
@@ -312,8 +317,29 @@ test('Failed tools stay visible between collapsed successful steps and the answe
   ]
   assert.deepEqual(shape(foldSettledRounds(transcriptRows(items), null)), [
     'question',
-    { fold: ['thought+command', 'progress'] },
+    'thought',
+    'command',
+    'progress',
     'error',
     'answer',
+  ])
+})
+
+test('Only adjacent reads and searches group, while edits and commands stay visible', () => {
+  const items = [
+    row('a', 'dynamic_tool', { toolName: 'read_file' }),
+    row('b', 'dynamic_tool', { toolName: 'read_file' }),
+    row('c', 'file_change'),
+    row('d', 'file_search'),
+    row('e', 'dynamic_tool', { toolName: 'grep' }),
+    row('f', 'command_execution'),
+    row('g', 'dynamic_tool', { toolName: 'read_file', status: 'failed' }),
+  ]
+  assert.deepEqual(shape(foldSettledRounds(transcriptRows(items), null)), [
+    'a+b',
+    'c',
+    'd+e',
+    'f',
+    'g',
   ])
 })

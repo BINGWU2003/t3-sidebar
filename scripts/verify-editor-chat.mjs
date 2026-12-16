@@ -1,4 +1,5 @@
 /** Native editor workflow; all writes belong to the caller's disposable profile/home. */
+import { keys as shortcuts } from './editorKeys.ts'
 import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -82,7 +83,7 @@ export async function verifyEditorChat({
 
   const empty = await newChat()
   const emptyId = await empty.evaluate('document.querySelector(".chat-main").dataset.threadId')
-  await workbench.keyboard.press('Control+w')
+  await workbench.keyboard.press('ControlOrMeta+w')
   await sidebar.wait(`!document.querySelector('.thread[data-thread-id="${emptyId}"]')`)
   const panel = await newChat()
   await chooseLiveTestModel(panel, true)
@@ -175,7 +176,7 @@ export async function verifyEditorChat({
     const value = [18, 17, 16][index]
     const saved = preferenceWritten(`t3-sidebar.${key}`, value)
     await input.focus()
-    await input.press('Control+a')
+    await input.press('ControlOrMeta+a')
     await input.pressSequentially(String(value))
     await input.press('Tab')
     await saved
@@ -189,7 +190,7 @@ export async function verifyEditorChat({
     0,
   )
   await workbench.screenshot({ path: join(evidence, 'edh-native-settings.png') })
-  await workbench.keyboard.press('Control+w')
+  await workbench.keyboard.press('ControlOrMeta+w')
   console.log(
     'PASS: custom VS Code theme colors, provider meter icon, sidebar usage without a separate tab and live native font settings in an isolated Default profile',
   )
@@ -207,12 +208,12 @@ export async function verifyEditorChat({
   )
   assert.equal(await second.evaluate('document.querySelectorAll(".context-chip").length'), 0)
   await workbench.locator('.tab').filter({ hasText: 'example.ts' }).first().click()
-  await workbench.keyboard.press('Control+Home')
+  await workbench.keyboard.press(shortcuts.start)
   await workbench.keyboard.press('ArrowDown')
-  await workbench.keyboard.press('End')
+  await workbench.keyboard.press(shortcuts.lineEnd)
   await workbench.keyboard.insertText(' // unsaved verification')
-  await workbench.keyboard.press('Home')
-  await workbench.keyboard.press('Shift+End')
+  await workbench.keyboard.press(shortcuts.lineStart)
+  await workbench.keyboard.press(shortcuts.selectLineEnd)
   await workbench.keyboard.press('Alt+k')
   await panel.wait('document.querySelectorAll(".context-chip").length === 2')
   assert.ok(

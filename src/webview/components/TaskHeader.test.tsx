@@ -66,6 +66,8 @@ describe('TaskHeader', () => {
     expect(screen.getByTestId('task-header')).toBeInTheDocument()
     expect(screen.getByText('Refactor sidebar UI')).toBeInTheDocument()
     expect(screen.getByTestId('task-header-context')).toHaveTextContent('48k / 200k')
+    expect(screen.getByTestId('task-header-details')).toBeVisible()
+    await user.click(screen.getByTestId('task-header-toggle'))
     expect(screen.queryByTestId('task-header-details')).not.toBeInTheDocument()
 
     // Expand details drawer

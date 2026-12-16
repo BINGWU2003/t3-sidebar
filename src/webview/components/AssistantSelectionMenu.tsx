@@ -1,3 +1,4 @@
+import { useCloseOnNavigation } from '../useCloseOnNavigation'
 import type { AssistantCitation } from '../../shared/messageCitations.js'
 import { EnvironmentId, MessageId, ThreadId } from 't3-sdk/contracts'
 import { CopyIcon, QuoteIcon } from 'lucide-react'
@@ -66,6 +67,7 @@ export function AssistantSelectionMenu({
     x: number
     y: number
   } | null>(null)
+  useCloseOnNavigation(() => setTarget(null))
   const [location, setLocation] = useState<{ x: number; y: number } | null>(null)
   const [previousViewport, setPreviousViewport] = useState(viewport)
   if (previousViewport !== viewport) {

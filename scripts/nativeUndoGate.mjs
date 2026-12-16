@@ -35,6 +35,11 @@ export async function computeSourceStamp(root) {
       'scripts/verify-native-undo.mjs',
       'scripts/verify-edh.mjs',
       'scripts/windowsUndo*',
+      'scripts/macClipboard.swift',
+      'scripts/testBrowser.ts',
+      'scripts/editorKeys.ts',
+      'scripts/isolatedHome.ts',
+      'scripts/isolatedDisplay.mjs',
     ],
     { cwd: root, encoding: 'utf8' },
   )

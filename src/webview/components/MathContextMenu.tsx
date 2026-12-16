@@ -1,3 +1,4 @@
+import { useCloseOnNavigation } from '../useCloseOnNavigation'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useActions } from '../actions'
@@ -12,6 +13,7 @@ export function MathContextMenu() {
     x: number
     y: number
   } | null>(null)
+  useCloseOnNavigation(() => setEquation(null))
   useEffect(() => {
     const show = (event: MouseEvent) => {
       const element = event.target instanceof Element ? event.target.closest('.katex') : null

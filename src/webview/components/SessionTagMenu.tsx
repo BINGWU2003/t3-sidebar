@@ -1,6 +1,8 @@
+import { CheckIcon } from '../ui/Codicons'
+import { useCloseOnNavigation } from '../useCloseOnNavigation'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { CheckIcon } from 'lucide-react'
+
 import { clampMenuPosition } from '../../shared/assistantQuoteMenu'
 import type { ThreadSummary } from '../../shared/bridge'
 import { useT } from '../i18n'
@@ -22,6 +24,7 @@ export function SessionTagMenu({
   onToggle: (threadId: string) => void
   onClose: () => void
 }) {
+  useCloseOnNavigation(onClose)
   const popup = useRef<HTMLDivElement>(null)
   const t = useT()
   const [position, setPosition] = useState({ x: 0, y: 0 })

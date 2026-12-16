@@ -3,15 +3,15 @@ import {
   GitBranchIcon,
   HistoryIcon,
   PlusIcon,
-  ServerIcon,
   SquareArrowOutUpRightIcon,
-} from 'lucide-react'
+} from '../ui/Codicons'
+import { ServerIcon } from 'lucide-react'
 import { useT } from '../i18n'
 import { cn } from '../lib/utils'
 import { IconButton, Tooltip, UiIcon } from '../ui'
 import { T3SidebarIcon } from './T3SidebarIcon'
 
-export type SidebarSubview = 'none' | 'history' | 'worktrees' | 'tasks' | 'env'
+export type SidebarSubview = 'none' | 'history' | 'worktrees' | 'tasks' | 'env' | 'settings'
 
 export interface NavbarProps {
   readonly title: string

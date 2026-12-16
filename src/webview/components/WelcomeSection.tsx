@@ -1,4 +1,5 @@
-import { ArrowRightIcon, GitBranchIcon, MessageSquarePlusIcon } from 'lucide-react'
+import { GitBranchIcon } from '../ui/Codicons'
+import { ArrowRightIcon, MessageSquarePlusIcon } from 'lucide-react'
 import { useMemo } from 'react'
 import type { HostStateSnapshot, ThreadSummary } from '../../shared/bridge'
 import { useActions } from '../actions'
@@ -52,8 +53,6 @@ function relativeAge(iso: string | undefined): string {
 export interface WelcomeSectionProps {
   readonly state: HostStateSnapshot
   readonly onOpenHistory?: () => void
-  readonly onOpenWorktrees?: () => void
-  readonly onOpenEnvironments?: () => void
   readonly onStartNewChat?: () => void
   readonly onSelectThread?: (threadId: string) => void
   /** When true (inside an active empty ChatView), omit the standalone Start Chat CTA since Composer is mounted directly below. */
@@ -64,8 +63,6 @@ export interface WelcomeSectionProps {
 export function WelcomeSection({
   state,
   onOpenHistory,
-  onOpenWorktrees,
-  onOpenEnvironments,
   onStartNewChat,
   onSelectThread,
   embeddedInChat = false,
@@ -88,7 +85,7 @@ export function WelcomeSection({
       })
   }, [state.threads])
 
-  const recentThreads = visibleThreads.slice(0, 4)
+  const recentThreads = visibleThreads.slice(0, 3)
   const currentWorktree =
     state.worktrees?.items.find((item) => item.openInWindow) ??
     state.worktrees?.items.find((item) => item.root) ??
@@ -97,7 +94,11 @@ export function WelcomeSection({
   const projectLabel =
     state.projects.find((project) => project.id === state.draft.projectId)?.title ??
     state.projects[0]?.title
-  const envLabel = state.environments?.local?.label ?? state.environment?.label ?? t('env.local')
+  const envLabel =
+    state.remoteSession?.label ??
+    state.environments?.local?.label ??
+    state.environment?.label ??
+    t('env.local')
 
   const openThread = (threadId: string) => {
     if (onSelectThread) {
@@ -125,52 +126,18 @@ export function WelcomeSection({
             {t('welcome.subtitle')}
           </p>
 
-          {/* Quick Worktree & Environment chips */}
-          <div className="mt-1 flex flex-wrap items-center justify-center gap-1.5">
+          <div className="welcome-location">
             {currentBranch ? (
-              onOpenWorktrees ? (
-                <button
-                  type="button"
-                  data-testid="welcome-worktree-chip"
-                  onClick={onOpenWorktrees}
-                  className="inline-flex items-center gap-1.5 rounded-[6px] border border-vsc-border bg-surface-1 px-2.5 py-1 text-[0.71875rem] text-vsc-fg transition-colors duration-100 hover:border-vsc-border-strong hover:bg-surface-2"
-                >
-                  <GitBranchIcon size={12} className="text-vsc-desc" aria-hidden="true" />
-                  <span className="max-w-[140px] truncate font-medium">{currentBranch}</span>
-                  <span className="text-vsc-desc">· {t('welcome.worktreeChip')}</span>
-                </button>
-              ) : (
-                <span
-                  data-testid="welcome-worktree-chip"
-                  className="inline-flex items-center gap-1.5 rounded-[6px] border border-vsc-border bg-surface-1 px-2.5 py-1 text-[0.71875rem] text-vsc-fg"
-                >
-                  <GitBranchIcon size={12} className="text-vsc-desc" aria-hidden="true" />
-                  <span className="max-w-[140px] truncate font-medium">{currentBranch}</span>
-                  <span className="text-vsc-desc">· {t('welcome.worktreeChip')}</span>
-                </span>
-              )
-            ) : null}
-            {onOpenEnvironments ? (
-              <button
-                type="button"
-                data-testid="welcome-env-chip"
-                onClick={onOpenEnvironments}
-                className="inline-flex items-center gap-1.5 rounded-[6px] border border-vsc-border bg-surface-1 px-2.5 py-1 text-[0.71875rem] text-vsc-fg transition-colors duration-100 hover:border-vsc-border-strong hover:bg-surface-2"
-              >
-                <StatusDot tone="done" />
-                <span className="font-medium">{envLabel}</span>
-                {projectLabel ? <span className="text-vsc-desc">· {projectLabel}</span> : null}
-              </button>
-            ) : (
-              <span
-                data-testid="welcome-env-chip"
-                className="inline-flex items-center gap-1.5 rounded-[6px] border border-vsc-border bg-surface-1 px-2.5 py-1 text-[0.71875rem] text-vsc-fg"
-              >
-                <StatusDot tone="done" />
-                <span className="font-medium">{envLabel}</span>
-                {projectLabel ? <span className="text-vsc-desc">· {projectLabel}</span> : null}
+              <span data-testid="welcome-worktree-chip">
+                <GitBranchIcon size={12} aria-hidden="true" />
+                {currentBranch}
               </span>
-            )}
+            ) : null}
+            <span data-testid="welcome-env-chip">
+              <StatusDot tone={state.environments?.indicator === 'error' ? 'error' : 'done'} />
+              {envLabel}
+              {projectLabel ? ' · ' + projectLabel : ''}
+            </span>
           </div>
 
           {!embeddedInChat && onStartNewChat ? (

@@ -28,7 +28,7 @@ import type {
 } from '../../shared/bridge'
 import { parseSideChatCommand } from '../../shared/sideChats'
 import { useActions } from '../actions'
-import { useT } from '../i18n'
+import { useLocale, useT } from '../i18n'
 import { useBridgeQuery } from '../useBridgeQuery'
 import { ComposerPendingApprovalPanel } from './t3/ComposerPendingApprovalPanel'
 import { answerKeySubmits, type SendShortcut } from '../../shared/sendShortcut'
@@ -386,6 +386,19 @@ function ApprovalCard({
   const run = useActions()
   const [responding, setResponding] = useState(false)
   const [feedback, setFeedback] = useState('')
+  const zh = useLocale() === 'zh-CN'
+  const acceptLabel =
+    approval.requestKind === 'command'
+      ? zh
+        ? '执行命令'
+        : 'Run command'
+      : approval.requestKind === 'file-change'
+        ? zh
+          ? '保存更改'
+          : 'Save changes'
+        : zh
+          ? '批准'
+          : 'Approve'
   return (
     <div
       className={open ? 'approval-card' : 'approval-card collapsed'}
@@ -408,9 +421,9 @@ function ApprovalCard({
           <div className="request-actions">
             {(
               approval.options ?? [
-                { decision: 'decline', label: 'Decline' },
-                { decision: 'acceptForSession', label: 'Allow this session' },
-                { decision: 'accept', label: 'Approve' },
+                { decision: 'decline', label: zh ? '拒绝' : 'Decline' },
+                { decision: 'acceptForSession', label: zh ? '本会话允许' : 'Allow this session' },
+                { decision: 'accept', label: acceptLabel },
               ]
             ).map((option) => (
               <button

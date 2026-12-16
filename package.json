@@ -41,20 +41,21 @@
     "typecheck": "tsc --noEmit",
     "vscode:prepublish": "pnpm run build && node scripts/generate-notices.mjs",
     "package": "node scripts/package-vsix.mjs",
-    "test": "tsx --test src/host/*.test.ts src/shared/*.test.ts src/webview/*.test.ts scripts/*.test.mjs",
-    "test:webview": "vitest run",
-    "test:webview:watch": "vitest",
-    "test:ui": "node scripts/run-ui.mjs",
+    "test": "node scripts/run-tests.mjs unit",
+    "test:install": "playwright-core install chromium --no-shell",
+    "test:webview": "node scripts/run-tests.mjs webview",
+    "test:webview:watch": "node scripts/run-tests.mjs watch",
+    "test:ui": "node scripts/run-tests.mjs ui",
     "test:native": "node scripts/verify-edh.mjs --undo-only",
     "test:live": "node --import tsx scripts/verify-host.ts",
     "docs:check": "node scripts/check-docs.mjs",
-    "check:all": "pnpm check && pnpm test:ui",
+    "check:all": "node scripts/run-tests.mjs all",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
     "lint": "oxlint .",
     "lint:fix": "oxlint --fix .",
     "boundaries": "node scripts/check-boundaries.mjs",
-    "check": "pnpm format:check && pnpm lint && pnpm boundaries && pnpm docs:check && pnpm typecheck && pnpm test && pnpm test:webview && pnpm build",
+    "check": "node scripts/run-tests.mjs check",
     "prepare": "simple-git-hooks"
   },
   "dependencies": {
@@ -224,6 +225,30 @@
         "title": "%command.configureUsage%",
         "category": "T3 Sidebar",
         "icon": "$(graph)"
+      },
+      {
+        "command": "t3-sidebar.worktrees",
+        "title": "%command.worktrees%",
+        "icon": "$(git-branch)",
+        "category": "T3 Sidebar"
+      },
+      {
+        "command": "t3-sidebar.tasks",
+        "title": "%command.tasks%",
+        "icon": "$(calendar)",
+        "category": "T3 Sidebar"
+      },
+      {
+        "command": "t3-sidebar.environments",
+        "title": "%command.environments%",
+        "icon": "$(remote)",
+        "category": "T3 Sidebar"
+      },
+      {
+        "command": "t3-sidebar.moveToEditor",
+        "title": "%command.moveToEditor%",
+        "icon": "$(go-to-file)",
+        "category": "T3 Sidebar"
       }
     ],
     "keybindings": [
@@ -237,12 +262,6 @@
       }
     ],
     "menus": {
-      "commandPalette": [
-        {
-          "command": "t3-sidebar.newThread",
-          "when": "false"
-        }
-      ],
       "editor/context": [
         {
           "command": "t3-sidebar.insertReference",
@@ -252,44 +271,54 @@
       ],
       "view/title": [
         {
-          "command": "t3-sidebar.threadActions",
+          "command": "t3-sidebar.newThread",
           "when": "view == t3-sidebar.sessions",
-          "group": "1_thread"
+          "group": "navigation@1"
         },
         {
-          "command": "t3-sidebar.fontSettings",
+          "command": "t3-sidebar.showThreads",
           "when": "view == t3-sidebar.sessions",
-          "group": "3_appearance"
+          "group": "navigation@2"
         },
         {
-          "command": "t3-sidebar.pair",
-          "when": "view == t3-sidebar.sessions",
-          "group": "2_connection@1"
-        },
-        {
-          "command": "t3-sidebar.addEnvironment",
-          "when": "view == t3-sidebar.sessions",
-          "group": "2_connection@2"
-        },
-        {
-          "command": "t3-sidebar.manageEnvironments",
-          "when": "view == t3-sidebar.sessions",
-          "group": "2_connection@3"
-        },
-        {
-          "command": "t3-sidebar.reconnect",
+          "command": "t3-sidebar.worktrees",
           "when": "view == t3-sidebar.sessions",
           "group": "navigation@3"
         },
         {
-          "command": "t3-sidebar.openWebUi",
+          "command": "t3-sidebar.settings",
           "when": "view == t3-sidebar.sessions",
           "group": "navigation@4"
         },
         {
-          "command": "t3-sidebar.settings",
+          "command": "t3-sidebar.tasks",
           "when": "view == t3-sidebar.sessions",
-          "group": "navigation@5"
+          "group": "1_actions@4"
+        },
+        {
+          "command": "t3-sidebar.environments",
+          "when": "view == t3-sidebar.sessions",
+          "group": "1_actions@5"
+        },
+        {
+          "command": "t3-sidebar.moveToEditor",
+          "when": "view == t3-sidebar.sessions",
+          "group": "1_actions@6"
+        },
+        {
+          "command": "t3-sidebar.threadActions",
+          "when": "view == t3-sidebar.sessions",
+          "group": "1_actions@7"
+        },
+        {
+          "command": "t3-sidebar.reconnect",
+          "when": "view == t3-sidebar.sessions",
+          "group": "1_actions@8"
+        },
+        {
+          "command": "t3-sidebar.openWebUi",
+          "when": "view == t3-sidebar.sessions",
+          "group": "1_actions@9"
         }
       ]
     },

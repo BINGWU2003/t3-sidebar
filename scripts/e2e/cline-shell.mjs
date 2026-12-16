@@ -119,6 +119,11 @@ const html = `<!doctype html>
     setState: () => {},
     postMessage: (msg) => {
       window.t3Requests.push(msg);
+      if (msg.method === 'preferences') {
+        if(msg.params?.key==='language')window.language=msg.params.value;
+        window.postMessage({id:msg.id,result:{language:{value:window.language||'auto',choices:['auto','en','zh-CN']}}},'*');
+        return;
+      }
       if (msg.method === 'getState') {
         window.postMessage({ id: msg.id, result: window.t3State }, '*');
         return;
@@ -187,6 +192,9 @@ try {
   await page.getByTestId('welcome-recent-thread-1').click()
   await page.getByTestId('task-header').waitFor({ state: 'visible' })
   assert.match((await page.getByTestId('task-header-context').textContent()) ?? '', /48k \/ 200k/)
+  await page.getByTestId('task-header-details').waitFor({ state: 'visible' })
+  await page.getByTestId('task-header-toggle').click()
+  await page.getByTestId('task-header-details').waitFor({ state: 'hidden' })
   await page.getByTestId('task-header-toggle').click()
   await page.getByTestId('task-header-details').waitFor({ state: 'visible' })
 
@@ -199,6 +207,36 @@ try {
     assert.ok(overflow <= 0, `Horizontal overflow at ${width}px: ${overflow}`)
   }
 
+  // A native host supplies commands and needs neither an in-webview navbar nor a footer.
+  await page.evaluate(() => {
+    document.body.dataset.nativeNavigation = 'true'
+    window.t3Replace({})
+  })
+  await page.getByTestId('app-navbar').waitFor({ state: 'detached' })
+  assert.equal(await page.getByTestId('status-footer').count(), 0)
+  const input = page.locator('.composer-box textarea')
+  await input.fill('preserve my draft')
+  const original = await input.elementHandle()
+  const nativeCommand = (action) =>
+    page.evaluate((data) => window.postMessage({ event: 'sidebarAction', data }, '*'), action)
+  await page.locator('.composer-add').click()
+  await page.locator('.composer-formatting:popover-open').waitFor()
+  await nativeCommand('settings')
+  await page.locator('.composer-formatting:popover-open').waitFor({ state: 'hidden' })
+  await page.getByLabel('Language').selectOption('zh-CN')
+  await page.waitForFunction(() => window.language === 'zh-CN')
+  await nativeCommand('tasks')
+  await page.getByLabel('Task scope').selectOption('chat')
+  await nativeCommand('worktrees')
+  await page.getByTestId('worktrees-subview').waitFor()
+  await nativeCommand('environments')
+  await page.getByTestId('env-machines-panel').waitFor()
+  await page.getByTestId('env-usage-view').getByTestId('view-header-done').click()
+  assert.equal(
+    await original.evaluate((el) => el === document.querySelector('.composer-box textarea')),
+    true,
+  )
+  assert.equal(await input.inputValue(), 'preserve my draft')
   assert.deepEqual(errors, [])
   console.log(
     'PASS: Cline Chat-first shell, Welcome preview, Navbar subviews, TaskHeader context bar, Footer navigation and responsive widths.',

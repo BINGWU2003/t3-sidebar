@@ -1,3 +1,4 @@
+import { Events } from './shared/bridge.js'
 import { T3WebviewProvider } from './host/editorProvider.js'
 import { resolveDateFormat, resolveTimeFormat, timeFormatOptions } from './shared/timeFormat.js'
 import { resolveLocale, t } from './shared/i18n.js'
@@ -80,7 +81,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       serverStartupHint,
       credentials: new SecretCredentialStore(context.secrets),
       sidebarNavigation: {
-        read: (env) => context.workspaceState.get<{ thread: string }>('sidebarPage.' + env)?.thread,
+        read: (env) =>
+          context.workspaceState.get<{ thread: string }>('sidebarPage.' + env)?.thread ?? 'new',
         machine: (env) =>
           context.workspaceState.get<{ machine?: string }>('sidebarPage.' + env)?.machine,
         save: (env, thread, machine) => {
@@ -278,7 +280,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       }
     }),
     vscode.commands.registerCommand('t3-sidebar.fontSettings', showSettings),
-    vscode.commands.registerCommand('t3-sidebar.settings', showSettings),
+    vscode.commands.registerCommand('t3-sidebar.settings', () =>
+      hostState?.snapshot(SIDEBAR_VIEW_ID).phase === 'ready'
+        ? provider.sidebarAction('settings')
+        : showSettings(),
+    ),
+    vscode.commands.registerCommand('t3-sidebar.worktrees', () =>
+      provider.sidebarAction('worktrees'),
+    ),
+    vscode.commands.registerCommand('t3-sidebar.tasks', () => provider.sidebarAction('tasks')),
+    vscode.commands.registerCommand('t3-sidebar.environments', () =>
+      provider.sidebarAction('environments'),
+    ),
+    vscode.commands.registerCommand('t3-sidebar.moveToEditor', () =>
+      provider.sidebarAction('moveToEditor'),
+    ),
     vscode.commands.registerCommand(
       't3-sidebar.insertReference',
       async (options?: { omitCursorLine?: boolean }) => {
@@ -416,6 +432,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       await bridge.performThreadAction(thread.id, choice.action)
     }),
     vscode.workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration('t3-sidebar'))
+        registry.postWhenReady(SIDEBAR_VIEW_ID, Events.preferencesChanged, undefined)
       if (
         event.affectsConfiguration('t3-sidebar.language') ||
         event.affectsConfiguration('t3-sidebar.dateFormat') ||

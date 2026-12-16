@@ -1,5 +1,6 @@
+import { PlusIcon, SquareArrowOutUpRightIcon } from '../ui/Codicons'
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { PlusIcon, SquareArrowOutUpRightIcon } from 'lucide-react'
+
 import type { HostStateSnapshot } from '../../shared/bridge'
 import type { ScheduledTaskEditorRequest } from '../../shared/scheduledTasks'
 import { groupOf, usageGroups } from '../../shared/usage'
@@ -7,12 +8,13 @@ import { useActions } from '../actions'
 import { bridge, Events } from '../bridge-client'
 import { settleDraftAttachments } from '../composerAttachments'
 import { flushSidebarReferences, readDraft, setSidebarOverlayHidden } from '../composerDrafts'
-import { useT } from '../i18n'
+import { PreferencesView } from './PreferencesView'
+import { useLocale, useT } from '../i18n'
 import { Button, IconButton, UiIcon, ViewHeader } from '../ui'
 import { ChatView } from './ChatView'
 import { EnvironmentsUsageView, type EnvUsageSegment } from './EnvironmentsUsageView'
 import { Navbar, type SidebarSubview } from './Navbar'
-import { MachineTaskList } from './ScheduledTaskList'
+import { MachineTaskList, ScheduledTaskList } from './ScheduledTaskList'
 import { ScheduledTaskEditor, taskDraft, type TaskDraft } from './ScheduledTaskEditor'
 import { ProviderSetupNotice } from './ServerSetup'
 import { StatusFooter } from './StatusFooter'
@@ -34,7 +36,7 @@ export interface SidebarViewProps {
  * - Top Navbar switches into full-panel subviews (History, Worktrees, Tasks, Environments & Usage)
  *   with a unified ViewHeader + Done button, while keeping an active ChatView mounted to preserve
  *   composer text, undo stack, and scroll position.
- * - Slim 28px StatusFooter provides one-click access to Machines, Usage, and Language.
+ * - Standalone hosts without a VS Code title bar keep their own navigation controls.
  */
 export function SidebarView({
   state,
@@ -43,6 +45,9 @@ export function SidebarView({
   navigationRequest,
   visible = true,
 }: SidebarViewProps) {
+  const native = document.body.dataset.nativeNavigation === 'true'
+  const zh = useLocale() === 'zh-CN'
+  const [currentOnly, setCurrentOnly] = useState(false)
   const run = useActions()
   const t = useT()
 
@@ -80,6 +85,7 @@ export function SidebarView({
   useEffect(
     () =>
       bridge.on(Events.showTaskManager, () => {
+        setCurrentOnly(false)
         setEditing(null)
         setSubview('tasks')
       }),
@@ -184,8 +190,34 @@ export function SidebarView({
     }
   }
 
+  const navigate = useEffectEvent((action: unknown) => {
+    if (action === 'moveToEditor') {
+      openInEditor()
+      return
+    }
+    setEditing(null)
+    if (action === 'tasks') setCurrentOnly(false)
+    if (action === 'environments') {
+      setEnvSegment('machines')
+      setSubview('env')
+    } else if (
+      action === 'worktrees' ||
+      action === 'tasks' ||
+      action === 'settings' ||
+      action === 'none'
+    ) {
+      setSubview(action)
+    }
+  })
+  useEffect(() => bridge.on(Events.sidebarAction, (action) => navigate(action)), [])
   const draft = editing ? drafts[editing] : undefined
   const showOverlay = !!draft || subview !== 'none'
+  // Title-bar commands originate outside the DOM, so portalled menus receive no
+  // outside pointer event when their owning view becomes hidden.
+  useLayoutEffect(() => {
+    window.dispatchEvent(new Event('t3-close-transient-ui'))
+    for (const menu of document.querySelectorAll<HTMLElement>('[popover]')) menu.hidePopover?.()
+  }, [subview, editing])
   const showChat = !!state.sidebarChat && !showOverlay
   const showWelcome = !state.sidebarChat && !showOverlay
 
@@ -212,23 +244,58 @@ export function SidebarView({
     <div
       className="sidebar-view flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-vsc-sidebar text-vsc-fg"
       data-testid="sidebar-shell"
+      onKeyDown={(event) => {
+        if (
+          event.key === 'Escape' &&
+          !event.defaultPrevented &&
+          !draft &&
+          showOverlay &&
+          event.target instanceof Element &&
+          !event.target.closest('input,textarea,select,[role=dialog],[role=menu]')
+        ) {
+          event.preventDefault()
+          setSubview('none')
+        }
+      }}
       hidden={!visible}
     >
       <ProviderSetupNotice state={state} />
 
-      <Navbar
-        title={navbarTitle}
-        activeSubview={subview}
-        hasActiveSessions={hasActiveSessions}
-        taskCount={state.scheduledTasks?.tasks.length ?? 0}
-        showOpenInEditor={state.sidebarChat !== undefined && !(state.sidebarChat && activeThread)}
-        onNewChat={startNewChat}
-        onSelectSubview={(next) => {
-          setEditing(null)
-          setSubview(next)
-        }}
-        onOpenInEditor={openInEditor}
-      />
+      {native &&
+      (state.remoteSession ||
+        state.environments?.indicator === 'error' ||
+        state.environments?.indicator === 'warn') ? (
+        <button
+          className="connection-strip"
+          onClick={() => {
+            setEditing(null)
+            setEnvSegment('machines')
+            setSubview('env')
+          }}
+        >
+          {state.remoteSession?.label ?? t('nav.envUsage')}{' '}
+          {state.environments?.indicator !== 'ok'
+            ? zh
+              ? ' · 检查连接'
+              : ' · Check connection'
+            : null}
+        </button>
+      ) : null}
+      {!native ? (
+        <Navbar
+          title={navbarTitle}
+          activeSubview={subview}
+          hasActiveSessions={hasActiveSessions}
+          taskCount={state.scheduledTasks?.tasks.length ?? 0}
+          showOpenInEditor={state.sidebarChat !== undefined && !(state.sidebarChat && activeThread)}
+          onNewChat={startNewChat}
+          onSelectSubview={(next) => {
+            setEditing(null)
+            setSubview(next)
+          }}
+          onOpenInEditor={openInEditor}
+        />
+      ) : null}
 
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
         {/* Scheduled Task Editor full-panel overlay */}
@@ -261,26 +328,28 @@ export function SidebarView({
             doneLabel={t('nav.done')}
             onDone={() => setSubview('none')}
             actions={
-              <>
-                <IconButton
-                  variant="ghost"
-                  size="sm"
-                  aria-label={t('sessions.newChatInEditor')}
-                  title={t('sessions.newChatInEditor')}
-                  onClick={() => void run('newEditor')}
-                >
-                  <UiIcon icon={SquareArrowOutUpRightIcon} size="sm" />
-                </IconButton>
-                <Button
-                  variant="secondary"
-                  size="xs"
-                  aria-label={t('sessions.newThread')}
-                  onClick={startNewChat}
-                >
-                  <PlusIcon size={12} aria-hidden="true" />
-                  <span>{t('sessions.newChat')}</span>
-                </Button>
-              </>
+              native ? undefined : (
+                <>
+                  <IconButton
+                    variant="ghost"
+                    size="sm"
+                    aria-label={t('sessions.newChatInEditor')}
+                    title={t('sessions.newChatInEditor')}
+                    onClick={() => void run('newEditor')}
+                  >
+                    <UiIcon icon={SquareArrowOutUpRightIcon} size="sm" />
+                  </IconButton>
+                  <Button
+                    variant="secondary"
+                    size="xs"
+                    aria-label={t('sessions.newThread')}
+                    onClick={startNewChat}
+                  >
+                    <PlusIcon size={12} aria-hidden="true" />
+                    <span>{t('sessions.newChat')}</span>
+                  </Button>
+                </>
+              )
             }
           />
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -322,14 +391,44 @@ export function SidebarView({
         >
           <ViewHeader
             title={t('nav.tasks')}
+            actions={
+              activeThread ? (
+                <select
+                  className="task-scope"
+                  aria-label={zh ? '任务范围' : 'Task scope'}
+                  value={currentOnly ? 'chat' : 'all'}
+                  onChange={(event) => setCurrentOnly(event.target.value === 'chat')}
+                >
+                  <option value="all">{zh ? '全部任务' : 'All tasks'}</option>
+                  <option value="chat">{zh ? '当前会话' : 'Current chat'}</option>
+                </select>
+              ) : null
+            }
             doneLabel={t('nav.done')}
             onDone={() => setSubview('none')}
           />
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <MachineTaskList state={state} />
+            {activeThread && currentOnly ? (
+              <ScheduledTaskList
+                state={state}
+                projectId={activeThread.projectId}
+                originThreadId={activeThread.id}
+              />
+            ) : (
+              <MachineTaskList state={state} />
+            )}
           </div>
         </div>
 
+        {!draft && subview === 'settings' ? (
+          <PreferencesView
+            done={() => setSubview('none')}
+            environments={() => {
+              setEnvSegment('machines')
+              setSubview('env')
+            }}
+          />
+        ) : null}
         {/* Combined Environments & Usage full-panel subview */}
         {!draft && subview === 'env' ? (
           <EnvironmentsUsageView
@@ -348,11 +447,6 @@ export function SidebarView({
           <WelcomeSection
             state={state}
             onOpenHistory={() => setSubview('history')}
-            onOpenWorktrees={() => setSubview('worktrees')}
-            onOpenEnvironments={() => {
-              setEnvSegment('machines')
-              setSubview('env')
-            }}
             onStartNewChat={startNewChat}
           />
         ) : null}
@@ -366,33 +460,34 @@ export function SidebarView({
             <ChatView
               state={state}
               onOpenHistory={() => setSubview('history')}
-              onOpenWorktrees={() => setSubview('worktrees')}
-              onOpenEnvironments={() => {
-                setEnvSegment('machines')
-                setSubview('env')
+              onOpenTasks={() => {
+                setCurrentOnly(true)
+                setSubview('tasks')
               }}
               onBackToSessions={() => {
                 setSubview('history')
-                void run('showSessions')
+                if (!native) void run('showSessions')
               }}
             />
           </div>
         ) : null}
       </div>
 
-      <StatusFooter
-        state={state}
-        onOpenMachines={() => {
-          setEditing(null)
-          setEnvSegment('machines')
-          setSubview('env')
-        }}
-        onOpenUsage={() => {
-          setEditing(null)
-          setEnvSegment('usage')
-          setSubview('env')
-        }}
-      />
+      {!native ? (
+        <StatusFooter
+          state={state}
+          onOpenMachines={() => {
+            setEditing(null)
+            setEnvSegment('machines')
+            setSubview('env')
+          }}
+          onOpenUsage={() => {
+            setEditing(null)
+            setEnvSegment('usage')
+            setSubview('env')
+          }}
+        />
+      ) : null}
     </div>
   )
 }

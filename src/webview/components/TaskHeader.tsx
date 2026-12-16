@@ -10,8 +10,8 @@ import {
   PlusIcon,
   SearchIcon,
   SquareArrowOutUpRightIcon,
-  WandSparklesIcon,
-} from 'lucide-react'
+} from '../ui/Codicons'
+import { WandSparklesIcon } from 'lucide-react'
 import { useMemo, useState, type MouseEvent } from 'react'
 import type { HostStateSnapshot, ThreadSummary } from '../../shared/bridge'
 import {
@@ -68,7 +68,9 @@ export function TaskHeader({
 }: TaskHeaderProps) {
   const run = useActions()
   const t = useT()
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useState(
+    () => localStorage.getItem('t3.task.expanded') !== 'false',
+  )
   const [copiedPrompt, setCopiedPrompt] = useState(false)
 
   const usage = state.contextUsage
@@ -129,7 +131,7 @@ export function TaskHeader({
                   else void run('showSessions')
                 }}
               >
-                <UiIcon icon={ArrowLeftIcon} size="xs" />
+                <UiIcon icon={ArrowLeftIcon} size="md" />
               </IconButton>
             ) : null}
             <button
@@ -137,7 +139,10 @@ export function TaskHeader({
               data-testid="task-header-toggle"
               aria-expanded={expanded}
               aria-label={expanded ? t('taskHeader.collapse') : t('taskHeader.expand')}
-              onClick={() => setExpanded((prev) => !prev)}
+              onClick={() => {
+                localStorage.setItem('t3.task.expanded', String(!expanded))
+                setExpanded(!expanded)
+              }}
               className="chat-heading flex min-w-0 flex-1 items-center gap-1.5 border-0 bg-transparent p-0 text-left text-vsc-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-vsc-focus"
             >
               <ChevronRightIcon
@@ -185,7 +190,7 @@ export function TaskHeader({
                   aria-expanded={scheduledOpen}
                   onClick={onToggleScheduled}
                 >
-                  <UiIcon icon={CalendarClockIcon} size="xs" />
+                  <UiIcon icon={CalendarClockIcon} size="md" />
                 </IconButton>
               ) : null}
 
@@ -198,7 +203,7 @@ export function TaskHeader({
                   title={t('chat.findInSessionTitle')}
                   onClick={onToggleFind}
                 >
-                  <UiIcon icon={SearchIcon} size="xs" />
+                  <UiIcon icon={SearchIcon} size="md" />
                 </IconButton>
               ) : null}
 
@@ -215,7 +220,7 @@ export function TaskHeader({
                     aria-controls={historyOpen ? 'session-history' : undefined}
                     onClick={onToggleHistory}
                   >
-                    <UiIcon icon={HistoryIcon} size="xs" />
+                    <UiIcon icon={HistoryIcon} size="md" />
                   </IconButton>
                   <IconButton
                     size="sm"
@@ -225,10 +230,10 @@ export function TaskHeader({
                     disabled={creating}
                     onClick={onNewChat}
                   >
-                    <UiIcon icon={PlusIcon} size="xs" />
+                    <UiIcon icon={PlusIcon} size="md" />
                   </IconButton>
                 </>
-              ) : thread ? (
+              ) : thread && document.body.dataset.nativeNavigation !== 'true' ? (
                 <IconButton
                   size="sm"
                   variant="ghost"
@@ -237,7 +242,7 @@ export function TaskHeader({
                   title={t('chat.openInEditor')}
                   onClick={() => void run('openEditor', { threadId: thread.id })}
                 >
-                  <UiIcon icon={SquareArrowOutUpRightIcon} size="xs" />
+                  <UiIcon icon={SquareArrowOutUpRightIcon} size="md" />
                 </IconButton>
               ) : null}
 
@@ -249,14 +254,14 @@ export function TaskHeader({
                   title={t('chat.threadActions')}
                   onClick={onOpenThreadMenu}
                 >
-                  <UiIcon icon={MoreHorizontalIcon} size="xs" />
+                  <UiIcon icon={MoreHorizontalIcon} size="md" />
                 </IconButton>
               ) : null}
             </div>
           </div>
 
           {/* Wrapping metadata row (Worktree, PR, Guest sharing) — prevents narrow-sidebar clipping */}
-          {thread ? (
+          {thread && expanded ? (
             <div className="flex flex-wrap items-center gap-1.5 empty:hidden">
               <WorktreeHeader state={state} />
               <ConversationPullRequest key={`pr:${thread.id}`} thread={thread} />
@@ -295,7 +300,7 @@ export function TaskHeader({
           ) : null}
 
           {/* Expandable details drawer */}
-          {expanded ? (
+          {expanded && thread && (firstPrompt || state.transcript.length > 0) ? (
             <div
               data-testid="task-header-details"
               className="flex flex-col gap-2 border-t border-vsc-border pt-2 text-[0.71875rem] text-vsc-desc"
@@ -305,7 +310,11 @@ export function TaskHeader({
               ) : null}
 
               <div className="flex flex-wrap items-center gap-1.5">
-                {project ? <Badge>{project.title}</Badge> : null}
+                {project ? (
+                  <Badge title={project.workspaceRoot}>
+                    {project.workspaceRoot || project.title}
+                  </Badge>
+                ) : null}
                 {envLabel ? <Badge>{envLabel}</Badge> : null}
               </div>
 

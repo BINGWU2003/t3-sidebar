@@ -1,6 +1,8 @@
 import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
+import { EnvironmentId, ThreadId } from 't3-sdk/contracts'
+import { threadContextRecord } from 't3-sdk/shared/composerContextReferences'
 import type { ThreadSummary } from '../../shared/bridge'
 import {
   applySideChatReferences,
@@ -117,17 +119,18 @@ describe('SidebarView (Chat-first Cline shell)', () => {
     window.addEventListener('t3-insert-side-chat', received)
     try {
       setSidebarOverlayHidden(true)
-      queueSideChatReference('thread-side-guard', {
-        type: 'thread',
-        contextId: 'sc-1',
-        threadId: 'child-1',
-        title: 'Side chat',
-      } as never)
+      queueSideChatReference(
+        'thread-side-guard',
+        threadContextRecord(
+          { environmentId: EnvironmentId.make('local'), threadId: ThreadId.make('child-1') },
+          'Side chat',
+        ),
+      )
       expect(received).not.toHaveBeenCalled()
     } finally {
       window.removeEventListener('t3-insert-side-chat', received)
       setSidebarOverlayHidden(false)
-      applySideChatReferences('thread-side-guard')
+      expect(applySideChatReferences('thread-side-guard')).toBeGreaterThan(0)
     }
   })
 })

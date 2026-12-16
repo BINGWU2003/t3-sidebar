@@ -1,3 +1,4 @@
+import { useCloseOnNavigation } from '../useCloseOnNavigation'
 import { ThreadTag } from 't3-sdk/contracts'
 import * as Schema from 'effect/Schema'
 import { GuestShareDialog } from './GuestShareControls'
@@ -83,6 +84,7 @@ export function ThreadActionsMenu({
   const [tagText, setTagText] = useState('')
   const [tagError, setTagError] = useState('')
   const [sharing, setSharing] = useState(false)
+  useCloseOnNavigation(onClose)
   const menu = useRef<HTMLDivElement>(null),
     submenu = useRef<HTMLDivElement>(null)
   const [location, setLocation] = useState(position)

@@ -12,7 +12,7 @@
   "command.addEnvironment": "Add Environment from Pairing Link",
   "command.manageEnvironments": "Manage Environments",
   "command.openWebUi": "Open Web UI",
-  "command.settings": "Settings",
+  "command.settings": "Sidebar Preferences",
   "command.refreshUsage": "Refresh Usage Meters",
   "command.configureUsage": "Configure Status Meters",
   "config.appearance.title": "Appearance",
@@ -43,5 +43,9 @@
   "config.scheduledTasks.title": "Scheduled tasks",
   "config.connection.title": "Connection",
   "config.t3Home.description": "T3 home directory (the server's data dir, default ~/.t3 or $T3CODE_HOME). Empty = auto. Change only to point at an isolated/dev server. Machine-scoped: a workspace cannot set it, because it decides which server receives this machine's credential.",
-  "customEditor.displayName": "T3 Session or Task"
+  "customEditor.displayName": "T3 Session or Task",
+  "command.worktrees": "Worktrees",
+  "command.tasks": "Scheduled Tasks",
+  "command.environments": "Environments and Usage",
+  "command.moveToEditor": "Open Current Chat in Editor"
 }

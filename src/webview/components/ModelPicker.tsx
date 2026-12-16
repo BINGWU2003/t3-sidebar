@@ -1,3 +1,4 @@
+import { useCloseOnNavigation } from '../useCloseOnNavigation'
 import { isManagedDriverAllowed, managedPolicyDeniedMessage } from 't3-sdk/contracts'
 import {
   useEffect,
@@ -66,6 +67,7 @@ export function ModelPicker({
     width: PICKER_WIDTH,
     maxHeight: 400,
   })
+  useCloseOnNavigation(onClose)
   const popup = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const providers = useMemo(

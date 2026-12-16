@@ -26,11 +26,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - shell: bash
-        run: echo "T3CODE_HOME=$RUNNER_TEMP/t3-sidebar-check" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
@@ -38,8 +36,5 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm check
-      - if: runner.os == 'Linux'
-        run: pnpm test:ui
-        env:
-          CHROMIUM_PATH: /usr/bin/google-chrome
+      - run: pnpm test:install
+      - run: pnpm check:all

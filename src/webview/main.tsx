@@ -7,6 +7,7 @@ import './styles/design-system.css'
 import './styles/cline-chat.css'
 import './styles/cline-subviews.css'
 import './styles/sidebar-chat.css'
+import './styles/layout.css'
 
 // Keep portable dark utility classes aligned; colors come from native VS Code variables.
 const syncTheme = () => {

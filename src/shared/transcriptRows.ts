@@ -80,6 +80,22 @@ export function isWorkItem(row: TranscriptItem): boolean {
       return false
   }
 }
+// Only consecutive operations of the same kind share an expandable summary.
+function activityKind(row: TranscriptItem) {
+  const item = row.item
+  if (!isWorkItem(row)) return null
+  if (item.type === 'file_search' || item.type === 'web_search') return 'search'
+  if (item.type !== 'dynamic_tool') return null
+  const name = item.toolName?.toLowerCase() ?? ''
+  if (/(?:^|[._-])(read|read_file|readfile|read_files|view_file|cat)$/.test(name)) return 'read'
+  if (
+    /(?:^|[._-])(list|list_files|list_directory|grep|glob|find|search|search_files|code_search)$/.test(
+      name,
+    )
+  )
+    return 'search'
+  return null
+}
 /** Collapse contiguous activity without swallowing messages, requests or visuals. */
 export function transcriptRows(
   items: ReadonlyArray<TranscriptItem>,
@@ -88,9 +104,11 @@ export function transcriptRows(
   const rows: DisplayRow[] = []
   let work: TranscriptItem[] | null = null
   for (const [index, item] of items.entries()) {
-    if (isWorkItem(item)) {
+    const kind = activityKind(item)
+    if (kind) {
       if (
         work &&
+        activityKind(work[0]!) === kind &&
         work[0]!.visibility === item.visibility &&
         work[0]!.sourceThreadId === item.sourceThreadId &&
         work[0]!.item.runId === item.item.runId
@@ -139,7 +157,7 @@ function foldable(row: DisplayRow): boolean {
   if (row.rows.some((item) => item.item.status === 'failed')) return false
   const first = row.rows[0]!
   return (
-    isWorkItem(first) ||
+    (isWorkItem(first) && (first.item.type === 'reasoning' || activityKind(first) !== null)) ||
     first.item.type === 'assistant_message' ||
     (first.item.type === 'dynamic_tool' && !!first.item.viewedImagePath)
   )

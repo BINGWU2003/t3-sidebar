@@ -1,3 +1,4 @@
+import { keys as shortcuts } from './editorKeys.ts'
 import { resolve as nativePath } from 'node:path'
 import { pathToFileURL } from 'node:url'
 /** Built webview + real HostState/BridgeHandler, shared across three pages; no VS Code launch or live T3 service. */
@@ -414,7 +415,7 @@ async function checkSessionFind(
     'Keep my search draft',
   )
   await second.waitForFunction(() => !CSS.highlights.has('t3-sidebar-session-match'))
-  await second.getByRole('textbox', { name: 'Message', exact: true }).press('Control+f')
+  await second.getByRole('textbox', { name: 'Message', exact: true }).press('ControlOrMeta+f')
   await second.getByRole('textbox', { name: 'Find in this session', exact: true }).waitFor()
   await second.getByRole('textbox', { name: 'Find in this session', exact: true }).press('Escape')
   assert.equal(await second.locator('.session-find').count(), 0)
@@ -560,7 +561,7 @@ try {
     await sidebar.getByRole('button', { name: 'first conversation', exact: true }).click()
 
     await messageInput(sidebar).fill('handoff this draft')
-    await messageInput(sidebar).press('Home')
+    await messageInput(sidebar).press(shortcuts.lineStart)
     await messageInput(sidebar).press('ArrowRight')
     await paired.host.selectThread('first', 'peer')
     await editor.goto('http://127.0.0.1:' + address.port + '/?view=paired-peer')
@@ -578,9 +579,9 @@ try {
       { timeout: 5000 },
     )
     assert.equal(await messageInput(sidebar).count(), 0)
-    await messageInput(editor).press('End')
+    await messageInput(editor).press(shortcuts.lineEnd)
     await messageInput(editor).press('x')
-    await messageInput(editor).press('Control+z')
+    await messageInput(editor).press(shortcuts.undo)
     assert.equal(await messageInput(editor).inputValue(), 'handoff this draft')
     await take(sidebar).click()
     await take(editor).waitFor()
@@ -938,8 +939,8 @@ try {
             '.composer-box .composer-controls select, .composer-box .composer-controls .model-trigger',
           )
           .count(),
-        2,
-        'Model and permission mode belong inside the composer; effort moved into the model picker',
+        3,
+        'Model, effort and permission mode are available directly when they fit',
       )
       assert.equal(
         await narrowChat
@@ -995,7 +996,7 @@ try {
       // The quote spans bold and plain DOM nodes; native mouse selection captures rendered positions.
       const quoteInput = second.getByRole('textbox', { name: 'Message', exact: true })
       await quoteInput.fill('Before replace after.')
-      await quoteInput.press('Home')
+      await quoteInput.press(shortcuts.lineStart)
       for (let index = 0; index < 7; index++) await quoteInput.press('ArrowRight')
       for (let index = 0; index < 7; index++) await quoteInput.press('Shift+ArrowRight')
       await selectAssistantText(second, 'reply in second conversation')
@@ -1089,7 +1090,7 @@ try {
         updatedReference.end,
       )
       await quoteInput.focus()
-      await quoteInput.press('Control+End')
+      await quoteInput.press(shortcuts.end)
       registry.postWhenReady('tab-two', Events.insertReference, {
         draftKey: 'second',
         reference: {
@@ -2224,7 +2225,7 @@ try {
         }
       }
       await submitFollowUp(second, 'Queued from the editor', 'Enter', 'queue')
-      await submitFollowUp(second, 'Steering from the editor', 'Control+Enter', 'steer')
+      await submitFollowUp(second, 'Steering from the editor', 'ControlOrMeta+Enter', 'steer')
       await submitFollowUp(second, 'Steering with the macOS modifier', 'Meta+Enter', 'steer')
       // When the send shortcut needs Ctrl/Cmd, it queues and adding Shift steers; Enter is a new line.
       sendShortcut = 'mod-enter'
@@ -2232,11 +2233,17 @@ try {
       await second.waitForFunction(
         () =>
           document.querySelector('textarea[aria-label="Message"]')?.getAttribute('title') ===
-          'Ctrl+Enter to queue · Ctrl+Shift+Enter to steer · Enter for a new line',
+          'Ctrl+Enter to queue · Ctrl+Shift+Enter to steer · Enter for a new line'.replaceAll(
+            'Ctrl',
+            navigator.userAgent.includes('Mac') ? 'Cmd' : 'Ctrl',
+          ),
       )
       assert.equal(
         await second.locator('.composer-shortcuts').innerText(),
-        'Ctrl+Enter to queue\nCtrl+Shift+Enter to steer',
+        'Ctrl+Enter to queue\nCtrl+Shift+Enter to steer'.replaceAll(
+          'Ctrl',
+          process.platform === 'darwin' ? 'Cmd' : 'Ctrl',
+        ),
       )
       // A file menu with nothing to pick leaves the send chord to Send, as in T3 Code's composer.
       const fileEntries = client.pathEntries
@@ -2246,17 +2253,22 @@ try {
         .getByRole('listbox', { name: 'Composer suggestions' })
         .getByText('No matches.')
         .waitFor()
-      await submitFollowUp(second, 'Ask about @no-such-file', 'Control+Enter', 'queue')
+      await submitFollowUp(second, 'Ask about @no-such-file', 'ControlOrMeta+Enter', 'queue')
       client.pathEntries = fileEntries
-      await submitFollowUp(second, 'Queued with the send modifier', 'Control+Enter', 'queue')
-      await submitFollowUp(second, 'Steered with Shift added', 'Control+Shift+Enter', 'steer')
+      await submitFollowUp(second, 'Queued with the send modifier', 'ControlOrMeta+Enter', 'queue')
+      await submitFollowUp(second, 'Steered with Shift added', 'ControlOrMeta+Shift+Enter', 'steer')
       sendShortcut = 'enter'
       host.refreshAppearance()
       await second.waitForFunction(() =>
         document
           .querySelector('textarea[aria-label="Message"]')
           ?.getAttribute('title')
-          ?.startsWith('Enter to queue · Ctrl+Enter to steer'),
+          ?.startsWith(
+            'Enter to queue · Ctrl+Enter to steer'.replaceAll(
+              'Ctrl',
+              navigator.userAgent.includes('Mac') ? 'Cmd' : 'Ctrl',
+            ),
+          ),
       )
       // Send now for the first queued message (T3 Code #49707): Ctrl+Enter with nothing typed, Ctrl+Shift+Enter while
       // typing, and Ctrl+Enter with focus outside text fields; the first row shows the key caps.
@@ -2272,7 +2284,10 @@ try {
         client.commands.filter((command) => command.type === 'queued-message.promote-to-steer')
           .length
       assert.equal(await second.locator('.queue-keys').count(), 1)
-      assert.equal(await second.locator('.queue-keys').innerText(), 'Ctrl\n↵')
+      assert.equal(
+        await second.locator('.queue-keys').innerText(),
+        process.platform === 'darwin' ? '⌃\n↵' : 'Ctrl\n↵',
+      )
       assert.match(
         (await second
           .getByRole('button', { name: 'Send queued message now' })
@@ -2288,7 +2303,7 @@ try {
       await resetQueue()
       promotions = promoted()
       await input.fill('Typing stays put')
-      await input.press('Control+Shift+Enter')
+      await input.press('ControlOrMeta+Shift+Enter')
       await second.waitForFunction(() => document.querySelectorAll('.queued-message').length === 1)
       assert.equal(await input.inputValue(), 'Typing stays put')
       assert.equal(promoted(), promotions + 1)
@@ -2322,7 +2337,7 @@ try {
       await host.selectThread('second', 'tab-three')
       await third.getByRole('button', { name: 'Collapse queued messages' }).waitFor()
       await submitFollowUp(third, 'Queued from a narrow editor', 'Enter', 'queue')
-      await submitFollowUp(third, 'Steering from a narrow editor', 'Control+Enter', 'steer')
+      await submitFollowUp(third, 'Steering from a narrow editor', 'ControlOrMeta+Enter', 'steer')
       await third
         .getByRole('textbox', { name: 'Message', exact: true })
         .fill('Narrow editor queue draft')
@@ -2361,7 +2376,12 @@ try {
             ?.getAttribute('title')
             ?.startsWith('Enter to queue · Shift+Enter') === true,
       )
-      await submitFollowUp(second, 'Unsupported steering safely queues', 'Control+Enter', 'queue')
+      await submitFollowUp(
+        second,
+        'Unsupported steering safely queues',
+        'ControlOrMeta+Enter',
+        'queue',
+      )
       assert.equal((await input.getAttribute('title'))?.includes('to steer'), false)
       publishTurn(client, 'second')
       await second.waitForFunction(() =>
@@ -2404,7 +2424,7 @@ try {
       await submitFollowUp(
         second,
         'Idle Ctrl+Enter after the last session opens a new chat',
-        'Control+Enter',
+        'ControlOrMeta+Enter',
         'auto',
       )
       const deadline = Date.now() + 10_000
@@ -2443,7 +2463,7 @@ try {
       await submitFollowUp(
         second,
         'Idle Ctrl+Enter sends and opens the next session',
-        'Control+Enter',
+        'ControlOrMeta+Enter',
         'auto',
       )
       await second.waitForFunction(
@@ -2478,25 +2498,35 @@ try {
         document
           .querySelector('textarea[aria-label="Message"]')
           ?.getAttribute('title')
-          ?.startsWith('Ctrl+Enter to send · Enter for a new line'),
+          ?.startsWith(
+            'Ctrl+Enter to send · Enter for a new line'.replaceAll(
+              'Ctrl',
+              navigator.userAgent.includes('Mac') ? 'Cmd' : 'Ctrl',
+            ),
+          ),
       )
       let before = dispatchCount()
       await input.fill('First line')
-      await input.press('End')
+      await input.press(shortcuts.lineEnd)
       await input.press('Enter')
       await valueIs('First line\n')
       await input.fill('1. First')
-      await input.press('End')
+      await input.press(shortcuts.lineEnd)
       await input.press('Enter')
       await valueIs('1. First\n2. ')
-      await input.press('Control+z')
+      await input.press(shortcuts.undo)
       await valueIs('1. First')
       assert.equal(
         dispatchCount(),
         before,
         'Enter must not send when the send shortcut needs Ctrl/Cmd',
       )
-      await submitFollowUp(second, 'Ctrl+Enter sends in the always mode', 'Control+Enter', 'auto')
+      await submitFollowUp(
+        second,
+        'Ctrl+Enter sends in the always mode',
+        'ControlOrMeta+Enter',
+        'auto',
+      )
       await finishLastSend()
       sendShortcut = 'mod-enter-multiline'
       host.refreshAppearance()
@@ -2510,7 +2540,7 @@ try {
       await finishLastSend()
       before = dispatchCount()
       await input.fill('Two')
-      await input.press('End')
+      await input.press(shortcuts.lineEnd)
       await input.press('Shift+Enter')
       await input.pressSequentially('lines')
       await valueIs('Two\nlines')
@@ -2518,7 +2548,12 @@ try {
         document
           .querySelector('textarea[aria-label="Message"]')
           ?.getAttribute('title')
-          ?.startsWith('Ctrl+Enter to send · Enter for a new line'),
+          ?.startsWith(
+            'Ctrl+Enter to send · Enter for a new line'.replaceAll(
+              'Ctrl',
+              navigator.userAgent.includes('Mac') ? 'Cmd' : 'Ctrl',
+            ),
+          ),
       )
       await input.press('Enter')
       await valueIs('Two\nlines\n')
@@ -2527,7 +2562,12 @@ try {
         before,
         'Enter must not send a multi-line prompt in the multiline mode',
       )
-      await submitFollowUp(second, 'Several\nlines send with Ctrl+Enter', 'Control+Enter', 'auto')
+      await submitFollowUp(
+        second,
+        'Several\nlines send with Ctrl+Enter',
+        'ControlOrMeta+Enter',
+        'auto',
+      )
       await finishLastSend()
       sendShortcut = 'enter'
       host.refreshAppearance()

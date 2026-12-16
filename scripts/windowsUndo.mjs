@@ -64,12 +64,22 @@ export function launchWindowsUndo(code, args, environment) {
   return windowsPowerShell('./windowsUndo.ps1', env, ['ignore', 'pipe', 'pipe'])
 }
 
-export async function withWindowsImage(home, paste) {
-  const helper = windowsPowerShell(
-    './windowsUndoClipboard.ps1',
-    { ...process.env, T3_UNDO_PNG: join(home, 'clipboard-fixture.png') },
-    ['pipe', 'pipe', 'inherit'],
-  )
+export async function withNativeImage(home, paste) {
+  const helper =
+    process.platform === 'darwin'
+      ? spawn(
+          '/usr/bin/swift',
+          [
+            fileURLToPath(new URL('./macClipboard.swift', import.meta.url)),
+            join(home, 'clipboard-fixture.png'),
+          ],
+          { stdio: ['pipe', 'pipe', 'inherit'] },
+        )
+      : windowsPowerShell(
+          './windowsUndoClipboard.ps1',
+          { ...process.env, T3_UNDO_PNG: join(home, 'clipboard-fixture.png') },
+          ['pipe', 'pipe', 'inherit'],
+        )
   const done = new Promise((resolve, reject) => {
     helper.once('error', reject)
     helper.once('close', (code) =>

@@ -6,13 +6,13 @@ export type UiIconSize = 'xs' | 'sm' | 'md' | 'lg'
 const ICON_SIZES: Record<UiIconSize, number> = {
   xs: 13,
   sm: 14,
-  md: 15,
+  md: 16,
   lg: 17,
 }
 
 export const UI_ICON_STROKE_WIDTH = 1.5
 
-/** Renders any Lucide icon with consistent stroke weight and optical sizing across T3 Sidebar. */
+/** Renders a toolbar icon with consistent stroke weight and optical sizing across T3 Sidebar. */
 export function UiIcon({
   icon: Icon,
   size = 'md',
