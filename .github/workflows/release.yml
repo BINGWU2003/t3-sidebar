@@ -31,8 +31,6 @@ jobs:
     needs: checks
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      CHROMIUM_PATH: /usr/bin/google-chrome
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,8 +40,9 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - run: echo "T3CODE_HOME=$(mktemp -d)" >> "$GITHUB_ENV"
+      - run: node -e "const fs = require('node:fs'); fs.appendFileSync(process.env.GITHUB_ENV, 'T3CODE_HOME=' + fs.mkdtempSync(require('node:path').join(process.env.RUNNER_TEMP, 't3-')) + '\n')"
       - run: pnpm install --frozen-lockfile
+      - run: pnpm test:install
       - run: pnpm build
       - run: pnpm exec tsx scripts/verify-composer-undo.ts
       - name: Install real VS Code and isolated T3 CLI
@@ -57,7 +56,7 @@ jobs:
           echo "f1ba7ef3a640126cfdffd328e2ddbc3d634aa251189889f10b2242a481d413ca  t3.tar.gz" | sha256sum -c
           mkdir cli
           tar -xzf t3.tar.gz -C cli --strip-components=1
-      - run: bash scripts/release-undo.sh
+      - run: node scripts/release-undo.mjs
       - run: |
           git diff --exit-code
           pnpm package

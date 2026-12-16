@@ -1,3 +1,4 @@
+import { useCloseOnNavigation } from '../useCloseOnNavigation'
 import { useDateTimeFormat, useTimeFormat } from '../timeFormat'
 import {
   createContext,
@@ -176,6 +177,7 @@ export function SessionFind({
   const [previews, setPreviews] = useState<SessionSearchPreview[]>([]),
     [previewError, setPreviewError] = useState<string | null>(null)
   const [contextMenu, setContextMenu] = useState<{ left: number; top: number } | null>(null)
+  useCloseOnNavigation(() => setContextMenu(null))
   const [height, setHeight] = useState(preferences.resultsHeight),
     [maxHeight, setMaxHeight] = useState(700)
   const input = useRef<HTMLInputElement>(null),

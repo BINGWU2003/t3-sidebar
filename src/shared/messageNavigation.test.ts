@@ -55,7 +55,7 @@ test('Message navigation pairs prompts with their last response, skipping activi
   assert.equal(resolveMessageNavigation('unknown'), 'left')
 })
 
-test('Activity groups preserve message/checkpoint boundaries and keep thought and command sequences collapsed as one row', () => {
+test('Activity groups preserve message/checkpoint boundaries and separate thoughts from individual commands', () => {
   const rows = [
     row('prompt', 'user_message'),
     row('thought', 'reasoning'),
@@ -70,13 +70,18 @@ test('Activity groups preserve message/checkpoint boundaries and keep thought an
     display.map((entry) => [entry.key, entry.firstIndex, entry.rows.length]),
     [
       ['prompt', 0, 1],
-      ['thought', 1, 3],
+      ['thought', 1, 1],
+      ['cmd1', 2, 1],
+      ['cmd2', 3, 1],
       ['answer', 4, 1],
       ['changes', 5, 1],
       ['cmd3', 6, 1],
     ],
   )
-  assert.equal(workSummary(display[1]!.rows), 'Ran 2 commands · Thought process')
+  assert.equal(
+    workSummary(display.slice(1, 4).flatMap((group) => group.rows)),
+    'Ran 2 commands · Thought process',
+  )
   const updated = transcriptRows([
     ...rows.slice(0, 4),
     row('cmd4', 'command_execution'),

@@ -385,7 +385,7 @@ function Checkout({
         />
       </div>
       {open && anchor ? (
-        <WorktreePopover anchor={anchor} title="Checkout" onClose={close}>
+        <WorktreePopover page anchor={anchor} title="Checkout" onClose={close}>
           <div className="task-editor-fields">
             {checkout.sources.length > 1 ? (
               <label>

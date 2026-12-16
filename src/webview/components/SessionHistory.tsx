@@ -1,3 +1,4 @@
+import { useCloseOnNavigation } from '../useCloseOnNavigation'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { HostStateSnapshot } from '../../shared/bridge'
@@ -14,6 +15,7 @@ export function SessionHistory({
   readonly anchor: HTMLButtonElement
   readonly onClose: () => void
 }) {
+  useCloseOnNavigation(onClose)
   const popup = useRef<HTMLDivElement>(null)
   const [position, setPosition] = useState({ left: 8, top: 40, width: 350, maxHeight: 440 })
   const selecting = useRef(false)

@@ -1,3 +1,4 @@
+import { useCloseOnNavigation } from '../useCloseOnNavigation'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useActions } from '../actions'
@@ -30,6 +31,7 @@ export function ImageContextMenu() {
   const run = useActions()
   const menu = useRef<HTMLDivElement>(null)
   const [target, setTarget] = useState<Target | null>(null)
+  useCloseOnNavigation(() => setTarget(null))
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
     const show = (event: MouseEvent) => {

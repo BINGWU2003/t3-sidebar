@@ -1,3 +1,4 @@
+import { preferences } from './preferences.js'
 import * as Schema from 'effect/Schema'
 import {
   PeerLinkRequestAnswerInput,
@@ -492,7 +493,6 @@ export class BridgeHandler {
             break
           }
           case 'openTaskManager':
-            await this.hostState.showSessions()
             await (await import('vscode')).commands.executeCommand('t3-sidebar.sessions.focus')
             this.registry.postWhenReady(SIDEBAR_VIEW_ID, Events.showTaskManager, undefined)
             break
@@ -1034,6 +1034,10 @@ export class BridgeHandler {
               viewId,
             )
             break
+          case 'preferences': {
+            if (viewId !== SIDEBAR_VIEW_ID) throw new Error('Sidebar settings only.')
+            return { id: message.id, result: await preferences(params) }
+          }
           case 'openSettings':
             await this.showSettings()
             break

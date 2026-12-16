@@ -87,7 +87,7 @@ export async function verifyComposerClipboard(page: Page, other: Page, client: F
 
   // Text and image together: HTML carries both, plain text is readable, no bitmap.
   await select(page, 0, source.length)
-  await page.keyboard.press('Control+c')
+  await page.keyboard.press('ControlOrMeta+c')
   const mixed = await clipboard(page)
   assert.equal(mixed['text/plain'], 'Look shot.png here.')
   assert.ok(
@@ -100,7 +100,7 @@ export async function verifyComposerClipboard(page: Page, other: Page, client: F
   await other.bringToFront()
   await message(other).fill('Start | end')
   await select(other, 6, 6)
-  await other.keyboard.press('Control+v')
+  await other.keyboard.press('ControlOrMeta+v')
   await other.waitForFunction(() =>
     document
       .querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!
@@ -130,7 +130,7 @@ export async function verifyComposerClipboard(page: Page, other: Page, client: F
     end = source.indexOf(')', at) + 1
   await page.bringToFront()
   await select(page, at, end)
-  await page.keyboard.press('Control+c')
+  await page.keyboard.press('ControlOrMeta+c')
   // The bitmap arrives through the async clipboard API, a moment after the synchronous formats.
   let single = await clipboard(page)
   for (let attempt = 0; attempt < 30 && !single['image/png']; attempt++) {
@@ -142,7 +142,7 @@ export async function verifyComposerClipboard(page: Page, other: Page, client: F
   assert.ok(single['text/html']!.includes('<img'))
   await other.bringToFront()
   await message(other).focus()
-  await other.keyboard.press('Control+v')
+  await other.keyboard.press('ControlOrMeta+v')
   await other.getByRole('button', { name: 'Preview shot.png', exact: true }).waitFor()
   await settled(other, 1)
   assert.match(
@@ -156,12 +156,12 @@ export async function verifyComposerClipboard(page: Page, other: Page, client: F
   // Cut then paste in the same tab takes the original attachment back instead of uploading another.
   await page.bringToFront()
   await select(page, at, end)
-  await page.keyboard.press('Control+x')
+  await page.keyboard.press('ControlOrMeta+x')
   assert.equal(await message(page).inputValue(), 'Look  here.')
   await settled(page, 1)
   const uploads = client.uploads.length
   await select(page, 5, 5)
-  await page.keyboard.press('Control+v')
+  await page.keyboard.press('ControlOrMeta+v')
   await page.waitForFunction(() =>
     document
       .querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!
@@ -172,9 +172,9 @@ export async function verifyComposerClipboard(page: Page, other: Page, client: F
   assert.equal(client.uploads.length, uploads)
   // Copy then paste adds a second, independent attachment.
   await select(page, at, end)
-  await page.keyboard.press('Control+c')
+  await page.keyboard.press('ControlOrMeta+c')
   await select(page, source.length, source.length)
-  await page.keyboard.press('Control+v')
+  await page.keyboard.press('ControlOrMeta+v')
   await settled(page, 2)
   const twice = await read(page)
   assert.equal(twice.length, 2)
@@ -197,7 +197,7 @@ export async function verifyComposerClipboard(page: Page, other: Page, client: F
     undefined,
     { polling: 300, timeout: 10_000 },
   )
-  await page.keyboard.press('Control+v')
+  await page.keyboard.press('ControlOrMeta+v')
   assert.equal(await message(page).inputValue(), 'from **elsewhere**\nline two')
   for (const label of ['shot.png', 'shot.png'])
     await page

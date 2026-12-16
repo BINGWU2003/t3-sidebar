@@ -42,7 +42,10 @@ export default defineConfig({
     {
       files: [
         '**/*.test.ts',
+        '**/*.test.tsx',
         '**/*.test.mjs',
+        'scripts/e2e/**/*.ts',
+        'scripts/e2e/**/*.mjs',
         'scripts/verify-*.ts',
         'scripts/verify-*.mjs',
         'scripts/capture-readme.mjs',
@@ -54,7 +57,10 @@ export default defineConfig({
     {
       files: [
         '**/*.test.ts',
+        '**/*.test.tsx',
         'src/host/testing/**/*.ts',
+        'src/webview/testing/**/*.tsx',
+        'src/webview/setupTests.ts',
         'scripts/prepare-*-fixture.ts',
         'scripts/verify-composer-undo.ts',
         'scripts/verify-response-layout.ts',

@@ -114,7 +114,7 @@ export async function verifyScheduledTasks(
     1,
     'Current session never shows other or unlinked tasks',
   )
-  await sidebar.getByRole('tab', { name: /^Tasks/ }).click()
+  await sidebar.getByTestId('navbar-tab-tasks').click()
   assert.equal(
     await sidebar.locator('#tasks-manager > .task-scope-note').count(),
     0,
@@ -162,12 +162,9 @@ export async function verifyScheduledTasks(
       }),
     ),
   )
-  await sidebar.getByRole('tab', { name: 'Sessions', exact: true }).waitFor()
-  assert.equal(
-    await sidebar.getByRole('tab', { name: 'Sessions', exact: true }).getAttribute('aria-selected'),
-    'true',
-  )
-  await sidebar.getByRole('tab', { name: /^Tasks/ }).click()
+  await sidebar.getByTestId('navbar-tab-history').waitFor()
+  assert.equal(await sidebar.getByTestId('navbar-tab-history').getAttribute('aria-pressed'), 'true')
+  await sidebar.getByTestId('navbar-tab-tasks').click()
   assert.equal(
     await sidebar.getByRole('textbox', { name: 'Search tasks', exact: true }).inputValue(),
     'Other session',
@@ -187,6 +184,7 @@ export async function verifyScheduledTasks(
     ),
   )
   await sidebar.locator('.account-usage').waitFor({ state: 'visible' })
+  await sidebar.getByTestId('navbar-tab-tasks').click()
   await sidebar.getByRole('button', { name: 'Edit task Other session task' }).click()
   assert.equal(
     await sidebar.getByRole('textbox', { name: 'Task name', exact: true }).inputValue(),
@@ -296,7 +294,7 @@ export async function verifyScheduledTasks(
       ?.originThreadId,
     'second',
   )
-  await sidebar.getByRole('tab', { name: 'Sessions', exact: true }).click()
+  await sidebar.getByTestId('navbar-tab-history').click()
   await sidebar.getByRole('textbox', { name: 'Search threads', exact: true }).fill('')
   const secondRow = sidebar.locator('button.thread[data-thread-id="second"]')
   const node = secondRow.locator('xpath=../..')

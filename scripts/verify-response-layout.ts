@@ -148,8 +148,11 @@ export async function verifyResponseLayout(
       DateTime.formatIso(startedAt),
     )
   }
-  assert.equal(await page.locator('.work-group-toggle').count(), 3)
-  assert.equal(await page.locator('.work-group-toggle[aria-expanded="false"]').count(), 3)
+  assert.equal(await page.locator('.work-entry.reasoning').count(), 3)
+  assert.equal(
+    await page.locator('.work-entry.command_execution button[aria-expanded="false"]').count(),
+    2,
+  )
   assert.equal(
     await page.locator('.assistant-message').count(),
     2,
@@ -158,22 +161,32 @@ export async function verifyResponseLayout(
   assert.equal(await page.locator('.steer-label').textContent(), '↪ Steer')
   assert.equal(await page.locator('[data-run-header]').count(), 1)
   assert.equal(await page.getByRole('button', { name: 'Fork from this response' }).count(), 0)
-  await page.locator('.work-group-toggle').first().click()
-  await page.getByText('cat config.json', { exact: true }).waitFor()
+  await page.locator('.work-entry.command_execution button[aria-expanded]').first().click()
+  await page.locator('.command-input').filter({ hasText: 'cat config.json' }).waitFor()
   items = items.map((item) =>
     item.id === 'command-before' ? { ...item, status: 'completed', completedAt } : item,
   )
   publish()
   assert.equal(
-    await page.locator('.work-group').first().getByText('cat config.json', { exact: true }).count(),
+    await page
+      .locator('.work-entry.command_execution')
+      .first()
+      .locator('.command-input')
+      .filter({ hasText: 'cat config.json' })
+      .count(),
     1,
     'Late completion stays before the steer',
   )
   assert.equal(
-    await page.locator('.work-group').last().getByText('cat config.json', { exact: true }).count(),
+    await page
+      .locator('.work-entry.command_execution')
+      .last()
+      .locator('.command-input')
+      .filter({ hasText: 'cat config.json' })
+      .count(),
     0,
   )
-  await page.locator('.work-group-toggle').first().click()
+  await page.locator('.work-entry.command_execution button[aria-expanded]').first().click()
   await page.screenshot({ path: `${evidence}/responses-around-steer.png` })
   // Grow one visible answer so its working header has to pin, without adding artificial message headers.
   items = Array.from(items, (item) =>
@@ -261,11 +274,11 @@ export async function verifyResponseLayout(
     undefined,
     { polling: 100, timeout: 10_000 },
   )
-  await page.locator('.work-group-toggle').first().click()
-  await page.getByText('cat config.json', { exact: true }).waitFor()
+  await page.locator('.work-entry.command_execution button[aria-expanded]').first().click()
+  await page.locator('.command-input').filter({ hasText: 'cat config.json' }).waitFor()
   await page.setViewportSize({ width: 760, height: 1100 })
   await expectNoTrailingSpace()
-  await page.getByText('cat config.json', { exact: true }).waitFor()
+  await page.locator('.command-input').filter({ hasText: 'cat config.json' }).waitFor()
   assert.ok(
     await page
       .locator('.transcript-list')

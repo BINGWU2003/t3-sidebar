@@ -1,5 +1,6 @@
+import { ChevronDownIcon, GitBranchIcon } from '../ui/Codicons'
 import { useCallback, useEffect, useState } from 'react'
-import { ChevronDownIcon, GitBranchIcon } from 'lucide-react'
+
 import type { HostStateSnapshot } from '../../shared/bridge'
 import type { WorktreeChoice } from '../../shared/worktrees'
 import { useActions } from '../actions'

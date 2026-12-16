@@ -3,6 +3,7 @@
  * too-large picked file's local path, a
  * quoted citation, a reply to a response, a question answer carried over when Stop cancels its question, and an unrelated
  * host-state snapshot (contextUsage) arriving mid-typing. */
+import { keys as shortcuts } from './editorKeys.ts'
 import assert from 'node:assert/strict'
 import { pathToFileURL } from 'node:url'
 import type { Page } from 'playwright-core'
@@ -73,9 +74,9 @@ export async function verifyComposerUndo(
   await page.getByRole('button', { name: 'Use suggested prompt: Add a regression test.' }).click()
   await expected('Add a regression test.')
   await focused()
-  await message.press('Control+z')
+  await message.press(shortcuts.undo)
   await expected('')
-  await message.press('Control+y')
+  await message.press(shortcuts.redo)
   await expected('Add a regression test.')
   client.promptSuggestionHandlers.get(threadId)?.(null)
   await page.waitForFunction(() => !document.querySelector('.prompt-suggestion'))
@@ -111,7 +112,7 @@ export async function verifyComposerUndo(
   )
   await expected('typed before a failed send')
   await message.focus()
-  await message.press('Control+z')
+  await message.press(shortcuts.undo)
   const afterFailedSend = await message.inputValue()
   assert.ok(
     afterFailedSend.length < 'typed before a failed send'.length &&
@@ -139,7 +140,7 @@ export async function verifyComposerUndo(
   )
   // A sent message must not come back on undo: the clear is deliberately not a native edit.
   await message.focus()
-  await message.press('Control+z')
+  await message.press(shortcuts.undo)
   assert.equal(
     await message.inputValue(),
     '',
@@ -151,14 +152,14 @@ export async function verifyComposerUndo(
   await message.focus()
   await message.pressSequentially('plain typed text')
   await expected('plain typed text')
-  await message.press('Control+z')
+  await message.press(shortcuts.undo)
   const afterPlainUndo = await message.inputValue()
   assert.ok(
     afterPlainUndo.length < 'plain typed text'.length &&
       'plain typed text'.startsWith(afterPlainUndo),
     `plain typing must stay undoable, not ${JSON.stringify(afterPlainUndo)}`,
   )
-  await message.press('Control+y')
+  await message.press(shortcuts.redo)
   await expected('plain typed text')
 
   // A file picked through the native dialog lands while the textarea is still disabled (`picking`), so its
@@ -198,6 +199,7 @@ export async function verifyComposerUndo(
       body: JSON.stringify({ id: payload.id, result: { attachments: [picked], errors: [] } }),
     })
   })
+  await page.locator('.composer-add').click()
   await page.getByRole('button', { name: 'Attach files', exact: true }).click()
   await page.getByRole('button', { name: 'Preview picked.png', exact: true }).waitFor()
   await page.unroute('**/rpc*')
@@ -211,22 +213,22 @@ export async function verifyComposerUndo(
   await caretAt(attached.indexOf(')') + 1)
   // Undoing the text leaves the chip itself orphaned (it tracks `attachments`, not the textarea's undo stack),
   // same as an existing pasted image; removing it explicitly below is the user's own cleanup step, not implied by undo.
-  await message.press('Control+z')
+  await message.press(shortcuts.undo)
   await expected('Before attach.')
-  await message.press('Control+y')
+  await message.press(shortcuts.redo)
   await expected(attached)
-  await message.press('Control+z')
+  await message.press(shortcuts.undo)
   await expected('Before attach.')
-  await message.press('Control+z')
+  await message.press(shortcuts.undo)
   const afterAttachUndo = await message.inputValue()
   assert.ok(
     afterAttachUndo.length < 'Before attach.'.length &&
       'Before attach.'.startsWith(afterAttachUndo),
     `undo must continue into the typing before a picked-file attach, not ${JSON.stringify(afterAttachUndo)}`,
   )
-  await message.press('Control+y')
+  await message.press(shortcuts.redo)
   await expected('Before attach.')
-  await message.press('Control+y')
+  await message.press(shortcuts.redo)
   await expected(attached)
   await page.getByRole('button', { name: 'Remove picked.png', exact: true }).click()
   await page.waitForFunction(() => !document.querySelector('.composer-attachment'))
@@ -262,6 +264,7 @@ export async function verifyComposerUndo(
       }),
     })
   })
+  await page.locator('.composer-add').click()
   await page.getByRole('button', { name: 'Attach files', exact: true }).click()
   await page.getByRole('button', { name: 'Preview picked.png', exact: true }).waitFor()
   await page.unroute('**/rpc*')
@@ -277,22 +280,22 @@ export async function verifyComposerUndo(
     withPath,
   )
   await focused()
-  await message.press('Control+z')
+  await message.press(shortcuts.undo)
   await expected('Read then attach.')
-  await message.press('Control+y')
+  await message.press(shortcuts.redo)
   await expected(withPath)
-  await message.press('Control+z')
+  await message.press(shortcuts.undo)
   await expected('Read then attach.')
-  await message.press('Control+z')
+  await message.press(shortcuts.undo)
   const afterPathUndo = await message.inputValue()
   assert.ok(
     afterPathUndo.length < 'Read then attach.'.length &&
       'Read then attach.'.startsWith(afterPathUndo),
     `undo must continue into the typing before an inserted path, not ${JSON.stringify(afterPathUndo)}`,
   )
-  await message.press('Control+y')
+  await message.press(shortcuts.redo)
   await expected('Read then attach.')
-  await message.press('Control+y')
+  await message.press(shortcuts.redo)
   await expected(withPath)
   await page.getByRole('button', { name: 'Remove picked.png', exact: true }).click()
   await page.waitForFunction(() => !document.querySelector('.composer-attachment'))
@@ -331,6 +334,7 @@ export async function verifyComposerUndo(
       }),
     })
   })
+  await page.locator('.composer-add').click()
   await page.getByRole('button', { name: 'Attach files', exact: true }).click()
   await page.waitForFunction(
     () =>
@@ -413,11 +417,11 @@ export async function verifyComposerUndo(
   )
   const nestedPaste = await message.inputValue()
   assert.match(nestedPaste, /^Before nested paste\. !\[nested-paste\.png\]/)
-  await message.press('Control+z')
+  await message.press(shortcuts.undo)
   await expected('Before nested paste. ')
-  await message.press('Control+y')
+  await message.press(shortcuts.redo)
   await expected(nestedPaste)
-  await message.press('Control+z')
+  await message.press(shortcuts.undo)
   await expected('Before nested paste. ')
   await page.getByRole('button', { name: 'Remove nested-paste.png', exact: true }).click()
   await page.waitForFunction(() => !document.querySelector('.composer-attachment'))
@@ -436,18 +440,18 @@ export async function verifyComposerUndo(
   assert.ok(quoted.startsWith('Before ') && quoted.endsWith(' after.'), quoted)
   await focused()
   await caretAt(quoted.indexOf(')') + 1)
-  await message.press('Control+z')
+  await message.press(shortcuts.undo)
   await expected('Before quote after.')
-  await message.press('Control+z')
+  await message.press(shortcuts.undo)
   const afterQuoteUndo = await message.inputValue()
   assert.ok(
     afterQuoteUndo.length < 'Before quote after.'.length &&
       'Before quote after.'.startsWith(afterQuoteUndo),
     `undo must continue into the typing before a quote, not ${JSON.stringify(afterQuoteUndo)}`,
   )
-  await message.press('Control+y')
+  await message.press(shortcuts.redo)
   await expected('Before quote after.')
-  await message.press('Control+y')
+  await message.press(shortcuts.redo)
   await expected(quoted)
   // The same passage keeps the same citation number. Its final label must be part
   // of the insertion, rather than a second native edit during React's layout effects.
@@ -460,11 +464,11 @@ export async function verifyComposerUndo(
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   const repeatedQuote = await message.inputValue()
   await focused()
-  await message.press('Control+z')
+  await message.press(shortcuts.undo)
   await expected(quoted)
-  await message.press('Control+y')
+  await message.press(shortcuts.redo)
   await expected(repeatedQuote)
-  await message.press('Control+z')
+  await message.press(shortcuts.undo)
   await expected(quoted)
   // A distinct quote inserted before the first one renumbers that older token in
   // the same edit, and undo restores both the old text and its old number.
@@ -476,11 +480,11 @@ export async function verifyComposerUndo(
   const prependedQuote = await message.inputValue()
   assert.ok(prependedQuote.includes('❝2'), prependedQuote)
   await focused()
-  await message.press('Control+z')
+  await message.press(shortcuts.undo)
   await expected(quoted)
-  await message.press('Control+y')
+  await message.press(shortcuts.redo)
   await expected(prependedQuote)
-  await message.press('Control+z')
+  await message.press(shortcuts.undo)
   await expected(quoted)
   await page.getByRole('button', { name: 'Remove reference 1', exact: true }).click()
   await page.waitForFunction(() => !document.querySelector('.composer-chip'))
@@ -543,9 +547,9 @@ export async function verifyComposerUndo(
   assert.equal(await page.locator('.reply-chip').count(), 1, 'a reply shows as a removable chip')
   await page.getByRole('button', { name: 'Cancel reply', exact: true }).waitFor()
   await focused()
-  await message.press('Control+z')
+  await message.press(shortcuts.undo)
   await expected('')
-  await message.press('Control+y')
+  await message.press(shortcuts.redo)
   await expected(firstReply)
   // A reply after typing leads the message, undoes in one step and leaves the typing undoable.
   await reset('')
@@ -566,27 +570,27 @@ export async function verifyComposerUndo(
   await replyButton.first().click()
   await focused()
   assert.equal(await message.inputValue(), typedReply)
-  await message.press('Control+z')
+  await message.press(shortcuts.undo)
   await expected('Before reply.')
-  await message.press('Control+z')
+  await message.press(shortcuts.undo)
   const afterReplyUndo = await message.inputValue()
   assert.ok(
     afterReplyUndo.length < 'Before reply.'.length && 'Before reply.'.startsWith(afterReplyUndo),
     `undo must continue into the typing before a reply, not ${JSON.stringify(afterReplyUndo)}`,
   )
-  await message.press('Control+y')
+  await message.press(shortcuts.redo)
   await expected('Before reply.')
-  await message.press('Control+y')
+  await message.press(shortcuts.redo)
   await expected(typedReply)
   await page.getByRole('button', { name: 'Cancel reply', exact: true }).click()
   await page.waitForFunction(() => !document.querySelector('.composer-chip'))
   await expected('Before reply.')
   // Cancelling the reply is one edit too: one undo brings the chip back, one redo cancels it again.
   await message.focus()
-  await message.press('Control+z')
+  await message.press(shortcuts.undo)
   await expected(typedReply)
   await page.locator('.reply-chip').waitFor()
-  await message.press('Control+y')
+  await message.press(shortcuts.redo)
   await expected('Before reply.')
   await page.locator('.reply-chip').waitFor({ state: 'hidden' })
   await serveVersion(fixtureVersion, 83)
@@ -669,17 +673,17 @@ export async function verifyComposerUndo(
     'the carried answer must not keep the focus it borrowed',
   )
   await message.focus()
-  await message.press('Control+z')
+  await message.press(shortcuts.undo)
   await expected('Before stop.')
-  await message.press('Control+z')
+  await message.press(shortcuts.undo)
   const afterCarryUndo = await message.inputValue()
   assert.ok(
     afterCarryUndo.length < 'Before stop.'.length && 'Before stop.'.startsWith(afterCarryUndo),
     `undo must continue into the typing before a carried answer, not ${JSON.stringify(afterCarryUndo)}`,
   )
-  await message.press('Control+y')
+  await message.press(shortcuts.redo)
   await expected('Before stop.')
-  await message.press('Control+y')
+  await message.press(shortcuts.redo)
   await expected('Before stop.\n\nuse staging')
   // The same closed question stays in later snapshots; it must not be carried a second time.
   publishQuestion('cancelled')
@@ -696,9 +700,9 @@ export async function verifyComposerUndo(
   await closed('expired')
   await expected('second answer')
   await message.focus()
-  await message.press('Control+z')
+  await message.press(shortcuts.undo)
   await expected('')
-  await message.press('Control+y')
+  await message.press(shortcuts.redo)
   await expected('second answer')
 
   // An unrelated host-state snapshot (a live turn's token usage, surfaced as the composer's context meter) must
@@ -746,7 +750,7 @@ export async function verifyComposerUndo(
   await page.waitForFunction(
     () => document.querySelector('.context-meter-percent')?.textContent === '3%',
   )
-  await message.press('Control+z')
+  await message.press(shortcuts.undo)
   const afterSnapshotUndo = await message.inputValue()
   assert.ok(
     afterSnapshotUndo.length < 'typed before a snapshot arrives more'.length &&
@@ -778,22 +782,22 @@ export async function verifyComposerUndo(
       await focused()
       const inserted = await message.inputValue()
       assert.match(inserted, /t3-context:\/\/v1\/thread\//)
-      await message.press('Control+z')
+      await message.press(shortcuts.undo)
       await expected(before)
       await remove.waitFor({ state: 'hidden' })
-      await message.press('Control+y')
+      await message.press(shortcuts.redo)
       await expected(inserted)
       await remove.waitFor()
-      await message.press('Control+z')
+      await message.press(shortcuts.undo)
       await expected(before)
-      await message.press('Control+z')
+      await message.press(shortcuts.undo)
       assert.ok(
         (await message.inputValue()).length < before.length,
         'Earlier typing remains undoable',
       )
-      await message.press('Control+y')
+      await message.press(shortcuts.redo)
       await expected(before)
-      await message.press('Control+Shift+z')
+      await message.press(shortcuts.alternateRedo)
       await expected(inserted)
       // Removing the chip is one edit: one undo restores it, one redo removes it again.
       await remove.click()
@@ -804,10 +808,10 @@ export async function verifyComposerUndo(
         'removing the chip removes its reference',
       )
       await message.focus()
-      await message.press('Control+z')
+      await message.press(shortcuts.undo)
       await expected(inserted)
       await remove.waitFor()
-      await message.press('Control+y')
+      await message.press(shortcuts.redo)
       await expected(removed)
       await remove.waitFor({ state: 'hidden' })
     }

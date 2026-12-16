@@ -219,6 +219,30 @@ export const EN_MESSAGES = {
   'lang.auto': 'Auto',
   'lang.en': 'English',
   'lang.zhCN': '简体中文',
+
+  // Unified Cline-style navigation & views
+  'nav.aria': 'Primary navigation',
+  'nav.newChat': 'New chat',
+  'nav.history': 'History',
+  'nav.worktrees': 'Worktrees',
+  'nav.tasks': 'Scheduled tasks',
+  'nav.envUsage': 'Environments & Usage',
+  'nav.openInEditor': 'Open in editor tab',
+  'nav.done': 'Done',
+  'welcome.title': 'Start a new coding task',
+  'welcome.subtitle': 'Describe a task, attach files, or jump back into a recent session.',
+  'welcome.recentSessions': 'Recent sessions',
+  'welcome.viewAll': 'View all ({count})',
+  'welcome.noSessions': 'No recent sessions in this workspace yet.',
+  'welcome.startChat': 'Start new chat',
+  'welcome.worktreeChip': 'Worktree',
+  'envUsage.title': 'Environments & Usage',
+  'envUsage.tabMachines': 'Machines & Peers',
+  'envUsage.tabUsage': 'Account & Usage',
+  'taskHeader.context': 'Context',
+  'taskHeader.expand': 'Expand task details',
+  'taskHeader.collapse': 'Collapse task details',
+  'taskHeader.copySummary': 'Copy prompt',
 } as const
 
 export type MessageKey = keyof typeof EN_MESSAGES
@@ -429,6 +453,30 @@ export const ZH_CN_MESSAGES: Record<MessageKey, string> = {
   'lang.auto': '跟随 VS Code',
   'lang.en': 'English',
   'lang.zhCN': '简体中文',
+
+  // Unified Cline-style navigation & views
+  'nav.aria': '主导航栏',
+  'nav.newChat': '新建对话',
+  'nav.history': '历史会话',
+  'nav.worktrees': 'Worktrees',
+  'nav.tasks': '定时任务',
+  'nav.envUsage': '环境与用量',
+  'nav.openInEditor': '在编辑器 Tab 中打开',
+  'nav.done': '完成',
+  'welcome.title': '开始新的编码任务',
+  'welcome.subtitle': '直接描述任务、引用文件，或随时切回最近的会话与工作树。',
+  'welcome.recentSessions': '最近会话',
+  'welcome.viewAll': '查看全部 ({count})',
+  'welcome.noSessions': '当前工作区还没有历史会话。',
+  'welcome.startChat': '开始新对话',
+  'welcome.worktreeChip': 'Worktree',
+  'envUsage.title': '环境与用量',
+  'envUsage.tabMachines': '远程环境 & Peer',
+  'envUsage.tabUsage': '账号与配额用量',
+  'taskHeader.context': '上下文',
+  'taskHeader.expand': '展开任务详情',
+  'taskHeader.collapse': '收起任务详情',
+  'taskHeader.copySummary': '复制首条任务',
 }
 
 export const MESSAGES: Record<Locale, Readonly<Record<MessageKey, string>>> = {

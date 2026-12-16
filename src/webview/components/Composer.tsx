@@ -1,4 +1,14 @@
 import {
+  ArrowUpIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  MoreHorizontalIcon,
+  FolderIcon,
+  XIcon,
+  FileIcon,
+  ReplyIcon,
+} from '../ui/Codicons'
+import {
   RuntimeMode,
   isManagedDriverAllowed,
   managedPolicyDeniedMessage,
@@ -7,24 +17,10 @@ import {
 import { ImageCaptionEditor } from './ImageCaptionEditor'
 import { bridge } from '../bridge-client'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import {
-  ArrowUpIcon,
-  CheckIcon,
-  SquareIcon,
-  ChevronDownIcon,
-  MoreHorizontalIcon,
-  FolderIcon,
-  XIcon,
-  FileIcon,
-  ImageIcon,
-  WandSparklesIcon,
-  ZapIcon,
-  ReplyIcon,
-  MessagesSquareIcon,
-} from 'lucide-react'
+import { SquareIcon, ImageIcon, WandSparklesIcon, ZapIcon, MessagesSquareIcon } from 'lucide-react'
 import type { ComposerSuggestion, HostStateSnapshot } from '../../shared/bridge'
 import { useActions } from '../actions'
-import { useT } from '../i18n'
+import { useLocale, useT } from '../i18n'
 import { PendingRequests } from './PendingRequests'
 import {
   applySideChatReferences,
@@ -33,6 +29,7 @@ import {
   discardRendererDraft,
   draftReady,
   draftTextEditor,
+  isSidebarOverlayHidden,
   readDraft,
   readDraftSelection,
   registerDraftTextEditor,
@@ -149,7 +146,13 @@ import { useSessionSort } from '../sessionSortPreference'
 
 // Every mode `RuntimeMode` defines; a provider that reports no modes falls back to all of them,
 // so each one needs a label.
-const runtimeLabels: Record<RuntimeMode, string> = {
+const zhRuntimeLabels: Record<RuntimeMode, string> = {
+  'approval-required': '询问',
+  'auto-accept-edits': '自动接受编辑',
+  auto: '自动',
+  'full-access': '完全访问',
+}
+const enRuntimeLabels: Record<RuntimeMode, string> = {
   'approval-required': 'Ask permission',
   'auto-accept-edits': 'Auto-accept edits',
   auto: 'Auto',
@@ -290,6 +293,7 @@ export function Composer({
   }, [])
   const run = useActions()
   const t = useT()
+  const runtimeLabels = useLocale() === 'zh-CN' ? zhRuntimeLabels : enRuntimeLabels
   const thread = state.threads.find((item) => item.id === state.activeThreadId)
   const selection = thread?.modelSelection ?? state.draft.modelSelection
   const provider = state.providers.find((item) => item.instanceId === selection?.instanceId)
@@ -602,6 +606,7 @@ export function Composer({
   useEffect(() => {
     if (disabled) return undefined
     const insert = () => {
+      if (isSidebarOverlayHidden()) return
       const position = applySideChatReferences(draftKey)
       if (position === undefined || !textarea.current) return
       textarea.current.setSelectionRange(position, position)
@@ -759,7 +764,7 @@ export function Composer({
         (hasWorktrees && (state.draft.projectId || thread?.projectId)
           ? context.measureText(worktreeLabel).width + 44
           : 0)
-      setCompactControls(modelWidth + traitsWidth + 12 > row.clientWidth)
+      setCompactControls(row.clientWidth < 185 || modelWidth + traitsWidth + 48 > row.clientWidth)
     }
     const observer = new ResizeObserver(measure)
     observer.observe(row)
@@ -767,6 +772,7 @@ export function Composer({
     return () => observer.disconnect()
   }, [
     triggerLabel,
+    runtimeLabels,
     controls,
     runtimeMode,
     worktreeLabel,
@@ -1293,19 +1299,6 @@ export function Composer({
               setLiveHeight(undefined)
             }}
           />
-          <ComposerFormatting
-            disabled={disabled || picking}
-            listAssist={editingPreferences.listAssist}
-            contextUsage={state.contextUsage}
-            onListAssist={() =>
-              setEditingPreferences({ listAssist: !editingPreferences.listAssist })
-            }
-            onAttach={pickFiles}
-            onFormat={applyFormat}
-            onIndent={(outdent) =>
-              applyEdit(indentMarkdown(text, inputSelection(), outdent, true), true)
-            }
-          />
           {promptSuggestion ? (
             <div className="prompt-suggestion">
               <button
@@ -1772,6 +1765,19 @@ export function Composer({
           ) : null}
           <div className="composer-bottom">
             <div ref={controls} className="composer-controls">
+              <ComposerFormatting
+                disabled={disabled || picking}
+                listAssist={editingPreferences.listAssist}
+                contextUsage={state.contextUsage}
+                onListAssist={() =>
+                  setEditingPreferences({ listAssist: !editingPreferences.listAssist })
+                }
+                onAttach={pickFiles}
+                onFormat={applyFormat}
+                onIndent={(outdent) =>
+                  applyEdit(indentMarkdown(text, inputSelection(), outdent, true), true)
+                }
+              />
               <button
                 ref={setModelTrigger}
                 className="model-trigger"
@@ -1783,7 +1789,7 @@ export function Composer({
                 aria-label="Choose model"
               >
                 {isPremiumSpeed(speed?.current) ? <ZapIcon size={12} aria-hidden="true" /> : null}
-                <span>{triggerLabel}</span>
+                <span>{compactControls ? triggerLabel : modelLabel}</span>
                 <ChevronDownIcon size={12} />
               </button>
               {modelsOpen && modelTrigger ? (
@@ -1794,6 +1800,23 @@ export function Composer({
                   onClose={closeModels}
                   extras={pickerExtras}
                 />
+              ) : null}
+              {!compactControls && effort ? (
+                <select
+                  className="effort-select"
+                  aria-label="Reasoning effort"
+                  title={effortLabel}
+                  value={effortValue || ''}
+                  disabled={optionsDisabled}
+                  onChange={(event) => chooseEffort(event.target.value)}
+                >
+                  {!effortValue ? <option value="">Default</option> : null}
+                  {effort.options.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {effortOptionLabel(option)}
+                    </option>
+                  ))}
+                </select>
               ) : null}
               {compactControls ? (
                 <details

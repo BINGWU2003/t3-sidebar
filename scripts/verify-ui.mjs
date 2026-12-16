@@ -1,3 +1,4 @@
+import { keys as shortcuts } from './editorKeys.ts'
 import { verifyMessageOptions } from './verify-message-options.mjs'
 /** Browser verification of the actual built webview, using deterministic host snapshots. */
 import assert from 'node:assert/strict'
@@ -632,11 +633,11 @@ try {
     )
     const inserted = await input.inputValue()
     assert.ok(inserted.startsWith('Review '))
-    await input.press('Control+z')
+    await input.press(shortcuts.undo)
     assert.equal(await input.inputValue(), 'Review ')
-    await input.press('Control+y')
+    await input.press(shortcuts.redo)
     assert.equal(await input.inputValue(), inserted)
-    await input.press('Control+z')
+    await input.press(shortcuts.undo)
   }
   await chat.close()
   console.log('PASS: secondary chat restores the draft and undoes cold and warm references.')
@@ -747,7 +748,8 @@ try {
   for (const label of ['Unsafe', 'Command'])
     assert.equal(await page.getByText(label, { exact: true }).getAttribute('href'), null)
   await verifyMessageOptions(page)
-  await page.getByRole('button', { name: 'Ran 1 command · 1 tool call' }).click()
+  await page.locator('.work-entry.command_execution').first().waitFor()
+  await page.locator('.work-entry.file_change').first().waitFor()
   await page.getByRole('button', { name: 'pnpm run typecheck' }).click()
   await page.getByText('Typecheck passed', { exact: false }).waitFor()
   assert.equal(
@@ -801,7 +803,7 @@ try {
       },
     }),
   )
-  await page.getByRole('button', { name: 'Approve', exact: true }).click()
+  await page.getByRole('button', { name: 'Run command', exact: true }).click()
   assert.ok(
     await page.evaluate(() =>
       window.t3Requests.some(
@@ -845,7 +847,7 @@ try {
   const composerBox = page.getByRole('textbox', { name: 'Message', exact: true })
   const composerBefore = await composerBox.inputValue()
   await composerBox.focus()
-  await page.keyboard.press('End')
+  await page.keyboard.press(shortcuts.lineEnd)
   await page.keyboard.type('2')
   assert.equal(
     await composerBox.inputValue(),
@@ -928,6 +930,7 @@ try {
     document.body.dataset.surface = 'sidebar'
     window.t3Replace({})
   })
+  await page.getByTestId('navbar-tab-history').click()
   await page.getByRole('button', { name: 'Server integration checks', exact: true }).click()
   await page.evaluate(() => {
     document.body.dataset.surface = 'panel'
@@ -1158,16 +1161,15 @@ try {
     'Applying the suggestion fills the composer',
   )
   // Protected behaviour: the insertion must join the textarea's own undo history.
-  await message.press('Control+z')
+  await message.press(shortcuts.undo)
   assert.equal(await message.inputValue(), '', 'Applying a suggestion is one native undo step')
   await page.evaluate(() => window.t3Replace({ promptSuggestion: undefined }))
   await page.waitForFunction(() => !document.querySelector('.prompt-suggestion'))
   await message.fill('')
   // T3 0.1.8: images a tool returned in its own output lead its details, ahead of the inputs.
   await page.evaluate(() => window.t3Replace({ transcript: [window.t3Fixtures.toolImages] }))
-  // The row may sit inside a collapsed work group; expand it only if it is not already reachable.
+  // A standalone tool result is directly reachable after the snapshot renders.
   const screenshotRow = page.getByRole('button', { name: /screenshot/i })
-  if (!(await screenshotRow.count())) await page.locator('.work-group-toggle').first().click()
   await screenshotRow.first().waitFor()
   await screenshotRow.first().click()
   // A mid-run image is a chip that opens the overlay, not a full-width preview.
@@ -1347,7 +1349,7 @@ try {
     }),
   )
   await page.getByRole('button', { name: 'Manage machines and environments' }).click()
-  await page.locator('.ds-popover-popup .environments').waitFor()
+  await page.getByTestId('env-machines-panel').locator('.environments').waitFor()
   assert.equal(await page.locator('.environments .env-row').count(), 4)
   assert.equal(
     await page
@@ -1813,7 +1815,7 @@ try {
       },
     }),
   )
-  await page.getByRole('tab', { name: 'Tasks' }).click()
+  await page.getByTestId('navbar-tab-tasks').click()
   const taskMachines = page.locator('#tasks-manager details.worktree-repository')
   await taskMachines.nth(1).locator('summary strong').waitFor()
   assert.deepEqual(await taskMachines.locator('summary strong').allTextContents(), [
@@ -1832,8 +1834,8 @@ try {
   )
   await taskMachines.nth(0).locator('summary').click()
   assert.equal(await taskMachines.nth(0).getAttribute('open'), null)
-  await page.getByRole('tab', { name: 'Sessions' }).click()
-  await page.getByRole('tab', { name: 'Tasks' }).click()
+  await page.getByTestId('navbar-tab-history').click()
+  await page.getByTestId('navbar-tab-tasks').click()
   assert.equal(
     await taskMachines.nth(0).getAttribute('open'),
     null,
@@ -1841,7 +1843,7 @@ try {
   )
   await taskMachines.nth(0).locator('summary').click()
   await page.screenshot({ path: `${evidence}/tasks-machines.png` })
-  await page.getByRole('tab', { name: 'Worktrees' }).click()
+  await page.getByTestId('navbar-tab-worktrees').click()
   const worktreeMachines = page.locator('#worktrees-manager [data-machine-id]')
   await worktreeMachines.nth(1).locator(':scope > details > summary strong').waitFor()
   assert.deepEqual(
@@ -1917,15 +1919,15 @@ try {
     ['t3-sidebar', 'notes'],
   )
   await page.screenshot({ path: `${evidence}/worktrees-machines-multiroot.png` })
-  await page.getByRole('tab', { name: 'Sessions' }).click()
+  await page.getByTestId('navbar-tab-history').click()
   await page.evaluate(
     ({ projects, threads }) =>
       window.t3Replace({ projects, threads, worktrees: undefined, machineCheckouts: undefined }),
     { projects: savedProjects, threads: savedThreads },
   )
-  if ((await page.locator('.ds-popover-popup .environments').count()) === 0) {
+  if ((await page.locator('[data-testid="env-machines-panel"] .environments').count()) === 0) {
     await page.getByRole('button', { name: 'Manage machines and environments' }).click()
-    await page.locator('.ds-popover-popup .environments').waitFor()
+    await page.locator('[data-testid="env-machines-panel"] .environments').waitFor()
   }
   const localMachine = page
     .locator('.environments .env-row')
@@ -1971,10 +1973,7 @@ try {
   )
   const chromeOnScreen = async () => {
     const viewport = page.viewportSize()
-    for (const target of [
-      page.getByRole('tab', { name: 'Sessions' }),
-      page.locator('.ds-footer-bar'),
-    ]) {
+    for (const target of [page.getByTestId('app-navbar'), page.locator('.ds-footer-bar')]) {
       const box = await target.boundingBox()
       assert.ok(
         box && box.y >= 0 && box.y + box.height <= viewport.height + 0.5 && box.height >= 18,
@@ -1982,22 +1981,22 @@ try {
       )
     }
   }
-  if ((await page.locator('.ds-popover-popup .environments').count()) === 0)
+  if ((await page.locator('[data-testid="env-machines-panel"] .environments').count()) === 0)
     await page.getByRole('button', { name: 'Manage machines and environments' }).click()
   for (const height of [820, 420, 260]) {
     await page.setViewportSize({ width: 360, height })
-    await page.locator('.ds-popover-popup').waitFor()
-    const popupBox = await page.locator('.ds-popover-popup').boundingBox()
+    await page.getByTestId('env-usage-view').waitFor()
+    const viewBox = await page.getByTestId('env-usage-view').boundingBox()
     assert.ok(
-      popupBox && popupBox.y >= 0 && popupBox.y + popupBox.height <= height + 2,
-      `machines popover stays inside viewport at ${height}px: ${JSON.stringify(popupBox)}`,
+      viewBox && viewBox.y >= 0 && viewBox.y + viewBox.height <= height + 2,
+      `env & usage view stays inside viewport at ${height}px: ${JSON.stringify(viewBox)}`,
     )
     await chromeOnScreen()
   }
   await page.setViewportSize({ width: 360, height: 820 })
   await page.screenshot({ path: `${evidence}/sections-pinned.png` })
   await page.getByRole('button', { name: 'View account usage and limits' }).click()
-  await page.locator('.ds-popover-popup .account-usage').waitFor()
+  await page.locator('[data-testid="env-usage-panel"] .account-usage').waitFor()
   // Per-account usage and machine rows stay compact.
   await page.evaluate(() => {
     const checkedAt = Date.now()
@@ -2157,7 +2156,7 @@ try {
     null,
     { timeout: 5000 },
   )
-  await page.getByRole('button', { name: 'Close panel' }).click()
+  await page.getByTestId('env-usage-view').getByTestId('view-header-done').click()
   await page.evaluate(() =>
     window.t3Replace({
       environments: undefined,
@@ -2458,7 +2457,7 @@ try {
     document.body.dataset.surface = 'panel'
     window.t3Replace({})
   })
-  await page.locator('.chat-header').waitFor()
+  await page.getByTestId('task-header').waitFor()
   await rail.press('End')
   await rail.press('Enter')
   await page
@@ -2740,7 +2739,7 @@ Escaped delimiters \(\alpha+\beta\) and \[\int_0^1 x^2\,dx=\frac{1}{3}\].`
   )
   // Regression guard: undo removes a pasted image reference as one native step, and redo restores it.
   const pastedText = await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue()
-  await page.getByRole('textbox', { name: 'Message', exact: true }).press('Control+z')
+  await page.getByRole('textbox', { name: 'Message', exact: true }).press(shortcuts.undo)
   await page
     .waitForFunction(
       () =>
@@ -2754,7 +2753,7 @@ Escaped delimiters \(\alpha+\beta\) and \[\int_0^1 x^2\,dx=\frac{1}{3}\].`
         `Ctrl+Z after pasting an image left ${JSON.stringify(await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue())}`,
       )
     })
-  await page.getByRole('textbox', { name: 'Message', exact: true }).press('Control+y')
+  await page.getByRole('textbox', { name: 'Message', exact: true }).press(shortcuts.redo)
   await page.waitForFunction(
     (value) => document.querySelector('textarea[aria-label="Message"]').value === value,
     pastedText,
@@ -2789,7 +2788,7 @@ Escaped delimiters \(\alpha+\beta\) and \[\int_0^1 x^2\,dx=\frac{1}{3}\].`
     await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue(),
     beforeCaption.replace('[clipboard.png]', '[Training chart]'),
   )
-  await page.getByRole('textbox', { name: 'Message', exact: true }).press('Control+z')
+  await page.getByRole('textbox', { name: 'Message', exact: true }).press(shortcuts.undo)
   assert.equal(
     await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue(),
     beforeCaption,
@@ -2798,6 +2797,7 @@ Escaped delimiters \(\alpha+\beta\) and \[\int_0^1 x^2\,dx=\frac{1}{3}\].`
   await page
     .getByRole('textbox', { name: 'Message', exact: true })
     .evaluate((field) => field.setSelectionRange(field.value.length, field.value.length))
+  await page.locator('.composer-add').click()
   await page.getByRole('button', { name: 'Attach files', exact: true }).click()
   await page.getByRole('button', { name: 'Remove outside-workspace.txt', exact: true }).waitFor()
   await page.screenshot({ path: `${evidence}/composer-attachments.png` })
@@ -2850,7 +2850,7 @@ Escaped delimiters \(\alpha+\beta\) and \[\int_0^1 x^2\,dx=\frac{1}{3}\].`
     true,
     'Pasting leaves the caret after the inserted reference',
   )
-  await page.getByRole('textbox', { name: 'Message', exact: true }).press('Control+End')
+  await page.getByRole('textbox', { name: 'Message', exact: true }).press(shortcuts.end)
   await page
     .getByRole('textbox', { name: 'Message', exact: true })
     .pressSequentially(' More context.')
@@ -3401,6 +3401,7 @@ Escaped delimiters \(\alpha+\beta\) and \[\int_0^1 x^2\,dx=\frac{1}{3}\].`
     })
   })
   await page.setViewportSize({ width: 360, height: 820 })
+  await page.getByTestId('navbar-tab-history').click()
   await page.locator('.dedicated-sessions').waitFor()
   await page.evaluate(() => {
     document.body.className = 'vscode-light'
@@ -3476,7 +3477,7 @@ Escaped delimiters \(\alpha+\beta\) and \[\int_0^1 x^2\,dx=\frac{1}{3}\].`
   assert.equal(await page.locator('.dedicated-sessions .history-heading').count(), 0)
   assert.equal(
     await page
-      .locator('.sidebar-topbar')
+      .getByTestId('history-subview')
       .getByRole('button', { name: 'New thread', exact: true })
       .count(),
     1,
@@ -3910,10 +3911,10 @@ Escaped delimiters \(\alpha+\beta\) and \[\int_0^1 x^2\,dx=\frac{1}{3}\].`
   const inserted = await mainMessage.inputValue()
   assert.match(inserted, /t3-context:\/\/v1\/thread\//)
   await main.screenshot({ path: `${evidence}/side-chat-chip.png` })
-  await mainMessage.press('Control+z')
+  await mainMessage.press(shortcuts.undo)
   assert.equal(await mainMessage.inputValue(), 'Use this')
   await chip.waitFor({ state: 'hidden' })
-  await mainMessage.press('Control+y')
+  await mainMessage.press(shortcuts.redo)
   assert.equal(await mainMessage.inputValue(), inserted)
   await chip.waitFor()
   await main.getByRole('button', { name: 'Send message', exact: true }).click()
@@ -3933,9 +3934,9 @@ Escaped delimiters \(\alpha+\beta\) and \[\int_0^1 x^2\,dx=\frac{1}{3}\].`
   await main.screenshot({ path: `${evidence}/side-chat-mentions.png` })
   await mention.click()
   const mentioned = await mainMessage.inputValue()
-  await mainMessage.press('Control+z')
+  await mainMessage.press(shortcuts.undo)
   assert.equal(await mainMessage.inputValue(), 'Read @check')
-  await mainMessage.press('Control+y')
+  await mainMessage.press(shortcuts.redo)
   assert.equal(await mainMessage.inputValue(), mentioned)
   await main.evaluate((currentRecord) => {
     const sent = window.t3Fixtures.user
@@ -3958,6 +3959,7 @@ Escaped delimiters \(\alpha+\beta\) and \[\int_0^1 x^2\,dx=\frac{1}{3}\].`
     document.body.dataset.surface = 'sidebar'
     window.t3Replace({})
   })
+  await main.getByTestId('navbar-tab-history').click()
   await main
     .getByRole('button', { name: 'Expand session of Migrate the T3 chat experience' })
     .click()

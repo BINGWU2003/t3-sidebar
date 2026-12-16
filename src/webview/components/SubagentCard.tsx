@@ -1,3 +1,4 @@
+import { useCloseOnNavigation } from '../useCloseOnNavigation'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -63,6 +64,7 @@ export function SubagentCard({
     working ? (child?.updatedAt ?? item.updatedAt) : (item.completedAt ?? item.updatedAt),
   )
   const [preview, setPreview] = useState<{ x: number; y: number } | null>(null)
+  useCloseOnNavigation(() => setPreview(null))
   const [stopping, setStopping] = useState(false)
   const [details, setDetails] = useState(false)
   const [loading, setLoading] = useState(false)

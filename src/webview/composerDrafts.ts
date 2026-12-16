@@ -34,21 +34,34 @@ export function takeEditorReferenceFocus(key: string): number | undefined {
   editorFocus.delete(key)
   return cursor
 }
-// A newly revealed secondary view can receive references before the native input has restored its draft.
+// A newly revealed secondary view — or a sidebar chat hidden behind a subview overlay — must defer
+// external references until the native textarea is visible and focusable so native undo stays intact.
 const pendingReferences = new Map<string, FileReference[]>()
+let sidebarOverlayHidden = false
+export function setSidebarOverlayHidden(hidden: boolean): void {
+  sidebarOverlayHidden = hidden
+}
+export function isSidebarOverlayHidden(): boolean {
+  return sidebarOverlayHidden
+}
 export function deferSidebarReference(key: string, reference: FileReference): boolean {
-  if (draftReady(key) && draftTextEditor(key)) return false
+  if (!sidebarOverlayHidden && draftReady(key) && draftTextEditor(key)) return false
   const queue = pendingReferences.get(key) ?? []
   queue.push(reference)
   pendingReferences.set(key, queue)
   return true
 }
 export function flushSidebarReferences(key: string): void {
+  if (sidebarOverlayHidden || !draftReady(key) || !draftTextEditor(key)) return
   const queue = pendingReferences.get(key)
-  if (!queue) return
-  pendingReferences.delete(key)
-  for (const reference of queue) addEditorReference(key, reference)
-  window.dispatchEvent(new CustomEvent('t3-focus-composer', { detail: { draftKey: key } }))
+  if (queue) {
+    pendingReferences.delete(key)
+    for (const reference of queue) addEditorReference(key, reference)
+    window.dispatchEvent(new CustomEvent('t3-focus-composer', { detail: { draftKey: key } }))
+  }
+  if (sideChatInsertions.get(key)?.length) {
+    window.dispatchEvent(new CustomEvent('t3-insert-side-chat', { detail: key }))
+  }
 }
 export function addEditorReference(key: string, reference: FileReference): number {
   let cursor = 0
@@ -76,7 +89,9 @@ export function queueSideChatReference(key: string, record: ThreadContextRecord)
   const pending = sideChatInsertions.get(key) ?? []
   pending.push(record)
   sideChatInsertions.set(key, pending)
-  window.dispatchEvent(new CustomEvent('t3-insert-side-chat', { detail: key }))
+  if (!sidebarOverlayHidden) {
+    window.dispatchEvent(new CustomEvent('t3-insert-side-chat', { detail: key }))
+  }
 }
 export function applySideChatReferences(key: string): number | undefined {
   const pending = sideChatInsertions.get(key)

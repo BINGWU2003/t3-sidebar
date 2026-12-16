@@ -1,0 +1,176 @@
+/* ==========================================================================
+ * T3 Sidebar × Cline Semantic Theme Tokens
+ * 100% derived from native VS Code theme variables with neutral fallbacks,
+ * subtle 4-6px corners, and full Dark / Light / High-Contrast adaptation.
+ * ========================================================================== */
+
+@theme inline {
+  /* Core surfaces */
+  --color-vsc-sidebar: var(--vsc-sidebar-bg);
+  --color-vsc-editor: var(--vsc-editor-bg);
+  --color-vsc-widget: var(--vsc-widget-bg);
+  --color-vsc-input: var(--vsc-input-bg);
+  --color-vsc-code: var(--vsc-code-bg);
+  --color-vsc-menu: var(--vsc-menu-bg);
+
+  /* Layered subtle surfaces */
+  --color-surface-1: var(--vsc-surface-1);
+  --color-surface-2: var(--vsc-surface-2);
+  --color-surface-active: var(--vsc-surface-active);
+  --color-toolbar-hover: var(--vsc-toolbar-hover);
+  --color-list-hover: var(--vsc-list-hover);
+  --color-list-active: var(--vsc-list-active);
+
+  /* Typography & status */
+  --color-vsc-fg: var(--vsc-fg);
+  --color-vsc-desc: var(--vsc-desc);
+  --color-vsc-faint: var(--vsc-faint);
+  --color-vsc-link: var(--vsc-link);
+  --color-vsc-ok: var(--vsc-ok);
+  --color-vsc-warn: var(--vsc-warn);
+  --color-vsc-err: var(--vsc-err);
+
+  /* Borders & focus */
+  --color-vsc-border: var(--vsc-border);
+  --color-vsc-border-strong: var(--vsc-border-strong);
+  --color-vsc-input-border: var(--vsc-input-border);
+  --color-vsc-focus: var(--vsc-focus);
+
+  /* Native VS Code buttons */
+  --color-vsc-btn: var(--vsc-btn-bg);
+  --color-vsc-btn-hover: var(--vsc-btn-hover);
+  --color-vsc-btn-fg: var(--vsc-btn-fg);
+  --color-vsc-btn-sec: var(--vsc-btn-sec-bg);
+  --color-vsc-btn-sec-hover: var(--vsc-btn-sec-hover);
+  --color-vsc-btn-sec-fg: var(--vsc-btn-sec-fg);
+
+  /* Diff highlights */
+  --color-diff-add-bg: var(--vsc-diff-add-bg);
+  --color-diff-add-fg: var(--vsc-diff-add-fg);
+  --color-diff-del-bg: var(--vsc-diff-del-bg);
+  --color-diff-del-fg: var(--vsc-diff-del-fg);
+
+  /* Radii (calibrated 4-6px modern IDE feel) */
+  --radius-vsc-xs: 4px;
+  --radius-vsc-sm: 5px;
+  --radius-vsc-md: 6px;
+  --radius-vsc-lg: 8px;
+
+  /* Animations */
+  --animate-shimmer: t3Shimmer 3.2s linear infinite;
+  --animate-fade-in: t3FadeIn 150ms ease-out forwards;
+}
+
+:root {
+  --vsc-sidebar-bg: var(--vscode-sideBar-background, #fafafa);
+  --vsc-editor-bg: var(--vscode-editor-background, #fcfcfc);
+  --vsc-widget-bg: var(--vscode-editorWidget-background, var(--vsc-editor-bg));
+  --vsc-menu-bg: var(--vscode-menu-background, var(--vsc-widget-bg));
+  --vsc-input-bg: var(--vscode-input-background, var(--vsc-widget-bg));
+  --vsc-code-bg: var(--vscode-textCodeBlock-background, var(--vsc-editor-bg));
+
+  --vsc-fg: var(--vscode-foreground, var(--vscode-editor-foreground, #27272a));
+  --vsc-desc: var(--vscode-descriptionForeground, #5c6470);
+  --vsc-faint: color-mix(in srgb, var(--vsc-fg) 48%, transparent);
+
+  --vsc-surface-1: color-mix(in srgb, var(--vsc-fg) 4.2%, transparent);
+  --vsc-surface-2: color-mix(in srgb, var(--vsc-fg) 7.8%, transparent);
+  --vsc-surface-active: color-mix(in srgb, var(--vsc-fg) 10.5%, transparent);
+  --vsc-toolbar-hover: var(--vscode-toolbar-hoverBackground, var(--vsc-surface-2));
+  --vsc-list-hover: var(--vscode-list-hoverBackground, var(--vsc-surface-1));
+  --vsc-list-active: var(--vscode-list-inactiveSelectionBackground, var(--vsc-surface-active));
+
+  --vsc-border: color-mix(in srgb, var(--vsc-fg) 10%, transparent);
+  --vsc-border-strong: color-mix(in srgb, var(--vsc-fg) 18%, transparent);
+  --vsc-input-border: var(--vscode-input-border, var(--vsc-border-strong));
+  --vsc-focus: var(--vscode-focusBorder, var(--vscode-textLink-foreground, #0078d4));
+
+  --vsc-btn-bg: var(--vscode-button-background, #0078d4);
+  --vsc-btn-hover: var(--vscode-button-hoverBackground, var(--vsc-btn-bg));
+  --vsc-btn-fg: var(--vscode-button-foreground, #ffffff);
+  --vsc-btn-sec-bg: var(--vscode-button-secondaryBackground, var(--vsc-surface-2));
+  --vsc-btn-sec-hover: var(--vscode-button-secondaryHoverBackground, var(--vsc-surface-active));
+  --vsc-btn-sec-fg: var(--vscode-button-secondaryForeground, var(--vsc-fg));
+
+  --vsc-link: var(--vscode-textLink-foreground, #1b6fe5);
+  --vsc-ok: var(--vscode-testing-iconPassed, #2ea043);
+  --vsc-warn: var(--vscode-editorWarning-foreground, #cca700);
+  --vsc-err: var(--vscode-errorForeground, #e5484d);
+
+  --vsc-diff-add-bg: var(
+    --vscode-diffEditor-insertedTextBackground,
+    color-mix(in srgb, var(--vsc-ok) 15%, transparent)
+  );
+  --vsc-diff-add-fg: var(--vscode-gitDecoration-addedResourceForeground, var(--vsc-ok));
+  --vsc-diff-del-bg: var(
+    --vscode-diffEditor-removedTextBackground,
+    color-mix(in srgb, var(--vsc-err) 15%, transparent)
+  );
+  --vsc-diff-del-fg: var(--vscode-gitDecoration-deletedResourceForeground, var(--vsc-err));
+
+  --vsc-shadow-popover: 0 10px 28px color-mix(in srgb, #000 32%, transparent);
+  --vsc-shadow-sm: 0 1px 2px color-mix(in srgb, #000 16%, transparent);
+}
+
+/* High contrast theme adjustments for crisp accessible outlines */
+body.vscode-high-contrast,
+body.vscode-high-contrast-light {
+  --vsc-border: var(--vscode-contrastBorder, currentColor);
+  --vsc-border-strong: var(--vscode-contrastBorder, currentColor);
+  --vsc-input-border: var(--vscode-contrastBorder, currentColor);
+}
+
+@keyframes t3Shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes t3FadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.t3-shimmer-text {
+  background: linear-gradient(90deg, var(--vsc-desc) 0%, var(--vsc-fg) 50%, var(--vsc-desc) 100%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: t3Shimmer 3.2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .t3-shimmer-text {
+    background: none;
+    color: var(--vsc-desc);
+    animation: none;
+  }
+}
+
+body.vscode-high-contrast .t3-shimmer-text,
+body.vscode-high-contrast-light .t3-shimmer-text {
+  background: none;
+  color: var(--vsc-fg);
+  animation: none;
+}
+
+/* Responsive centered column in wide Editor Tab (panel); edge-to-edge in narrow Sidebar */
+.t3-readable-col {
+  width: 100%;
+  min-width: 0;
+}
+
+body[data-surface='panel'] .t3-readable-col {
+  max-width: 780px;
+  margin-inline: auto;
+}

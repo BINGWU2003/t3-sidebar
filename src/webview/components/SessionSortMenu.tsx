@@ -1,6 +1,8 @@
+import { CheckIcon } from '../ui/Codicons'
+import { useCloseOnNavigation } from '../useCloseOnNavigation'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { CheckIcon } from 'lucide-react'
+
 import { SESSION_SORTS, type SessionSort } from '../../shared/sessionSort'
 import type { Locale } from '../../shared/i18n'
 import { clampMenuPosition } from '../../shared/assistantQuoteMenu'
@@ -29,6 +31,7 @@ export function SessionSortMenu({
   onChange: (value: SessionSort) => void
   onClose: () => void
 }) {
+  useCloseOnNavigation(onClose)
   const popup = useRef<HTMLDivElement>(null)
   const locale = useLocale()
   const t = useT()

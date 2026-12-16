@@ -1,4 +1,5 @@
-import { SquareArrowOutUpRightIcon, MoreHorizontalIcon } from 'lucide-react'
+import { SquareArrowOutUpRightIcon, MoreHorizontalIcon, ChevronRightIcon } from '../ui/Codicons'
+
 import { pullRequestLabel } from '../../shared/pullRequests'
 import './pullRequests.css'
 import { GripVerticalIcon } from 'lucide-react'
@@ -6,11 +7,19 @@ import { filterThreadListTags } from '../../shared/threadListTags'
 import { compareSessions } from '../../shared/sessionSort'
 import { UserIcon } from 'lucide-react'
 import { useDateTimeFormat } from '../timeFormat'
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  Fragment,
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import {
   PinIcon,
   LoaderCircleIcon,
-  ChevronRightIcon,
   CircleStopIcon,
   ArrowDownUpIcon,
   WandSparklesIcon,
@@ -59,10 +68,12 @@ const isRunning = (child: SessionTreeNode) =>
 export function ThreadList({
   state,
   onSelect,
+  onOpenThread,
   compact = false,
 }: {
   readonly state: HostStateSnapshot
   readonly onSelect?: (threadId: string) => void
+  readonly onOpenThread?: (threadId: string) => void
   readonly compact?: boolean
 }) {
   const locale = useLocale()
@@ -181,6 +192,40 @@ export function ThreadList({
     () => sessionShelves(sessionThreads, matching, sort),
     [sessionThreads, matching, sort],
   )
+  const [closedDates, setClosedDates] = useState<ReadonlySet<string>>(new Set())
+  const dated = useMemo(() => {
+    const today = new Date(now)
+    today.setHours(0, 0, 0, 0)
+    const yesterday = new Date(today)
+    yesterday.setDate(today.getDate() - 1)
+    const groups = new Map<string, SessionTreeNode[]>()
+    for (const node of active) {
+      const { pinned, lastActiveAt, updatedAt } = node.thread
+      const time = Date.parse(lastActiveAt ?? updatedAt)
+      const label =
+        query || !sort.startsWith('date')
+          ? ''
+          : pinned
+            ? locale === 'zh-CN'
+              ? '置顶'
+              : 'Pinned'
+            : time >= today.getTime()
+              ? locale === 'zh-CN'
+                ? '今天'
+                : 'Today'
+              : time >= yesterday.getTime()
+                ? locale === 'zh-CN'
+                  ? '昨天'
+                  : 'Yesterday'
+                : locale === 'zh-CN'
+                  ? '更早'
+                  : 'Earlier'
+      const rows = groups.get(label) ?? []
+      rows.push(node)
+      groups.set(label, rows)
+    }
+    return [...groups]
+  }, [active, locale, now, query, sort])
   const matchesById = useMemo(
     () => new Map<string, ThreadSearchMatch>(hits.data?.map((hit) => [hit.threadId, hit])),
     [hits.data],
@@ -213,10 +258,14 @@ export function ThreadList({
   const openThread = useCallback(
     (threadId: string, preview: boolean) => {
       lastRow.current = threadId
-      if (onSelect) onSelect(threadId)
-      else void run('openSessionTab', { threadId, preview })
+      if (onSelect) {
+        onSelect(threadId)
+        return
+      }
+      onOpenThread?.(threadId)
+      void run('openSessionTab', { threadId, preview })
     },
-    [run, onSelect],
+    [run, onSelect, onOpenThread],
   )
   const treeRow = (node: SessionTreeNode, section: string, depth = 0): ReactNode => {
     const expansionKey = `${section}:${node.thread.id}`
@@ -526,7 +575,27 @@ export function ThreadList({
             <span className="ds-shelf-count shelf-count">{active.length}</span>
           </div>
           <nav className="session-list" aria-label={t('sessions.group.activeAria')}>
-            {active.map((node) => treeRow(node, 'active'))}
+            {dated.map(([label, nodes]) => (
+              <Fragment key={label}>
+                {label ? (
+                  <button
+                    className="date-toggle"
+                    aria-expanded={!closedDates.has(label)}
+                    onClick={() =>
+                      setClosedDates((old) => {
+                        const next = new Set(old)
+                        if (next.has(label)) next.delete(label)
+                        else next.add(label)
+                        return next
+                      })
+                    }
+                  >
+                    {closedDates.has(label) ? '›' : '⌄'} {label} <span>{nodes.length}</span>
+                  </button>
+                ) : null}
+                {!closedDates.has(label) ? nodes.map((node) => treeRow(node, 'active')) : null}
+              </Fragment>
+            ))}
             {draggingPin ? (
               <div
                 className="pin-drop-end"

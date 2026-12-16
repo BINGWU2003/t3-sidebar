@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { isolatedHome } from './isolatedHome.ts'
+import { keys, editorKeys } from './editorKeys.ts'
+import { browserPath } from './testBrowser.ts'
+import { isolatedHome, runningHome } from './isolatedHome.ts'
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'sidebar checks '))
@@ -55,4 +57,22 @@ test('Live checks require an explicit home and reject nested normal data on this
   assert.equal(result.status, 1)
   assert.match(result.stderr, /Never verify against normal T3 data/)
   assert.ok(await isolatedHome(['--base-dir', root]))
+})
+
+test('Missing runtime or browser reports the setup command before starting tests', async (t) => {
+  const dir = fixture(t)
+  assert.throws(() => browserPath(join(dir, 'missing')), /pnpm test:install/)
+  assert.equal(browserPath(process.execPath), process.execPath)
+  await assert.rejects(runningHome(['--base-dir', dir]), /t3 serve --base-dir/)
+})
+
+test('Undo and redo use the native platform shortcuts', () => {
+  assert.deepEqual(keys, editorKeys(process.platform))
+  for (const platform of ['win32', 'linux']) {
+    assert.equal(editorKeys(platform).undo, 'Control+z')
+    assert.equal(editorKeys(platform).redo, 'Control+y')
+    assert.equal(editorKeys(platform).alternateRedo, 'Control+Shift+z')
+  }
+  assert.equal(editorKeys('darwin').undo, 'Meta+z')
+  assert.equal(editorKeys('darwin').redo, 'Meta+Shift+z')
 })

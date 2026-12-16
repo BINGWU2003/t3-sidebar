@@ -1,15 +1,6 @@
 /** A private X display for real VS Code checks, so they never take over the owner's desktop, focus or clipboard. */
-import { spawn, execFileSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-
-const has = (command) => {
-  try {
-    execFileSync('which', [command], { stdio: 'ignore' })
-    return true
-  } catch {
-    return false
-  }
-}
 
 /** Every GUI child, including clipboard helpers, must share the private X display. */
 export function isolatedDisplayEnvironment(display, base = process.env) {
@@ -32,10 +23,6 @@ export async function startIsolatedDisplay(requested) {
     return { display: requested, stop() {} }
   }
   const server = 'Xvfb'
-  if (!has(server))
-    throw new Error(
-      'No invisible X server: install Xvfb, or set T3_VSCODE_TEST_DISPLAY to an existing private X display. Xephyr is not started automatically because it opens a desktop window.',
-    )
   let number = 90
   while (existsSync(`/tmp/.X11-unix/X${number}`) || existsSync(`/tmp/.X${number}-lock`)) number += 1
   const display = `:${number}`
@@ -44,7 +31,12 @@ export async function startIsolatedDisplay(requested) {
   })
   let launchError
   child.on('error', (error) => {
-    launchError = error
+    launchError =
+      error.code === 'ENOENT'
+        ? new Error('Install Xvfb or set T3_VSCODE_TEST_DISPLAY to a private X display.', {
+            cause: error,
+          })
+        : error
   })
   for (let waited = 0; !existsSync(`/tmp/.X11-unix/X${number}`); waited += 100) {
     if (launchError) throw launchError

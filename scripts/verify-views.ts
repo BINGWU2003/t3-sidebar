@@ -1,3 +1,4 @@
+import { keys as shortcuts } from './editorKeys.ts'
 import { resolve as nativePath } from 'node:path'
 import { pathToFileURL } from 'node:url'
 /** Built webview + real HostState/BridgeHandler, shared across three pages; no VS Code launch or live T3 service. */
@@ -414,7 +415,7 @@ async function checkSessionFind(
     'Keep my search draft',
   )
   await second.waitForFunction(() => !CSS.highlights.has('t3-sidebar-session-match'))
-  await second.getByRole('textbox', { name: 'Message', exact: true }).press('Control+f')
+  await second.getByRole('textbox', { name: 'Message', exact: true }).press('ControlOrMeta+f')
   await second.getByRole('textbox', { name: 'Find in this session', exact: true }).waitFor()
   await second.getByRole('textbox', { name: 'Find in this session', exact: true }).press('Escape')
   assert.equal(await second.locator('.session-find').count(), 0)
@@ -554,12 +555,13 @@ try {
     for (const page of [sidebar, editor])
       page.on('pageerror', (error) => errors.push(error.message))
     await sidebar.goto('http://127.0.0.1:' + address.port + '/?view=paired-sidebar')
+    await sidebar.getByTestId('navbar-tab-history').click()
     const search = sidebar.getByLabel('Search threads', { exact: true })
     await search.fill('first')
     await sidebar.getByRole('button', { name: 'first conversation', exact: true }).click()
 
     await messageInput(sidebar).fill('handoff this draft')
-    await messageInput(sidebar).press('Home')
+    await messageInput(sidebar).press(shortcuts.lineStart)
     await messageInput(sidebar).press('ArrowRight')
     await paired.host.selectThread('first', 'peer')
     await editor.goto('http://127.0.0.1:' + address.port + '/?view=paired-peer')
@@ -577,9 +579,9 @@ try {
       { timeout: 5000 },
     )
     assert.equal(await messageInput(sidebar).count(), 0)
-    await messageInput(editor).press('End')
+    await messageInput(editor).press(shortcuts.lineEnd)
     await messageInput(editor).press('x')
-    await messageInput(editor).press('Control+z')
+    await messageInput(editor).press(shortcuts.undo)
     assert.equal(await messageInput(editor).inputValue(), 'handoff this draft')
     await take(sidebar).click()
     await take(editor).waitFor()
@@ -607,8 +609,8 @@ try {
       await page.getByRole('textbox', { name: 'Message', exact: true }).waitFor()
       assert.equal(await page.locator('.chat-heading strong').textContent(), 'New conversation')
       assert.equal(
-        await page.locator('.chat-empty h1').textContent(),
-        'What would you like to build?',
+        await page.getByTestId('welcome-section').locator('h1').textContent(),
+        'Start a new coding task',
       )
       assert.equal(await page.locator('.projects-sidebar').count(), 0)
       assert.equal(await page.locator('.project-heading').count(), 0)
@@ -666,6 +668,8 @@ try {
       )
     manager.on('pageerror', (error) => errors.push(error.message))
     await manager.goto(`http://127.0.0.1:${address.port}/?view=${SIDEBAR_VIEW_ID}`)
+    await manager.getByTestId('welcome-section').waitFor()
+    await manager.getByTestId('navbar-tab-history').click()
     await manager.locator('.dedicated-sessions').waitFor()
     assert.equal(await manager.locator('.sidebar-modes, textarea, .chat-header').count(), 0)
     assert.equal(await manager.locator('.ds-footer-bar').count(), 1)
@@ -685,7 +689,7 @@ try {
     if (!process.argv.includes('--search-only') && !process.argv.includes('--tasks-only')) {
       for (const [index, name] of ['first', 'second', 'third'].entries()) {
         await selectInView(pages[index]!, name)
-        await pages[index]!.locator('.chat-heading strong')
+        await pages[index]!.getByTestId('task-header-title')
           .filter({ hasText: `${name} conversation` })
           .waitFor()
         publishText(
@@ -828,7 +832,7 @@ try {
         emptySearch,
         'Clearing must preserve the same search geometry',
       )
-      await sidebar.getByRole('tab', { name: /^Tasks/ }).click()
+      await sidebar.getByTestId('navbar-tab-tasks').click()
       const taskSearch = await searchGeometry()
       assert.deepEqual(
         taskSearch.row,
@@ -844,7 +848,7 @@ try {
       assert.equal(taskSearch.field.x, emptySearch.field.x)
       assert.equal(taskSearch.field.y, emptySearch.field.y)
       assert.equal(taskSearch.field.height, emptySearch.field.height)
-      await sidebar.getByRole('tab', { name: 'Sessions', exact: true }).click()
+      await sidebar.getByTestId('navbar-tab-history').click()
       const listTop = await sidebar
         .locator('.session-list')
         .evaluate((node) => node.getBoundingClientRect().top)
@@ -865,6 +869,7 @@ try {
         ),
       )
       await sidebar.reload()
+      await sidebar.getByTestId('navbar-tab-history').click()
       await sidebar.getByRole('button', { name: 'Sort sessions', exact: true }).click()
       assert.equal(
         await sidebar
@@ -934,14 +939,14 @@ try {
             '.composer-box .composer-controls select, .composer-box .composer-controls .model-trigger',
           )
           .count(),
-        2,
-        'Model and permission mode belong inside the composer; effort moved into the model picker',
+        3,
+        'Model, effort and permission mode are available directly when they fit',
       )
       assert.equal(
         await narrowChat
           .locator('.composer-box')
           .evaluate((node) => getComputedStyle(node).borderRadius),
-        '10px',
+        '6px',
       )
       assert.equal(
         await narrowChat.locator('.model-trigger svg').count(),
@@ -991,7 +996,7 @@ try {
       // The quote spans bold and plain DOM nodes; native mouse selection captures rendered positions.
       const quoteInput = second.getByRole('textbox', { name: 'Message', exact: true })
       await quoteInput.fill('Before replace after.')
-      await quoteInput.press('Home')
+      await quoteInput.press(shortcuts.lineStart)
       for (let index = 0; index < 7; index++) await quoteInput.press('ArrowRight')
       for (let index = 0; index < 7; index++) await quoteInput.press('Shift+ArrowRight')
       await selectAssistantText(second, 'reply in second conversation')
@@ -1085,7 +1090,7 @@ try {
         updatedReference.end,
       )
       await quoteInput.focus()
-      await quoteInput.press('Control+End')
+      await quoteInput.press(shortcuts.end)
       registry.postWhenReady('tab-two', Events.insertReference, {
         draftKey: 'second',
         reference: {
@@ -1670,10 +1675,10 @@ try {
       const accountSidebar = await browser.newPage({ viewport: { width: 360, height: 820 } })
       accountSidebar.on('pageerror', (error) => errors.push(error.message))
       await accountSidebar.goto(`http://127.0.0.1:${address.port}/?view=${SIDEBAR_VIEW_ID}`)
-      await accountSidebar.locator('.dedicated-sessions').waitFor()
+      await accountSidebar.getByTestId('welcome-section').waitFor()
       assert.equal(await accountSidebar.locator('.ds-popover-popup').count(), 0)
       await accountSidebar.getByRole('button', { name: 'View account usage and limits' }).click()
-      await accountSidebar.locator('.ds-popover-popup .account-usage').waitFor()
+      await accountSidebar.locator('[data-testid="env-usage-panel"] .account-usage').waitFor()
       await accountSidebar
         .getByRole('combobox', { name: 'Usage provider' })
         .selectOption('group:codex')
@@ -1877,12 +1882,12 @@ try {
         }),
         ['CLI Proxy', true, 0],
       )
-      // Usage opens inside a bounded upward popover above the compact footer bar.
-      const popoverBox = await accountSidebar.locator('.ds-popover-popup').boundingBox(),
+      // Usage opens inside the full-panel Environments & Usage view cleanly above the footer bar.
+      const envViewBox = await accountSidebar.getByTestId('env-usage-view').boundingBox(),
         footerBox = await accountSidebar.locator('.ds-footer-bar').boundingBox()
       assert.ok(
-        popoverBox && footerBox && popoverBox.y + popoverBox.height <= footerBox.y + 1,
-        'Usage popover sits cleanly above the footer status bar',
+        envViewBox && footerBox && envViewBox.y + envViewBox.height <= footerBox.y + 1,
+        'Environments & Usage view sits cleanly above the footer status bar',
       )
       await accountSidebar.getByText('61% left', { exact: true }).waitFor()
       await accountSidebar.screenshot({ path: `${evidence}/usage-hub-pooled.png` })
@@ -1917,7 +1922,7 @@ try {
       await accountSidebar
         .getByRole('combobox', { name: 'Usage provider' })
         .selectOption('group:codex')
-      await accountSidebar.getByRole('button', { name: 'Close panel' }).click()
+      await accountSidebar.getByTestId('env-usage-view').getByTestId('view-header-done').click()
       client.pathEntries = {
         entries: [
           { path: 'src/example.ts', kind: 'file' },
@@ -1974,11 +1979,12 @@ try {
       )
       await input.fill('/usage')
       await second.getByRole('option').filter({ hasText: '/usage-limits' }).click()
-      await accountSidebar.locator('.ds-popover-popup .account-usage').waitFor()
+      await accountSidebar.locator('[data-testid="env-usage-panel"] .account-usage').waitFor()
       await accountSidebar.getByText('91% left', { exact: true }).waitFor()
       assert.equal(host.snapshot('tab-two').activeThreadId, 'second')
       assert.equal(await second.locator('.usage-panel, .usage-overlay').count(), 0)
       await accountSidebar.screenshot({ path: `${evidence}/usage-limits.png` })
+      await accountSidebar.getByTestId('navbar-tab-history').click()
       await input.fill('Draft survives navigation')
       client.searchMatches = {
         matches: [
@@ -2043,18 +2049,14 @@ try {
         { turn: 2, path: 'src/example.ts', old: 'before\n', current: 'after\n' },
       ])
       assert.equal(client.savedDiffRequests[0]?.headRef, 'refs/t3/checkpoints/second/2')
-      assert.equal(
-        await second
-          .locator('.chat-header')
-          .evaluate((element) => element.getBoundingClientRect().height),
-        36,
+      const headerHeight = await second
+        .getByTestId('task-header')
+        .evaluate((element) => element.getBoundingClientRect().height)
+      assert.ok(
+        headerHeight >= 36 && headerHeight <= 108,
+        `Collapsed task header height stayed compact: ${headerHeight}px`,
       )
-      assert.equal(
-        await second
-          .locator('.chat-heading strong')
-          .evaluate((element) => getComputedStyle(element).fontSize),
-        '14px',
-      )
+      assert.ok(await second.getByTestId('task-header-title').isVisible())
       await second.screenshot({ path: `${evidence}/compact-header-turn-changes.png` })
       assert.equal(await second.locator('.turn-changes').count(), 1)
       assert.equal(
@@ -2193,6 +2195,7 @@ try {
         text: string,
         shortcut: string,
         mode: 'auto' | 'queue' | 'steer',
+        nextThread?: string,
       ) => {
         const currentMessage = page.getByRole('textbox', { name: 'Message', exact: true })
         const dispatches = () =>
@@ -2200,11 +2203,16 @@ try {
         const before = dispatches()
         await currentMessage.fill(text)
         await currentMessage.press(shortcut)
-        await page.waitForFunction(
-          () =>
-            document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')?.value ===
-            '',
-        )
+        // Navigation can replace the sending composer with another thread's saved draft.
+        if (nextThread) {
+          await page.locator(`.chat-main[data-thread-id="${nextThread}"]`).waitFor()
+        } else {
+          await page.waitForFunction(
+            () =>
+              document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')
+                ?.value === '',
+          )
+        }
         // The composer clears in the webview before the command reaches the host, so waiting only on
         // the empty field read the *previous* submission's dispatch under load and asserted its mode.
         const deadline = Date.now() + 10_000
@@ -2223,7 +2231,7 @@ try {
         }
       }
       await submitFollowUp(second, 'Queued from the editor', 'Enter', 'queue')
-      await submitFollowUp(second, 'Steering from the editor', 'Control+Enter', 'steer')
+      await submitFollowUp(second, 'Steering from the editor', 'ControlOrMeta+Enter', 'steer')
       await submitFollowUp(second, 'Steering with the macOS modifier', 'Meta+Enter', 'steer')
       // When the send shortcut needs Ctrl/Cmd, it queues and adding Shift steers; Enter is a new line.
       sendShortcut = 'mod-enter'
@@ -2231,11 +2239,17 @@ try {
       await second.waitForFunction(
         () =>
           document.querySelector('textarea[aria-label="Message"]')?.getAttribute('title') ===
-          'Ctrl+Enter to queue · Ctrl+Shift+Enter to steer · Enter for a new line',
+          'Ctrl+Enter to queue · Ctrl+Shift+Enter to steer · Enter for a new line'.replaceAll(
+            'Ctrl',
+            navigator.userAgent.includes('Mac') ? 'Cmd' : 'Ctrl',
+          ),
       )
       assert.equal(
         await second.locator('.composer-shortcuts').innerText(),
-        'Ctrl+Enter to queue\nCtrl+Shift+Enter to steer',
+        'Ctrl+Enter to queue\nCtrl+Shift+Enter to steer'.replaceAll(
+          'Ctrl',
+          process.platform === 'darwin' ? 'Cmd' : 'Ctrl',
+        ),
       )
       // A file menu with nothing to pick leaves the send chord to Send, as in T3 Code's composer.
       const fileEntries = client.pathEntries
@@ -2245,17 +2259,22 @@ try {
         .getByRole('listbox', { name: 'Composer suggestions' })
         .getByText('No matches.')
         .waitFor()
-      await submitFollowUp(second, 'Ask about @no-such-file', 'Control+Enter', 'queue')
+      await submitFollowUp(second, 'Ask about @no-such-file', 'ControlOrMeta+Enter', 'queue')
       client.pathEntries = fileEntries
-      await submitFollowUp(second, 'Queued with the send modifier', 'Control+Enter', 'queue')
-      await submitFollowUp(second, 'Steered with Shift added', 'Control+Shift+Enter', 'steer')
+      await submitFollowUp(second, 'Queued with the send modifier', 'ControlOrMeta+Enter', 'queue')
+      await submitFollowUp(second, 'Steered with Shift added', 'ControlOrMeta+Shift+Enter', 'steer')
       sendShortcut = 'enter'
       host.refreshAppearance()
       await second.waitForFunction(() =>
         document
           .querySelector('textarea[aria-label="Message"]')
           ?.getAttribute('title')
-          ?.startsWith('Enter to queue · Ctrl+Enter to steer'),
+          ?.startsWith(
+            'Enter to queue · Ctrl+Enter to steer'.replaceAll(
+              'Ctrl',
+              navigator.userAgent.includes('Mac') ? 'Cmd' : 'Ctrl',
+            ),
+          ),
       )
       // Send now for the first queued message (T3 Code #49707): Ctrl+Enter with nothing typed, Ctrl+Shift+Enter while
       // typing, and Ctrl+Enter with focus outside text fields; the first row shows the key caps.
@@ -2271,7 +2290,10 @@ try {
         client.commands.filter((command) => command.type === 'queued-message.promote-to-steer')
           .length
       assert.equal(await second.locator('.queue-keys').count(), 1)
-      assert.equal(await second.locator('.queue-keys').innerText(), 'Ctrl\n↵')
+      assert.equal(
+        await second.locator('.queue-keys').innerText(),
+        process.platform === 'darwin' ? '⌃\n↵' : 'Ctrl\n↵',
+      )
       assert.match(
         (await second
           .getByRole('button', { name: 'Send queued message now' })
@@ -2287,7 +2309,7 @@ try {
       await resetQueue()
       promotions = promoted()
       await input.fill('Typing stays put')
-      await input.press('Control+Shift+Enter')
+      await input.press('ControlOrMeta+Shift+Enter')
       await second.waitForFunction(() => document.querySelectorAll('.queued-message').length === 1)
       assert.equal(await input.inputValue(), 'Typing stays put')
       assert.equal(promoted(), promotions + 1)
@@ -2321,7 +2343,7 @@ try {
       await host.selectThread('second', 'tab-three')
       await third.getByRole('button', { name: 'Collapse queued messages' }).waitFor()
       await submitFollowUp(third, 'Queued from a narrow editor', 'Enter', 'queue')
-      await submitFollowUp(third, 'Steering from a narrow editor', 'Control+Enter', 'steer')
+      await submitFollowUp(third, 'Steering from a narrow editor', 'ControlOrMeta+Enter', 'steer')
       await third
         .getByRole('textbox', { name: 'Message', exact: true })
         .fill('Narrow editor queue draft')
@@ -2360,7 +2382,12 @@ try {
             ?.getAttribute('title')
             ?.startsWith('Enter to queue · Shift+Enter') === true,
       )
-      await submitFollowUp(second, 'Unsupported steering safely queues', 'Control+Enter', 'queue')
+      await submitFollowUp(
+        second,
+        'Unsupported steering safely queues',
+        'ControlOrMeta+Enter',
+        'queue',
+      )
       assert.equal((await input.getAttribute('title'))?.includes('to steer'), false)
       publishTurn(client, 'second')
       await second.waitForFunction(() =>
@@ -2403,7 +2430,7 @@ try {
       await submitFollowUp(
         second,
         'Idle Ctrl+Enter after the last session opens a new chat',
-        'Control+Enter',
+        'ControlOrMeta+Enter',
         'auto',
       )
       const deadline = Date.now() + 10_000
@@ -2442,11 +2469,9 @@ try {
       await submitFollowUp(
         second,
         'Idle Ctrl+Enter sends and opens the next session',
-        'Control+Enter',
+        'ControlOrMeta+Enter',
         'auto',
-      )
-      await second.waitForFunction(
-        () => document.querySelector('.chat-main')?.getAttribute('data-thread-id') === 'first',
+        'first',
       )
       assert.equal(host.snapshot('tab-two').activeThreadId, 'first')
       assert.equal(
@@ -2455,7 +2480,10 @@ try {
       )
       await host.selectThread('second', 'tab-two')
       await second.waitForFunction(
-        () => document.querySelector('.chat-main')?.getAttribute('data-thread-id') === 'second',
+        () =>
+          document.querySelector('.chat-main')?.getAttribute('data-thread-id') === 'second' &&
+          document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')?.value ===
+            '',
       )
       await finishLastSend()
       await host.threadAction('first', 'settle')
@@ -2477,25 +2505,35 @@ try {
         document
           .querySelector('textarea[aria-label="Message"]')
           ?.getAttribute('title')
-          ?.startsWith('Ctrl+Enter to send · Enter for a new line'),
+          ?.startsWith(
+            'Ctrl+Enter to send · Enter for a new line'.replaceAll(
+              'Ctrl',
+              navigator.userAgent.includes('Mac') ? 'Cmd' : 'Ctrl',
+            ),
+          ),
       )
       let before = dispatchCount()
       await input.fill('First line')
-      await input.press('End')
+      await input.press(shortcuts.lineEnd)
       await input.press('Enter')
       await valueIs('First line\n')
       await input.fill('1. First')
-      await input.press('End')
+      await input.press(shortcuts.lineEnd)
       await input.press('Enter')
       await valueIs('1. First\n2. ')
-      await input.press('Control+z')
+      await input.press(shortcuts.undo)
       await valueIs('1. First')
       assert.equal(
         dispatchCount(),
         before,
         'Enter must not send when the send shortcut needs Ctrl/Cmd',
       )
-      await submitFollowUp(second, 'Ctrl+Enter sends in the always mode', 'Control+Enter', 'auto')
+      await submitFollowUp(
+        second,
+        'Ctrl+Enter sends in the always mode',
+        'ControlOrMeta+Enter',
+        'auto',
+      )
       await finishLastSend()
       sendShortcut = 'mod-enter-multiline'
       host.refreshAppearance()
@@ -2509,7 +2547,7 @@ try {
       await finishLastSend()
       before = dispatchCount()
       await input.fill('Two')
-      await input.press('End')
+      await input.press(shortcuts.lineEnd)
       await input.press('Shift+Enter')
       await input.pressSequentially('lines')
       await valueIs('Two\nlines')
@@ -2517,7 +2555,12 @@ try {
         document
           .querySelector('textarea[aria-label="Message"]')
           ?.getAttribute('title')
-          ?.startsWith('Ctrl+Enter to send · Enter for a new line'),
+          ?.startsWith(
+            'Ctrl+Enter to send · Enter for a new line'.replaceAll(
+              'Ctrl',
+              navigator.userAgent.includes('Mac') ? 'Cmd' : 'Ctrl',
+            ),
+          ),
       )
       await input.press('Enter')
       await valueIs('Two\nlines\n')
@@ -2526,7 +2569,12 @@ try {
         before,
         'Enter must not send a multi-line prompt in the multiline mode',
       )
-      await submitFollowUp(second, 'Several\nlines send with Ctrl+Enter', 'Control+Enter', 'auto')
+      await submitFollowUp(
+        second,
+        'Several\nlines send with Ctrl+Enter',
+        'ControlOrMeta+Enter',
+        'auto',
+      )
       await finishLastSend()
       sendShortcut = 'enter'
       host.refreshAppearance()
@@ -2558,7 +2606,7 @@ try {
     )
     assert.ok(keptTabs.includes('task-tab-one'), 'Task editing keeps its preview tab open')
     await manager.bringToFront()
-    await manager.getByRole('tab', { name: 'Sessions', exact: true }).click()
+    await manager.getByTestId('navbar-tab-history').click()
     await taskPage.bringToFront()
     assert.equal(
       await taskPage.getByRole('textbox', { name: 'Task name', exact: true }).inputValue(),

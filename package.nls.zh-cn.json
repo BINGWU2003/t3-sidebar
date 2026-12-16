@@ -12,7 +12,7 @@
   "command.addEnvironment": "通过配对链接添加环境",
   "command.manageEnvironments": "管理环境",
   "command.openWebUi": "打开 Web 界面",
-  "command.settings": "设置",
+  "command.settings": "侧边栏设置",
   "command.refreshUsage": "刷新用量指示",
   "command.configureUsage": "配置状态栏用量指示",
   "config.appearance.title": "外观",
@@ -43,5 +43,9 @@
   "config.scheduledTasks.title": "定时任务",
   "config.connection.title": "连接",
   "config.t3Home.description": "T3 数据目录（默认 ~/.t3 或 $T3CODE_HOME），留空表示自动发现。仅在指向隔离/开发服务时修改。",
-  "customEditor.displayName": "T3 会话或任务"
+  "customEditor.displayName": "T3 会话或任务",
+  "command.worktrees": "工作树",
+  "command.tasks": "定时任务",
+  "command.environments": "环境与用量",
+  "command.moveToEditor": "在编辑器中打开当前对话"
 }

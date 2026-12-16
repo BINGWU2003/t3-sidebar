@@ -1,4 +1,5 @@
 /** Native editor workflow; all writes belong to the caller's disposable profile/home. */
+import { keys as shortcuts } from './editorKeys.ts'
 import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -22,8 +23,11 @@ export async function verifyEditorChat({
   runCommand,
   preferenceWritten,
 }) {
-  await sidebar.wait('document.querySelector(".dedicated-sessions")')
-  assert.equal(await sidebar.evaluate('document.querySelector(".account-usage").open'), false)
+  await sidebar.wait('document.querySelector("[data-testid=welcome-section]")')
+  assert.equal(
+    await sidebar.evaluate('document.querySelectorAll("[data-testid=env-usage-view]").length'),
+    0,
+  )
   assert.equal(
     await sidebar.evaluate(
       'document.querySelectorAll(".project-heading,.sidebar-modes,.chat-header,textarea").length',
@@ -43,7 +47,7 @@ export async function verifyEditorChat({
   assert.ok(await workbench.locator('.part.sidebar .codicon-globe').count())
   await runCommand('T3 Sidebar: Account & Usage')
   await sidebar.wait(
-    'document.querySelector(".account-usage").open && document.querySelector(".account-usage time[datetime]")',
+    'document.querySelector("[data-testid=env-usage-panel] .account-usage") && document.querySelector(".account-usage time[datetime]")',
   )
   await sidebar.evaluate(
     `document.querySelector('.account-usage [aria-label="Refresh usage"]').click()`,
@@ -51,27 +55,35 @@ export async function verifyEditorChat({
   await sidebar.wait(
     `!document.querySelector('.account-usage [aria-label="Refresh usage"]').disabled`,
   )
-  assert.equal(
-    await sidebar.evaluate('document.querySelector(".account-usage > summary").textContent'),
-    'ACCOUNT & USAGE',
-  )
   await workbench.screenshot({ path: join(evidence, 'edh-sidebar-usage-refresh.png') })
-  await sidebar.evaluate('document.querySelector(".account-usage > summary").click()')
+  await sidebar.evaluate(
+    `document.querySelector('[data-testid="env-usage-view"] [data-testid="view-header-done"]').click()`,
+  )
 
   const newChat = async () => {
+    if (
+      await sidebar.evaluate(
+        `getComputedStyle(document.querySelector('#sessions-manager')).display === 'none'`,
+      )
+    ) {
+      await sidebar.evaluate(`document.querySelector('[data-testid="navbar-tab-history"]').click()`)
+      await sidebar.wait(
+        `getComputedStyle(document.querySelector('#sessions-manager')).display !== 'none'`,
+      )
+    }
     await sidebar.evaluate(
-      `document.querySelector('.sidebar-search-row [aria-label="New chat in editor"]').click()`,
+      `document.querySelector('[data-testid="history-subview"] [aria-label="New chat in editor"]').click()`,
     )
     const panel = await findWebview('panel')
     await panel.wait(
-      'document.querySelector(".chat-empty") && document.querySelector(".chat-main").dataset.threadId',
+      'document.querySelector("[data-testid=welcome-section]") && document.querySelector(".chat-main").dataset.threadId',
     )
     return panel
   }
 
   const empty = await newChat()
   const emptyId = await empty.evaluate('document.querySelector(".chat-main").dataset.threadId')
-  await workbench.keyboard.press('Control+w')
+  await workbench.keyboard.press('ControlOrMeta+w')
   await sidebar.wait(`!document.querySelector('.thread[data-thread-id="${emptyId}"]')`)
   const panel = await newChat()
   await chooseLiveTestModel(panel, true)
@@ -136,7 +148,7 @@ export async function verifyEditorChat({
   assert.ok(await workbench.locator('.statusbar-item .codicon-t3-sidebar-codex').count())
   assert.equal(await workbench.locator('[id="t3-sidebar.configureUsage"]').count(), 0)
   await runCommand('T3 Sidebar: Account & Usage')
-  await sidebar.wait('document.querySelector(".account-usage").open')
+  await sidebar.wait('document.querySelector("[data-testid=env-usage-panel] .account-usage")')
   assert.equal(
     await sidebar.evaluate('document.querySelectorAll(".account-limit").length >= 3'),
     true,
@@ -164,7 +176,7 @@ export async function verifyEditorChat({
     const value = [18, 17, 16][index]
     const saved = preferenceWritten(`t3-sidebar.${key}`, value)
     await input.focus()
-    await input.press('Control+a')
+    await input.press('ControlOrMeta+a')
     await input.pressSequentially(String(value))
     await input.press('Tab')
     await saved
@@ -178,7 +190,7 @@ export async function verifyEditorChat({
     0,
   )
   await workbench.screenshot({ path: join(evidence, 'edh-native-settings.png') })
-  await workbench.keyboard.press('Control+w')
+  await workbench.keyboard.press('ControlOrMeta+w')
   console.log(
     'PASS: custom VS Code theme colors, provider meter icon, sidebar usage without a separate tab and live native font settings in an isolated Default profile',
   )
@@ -196,12 +208,12 @@ export async function verifyEditorChat({
   )
   assert.equal(await second.evaluate('document.querySelectorAll(".context-chip").length'), 0)
   await workbench.locator('.tab').filter({ hasText: 'example.ts' }).first().click()
-  await workbench.keyboard.press('Control+Home')
+  await workbench.keyboard.press(shortcuts.start)
   await workbench.keyboard.press('ArrowDown')
-  await workbench.keyboard.press('End')
+  await workbench.keyboard.press(shortcuts.lineEnd)
   await workbench.keyboard.insertText(' // unsaved verification')
-  await workbench.keyboard.press('Home')
-  await workbench.keyboard.press('Shift+End')
+  await workbench.keyboard.press(shortcuts.lineStart)
+  await workbench.keyboard.press(shortcuts.selectLineEnd)
   await workbench.keyboard.press('Alt+k')
   await panel.wait('document.querySelectorAll(".context-chip").length === 2')
   assert.ok(

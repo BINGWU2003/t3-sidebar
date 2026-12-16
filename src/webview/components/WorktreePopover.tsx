@@ -1,3 +1,4 @@
+import { useCloseOnNavigation } from '../useCloseOnNavigation'
 import {
   useEffect,
   useLayoutEffect,
@@ -16,12 +17,15 @@ export function WorktreePopover({
   title,
   onClose,
   children,
+  page = false,
 }: {
   readonly anchor: HTMLButtonElement
   readonly title: string
   readonly onClose: () => void
+  readonly page?: boolean
   readonly children: ReactNode
 }) {
+  useCloseOnNavigation(onClose)
   const popup = useRef<HTMLDivElement>(null)
   const [position, setPosition] = useState<CSSProperties>({ left: 8, top: 8 })
   useLayoutEffect(() => {
@@ -65,7 +69,7 @@ export function WorktreePopover({
       className="worktree-popover scheduled-task-editor"
       role="dialog"
       aria-label={title}
-      style={position}
+      style={page ? { inset: 0, width: '100%', maxHeight: '100%', borderRadius: 0 } : position}
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           event.preventDefault()

@@ -1,3 +1,4 @@
+import { useCloseOnNavigation } from '../useCloseOnNavigation'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Trash2Icon } from 'lucide-react'
@@ -67,6 +68,7 @@ function MachineRemoveMenu({
 }) {
   const run = useActions()
   const popup = useRef<HTMLDivElement>(null)
+  useCloseOnNavigation(onClose)
   const [position, setPosition] = useState({ x: 0, y: 0 })
   const [confirming, setConfirming] = useState(false),
     [busy, setBusy] = useState(false),

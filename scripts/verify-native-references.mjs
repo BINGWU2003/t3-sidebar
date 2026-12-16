@@ -1,4 +1,5 @@
 /** Native keyboard references, using only the caller's isolated server/profile. */
+import { keys as shortcuts } from './editorKeys.ts'
 import assert from 'node:assert/strict'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -34,7 +35,7 @@ export async function verifyNativeReferences({
       .first()
     if (await fileTab.count()) await fileTab.click()
     else {
-      await workbench.keyboard.press('Control+p')
+      await workbench.keyboard.press('ControlOrMeta+p')
       await workbench
         .locator('.quick-input-widget input')
         .filter({ visible: true })
@@ -50,10 +51,10 @@ export async function verifyNativeReferences({
       .filter({ visible: true })
       .first()
       .waitFor()
-    await workbench.keyboard.press('Control+Home')
+    await workbench.keyboard.press(shortcuts.start)
     for (let index = 1; index < line; index++) await workbench.keyboard.press('ArrowDown')
-    await workbench.keyboard.press('Home')
-    await workbench.keyboard.press('Shift+End')
+    await workbench.keyboard.press(shortcuts.lineStart)
+    await workbench.keyboard.press(shortcuts.selectLineEnd)
   }
 
   await selectFileLine(1)
@@ -61,7 +62,7 @@ export async function verifyNativeReferences({
   await sidebar.wait(
     'document.querySelector("textarea[aria-label=Message]")?.value === "@example.ts:1 "',
   )
-  await sidebar.evaluate(`document.querySelector('button[aria-label="Open in editor"]').click()`)
+  await runCommand('T3 Sidebar: Open Current Chat in Editor')
   const chat = await findWebview('panel')
   await chat.wait('document.querySelector(".conversation-reader button")')
   await chat.evaluate('document.querySelector(".conversation-reader button").click()')
@@ -70,7 +71,9 @@ export async function verifyNativeReferences({
     'document.querySelector("textarea[aria-label=Message]")?.value === "@example.ts:1 "',
   )
   await sidebar.evaluate(`document.querySelector('button[aria-label="Back to Sessions"]').click()`)
-  await sidebar.wait('!document.querySelector(".sidebar-conversation")')
+  await sidebar.wait(
+    'document.querySelector("#sessions-manager")?.offsetHeight > 0 && !document.querySelector(".sidebar-conversation")?.offsetHeight',
+  )
   await chat.evaluate('document.querySelector("textarea[aria-label=Message]").focus()')
   await chat.wait('document.querySelectorAll(".context-chip").length === 1')
   await chat.wait(
@@ -85,15 +88,15 @@ export async function verifyNativeReferences({
     0,
   )
   await setText(chat, 'Before replace after. @example.ts:1 ')
-  await workbench.keyboard.press('Control+Home')
+  await workbench.keyboard.press(shortcuts.start)
   for (let index = 0; index < 7; index++) await workbench.keyboard.press('ArrowRight')
   for (let index = 0; index < 7; index++) await workbench.keyboard.press('Shift+ArrowRight')
   await runCommand('T3 Sidebar: Account & Usage')
   await sidebar.wait('document.querySelector(".account-usage").open')
   await selectFileLine(2)
   await workbench.keyboard.insertText('const second = 200; // unsaved')
-  await workbench.keyboard.press('Home')
-  await workbench.keyboard.press('Shift+End')
+  await workbench.keyboard.press(shortcuts.lineStart)
+  await workbench.keyboard.press(shortcuts.selectLineEnd)
   await workbench.keyboard.press('Control+k')
   await chat.wait('document.querySelectorAll(".context-chip").length === 2')
   assert.equal(await text(chat), 'Before @example.ts:2  after. @example.ts:1 ')

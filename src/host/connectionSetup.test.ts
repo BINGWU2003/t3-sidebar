@@ -2,32 +2,43 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { HostState } from './hostState.js'
 import { PairingError } from './pairing.js'
 import { connectionSetup } from './serverDiscovery.js'
 import { FakeTransport, credentials, server } from './testing/fakeTransport.js'
 
-test(
-  'Copied startup commands preserve the selected isolated home as one literal shell argument',
-  { skip: process.platform === 'win32' },
-  () => {
-    const home = "/tmp/t3 user's $(not-a-command) `also-not-a-command` home"
-    const hint = 'Run the isolated server task in the original window.'
-    const setup = connectionSetup(home, hint, 'linux', '')
-    for (const command of [setup.startCommand, setup.serveCommand]) {
-      // Parse arguments with the shell without invoking t3 or touching any T3 data.
-      const args = execFileSync('/bin/sh', ['-c', `set -- ${command}; printf '%s\\0' "$@"`], {
-        encoding: 'utf8',
-      })
-        .split('\0')
-        .filter(Boolean)
-      assert.deepEqual(args.slice(-2), ['--base-dir', home])
+test('Copied startup commands preserve the selected isolated home as one literal shell argument', () => {
+  const home = resolve("/tmp/t3 user's $(not-a-command) `also-not-a-command` home")
+  const hint = 'Run the isolated server task in the original window.'
+  const setup = connectionSetup(home, hint, process.platform, '')
+  for (const command of [setup.startCommand, setup.serveCommand]) {
+    // Parse arguments with the shell without invoking t3 or touching any T3 data.
+    if (process.platform === 'win32') {
+      const output = execFileSync(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          '[Console]::OutputEncoding = [Text.Encoding]::UTF8; function t3 { ConvertTo-Json -Compress -InputObject $args }; ' +
+            command,
+        ],
+        { encoding: 'utf8' },
+      )
+      assert.deepEqual(JSON.parse(output).slice(-2), ['--base-dir', home])
+      continue
     }
-    assert.equal(setup.startupHint, hint)
-    assert.equal(setup.serviceSupported, false)
-  },
-)
+    const args = execFileSync('/bin/sh', ['-c', `set -- ${command}; printf '%s\\0' "$@"`], {
+      encoding: 'utf8',
+    })
+      .split('\0')
+      .filter(Boolean)
+    assert.deepEqual(args.slice(-2), ['--base-dir', home])
+  }
+  assert.equal(setup.startupHint, hint)
+  assert.equal(setup.serviceSupported, false)
+})
 
 test('Service guidance is limited to the normal home on supported platforms without a conflicting home override', () => {
   const normal = join(homedir(), '.t3')
