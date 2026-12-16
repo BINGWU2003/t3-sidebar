@@ -2195,6 +2195,7 @@ try {
         text: string,
         shortcut: string,
         mode: 'auto' | 'queue' | 'steer',
+        nextThread?: string,
       ) => {
         const currentMessage = page.getByRole('textbox', { name: 'Message', exact: true })
         const dispatches = () =>
@@ -2202,11 +2203,16 @@ try {
         const before = dispatches()
         await currentMessage.fill(text)
         await currentMessage.press(shortcut)
-        await page.waitForFunction(
-          () =>
-            document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')?.value ===
-            '',
-        )
+        // Navigation can replace the sending composer with another thread's saved draft.
+        if (nextThread) {
+          await page.locator(`.chat-main[data-thread-id="${nextThread}"]`).waitFor()
+        } else {
+          await page.waitForFunction(
+            () =>
+              document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')
+                ?.value === '',
+          )
+        }
         // The composer clears in the webview before the command reaches the host, so waiting only on
         // the empty field read the *previous* submission's dispatch under load and asserted its mode.
         const deadline = Date.now() + 10_000
@@ -2465,9 +2471,7 @@ try {
         'Idle Ctrl+Enter sends and opens the next session',
         'ControlOrMeta+Enter',
         'auto',
-      )
-      await second.waitForFunction(
-        () => document.querySelector('.chat-main')?.getAttribute('data-thread-id') === 'first',
+        'first',
       )
       assert.equal(host.snapshot('tab-two').activeThreadId, 'first')
       assert.equal(
@@ -2476,7 +2480,10 @@ try {
       )
       await host.selectThread('second', 'tab-two')
       await second.waitForFunction(
-        () => document.querySelector('.chat-main')?.getAttribute('data-thread-id') === 'second',
+        () =>
+          document.querySelector('.chat-main')?.getAttribute('data-thread-id') === 'second' &&
+          document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')?.value ===
+            '',
       )
       await finishLastSend()
       await host.threadAction('first', 'settle')
